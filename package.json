@@ -1,0 +1,27 @@
+{
+  "name": "garmin-axis-msfs",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "build:msfs": "pnpm --filter @axis/ui build && pnpm --filter @axis/msfs-package build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "dev:mock": "pnpm --filter @axis/bridge start:mock",
+    "dev:sim": "pnpm --filter @axis/bridge start:sim"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="/SCSS/common.css" />
+  <link rel="stylesheet" href="./axis-panel.css" />
+  <script type="text/javascript" src="/JS/coherent.js"></script>
+  <script type="text/javascript" src="/JS/common.js"></script>
+  <script type="text/javascript" src="/JS/dataStorage.js"></script>
+  <script type="text/javascript" src="/JS/buttons.js"></script>
+  <script type="text/javascript" src="/JS/Services/ToolBarPanels.js"></script>
+  <script type="text/javascript" src="/Pages/VCockpit/Instruments/Shared/BaseInstrument.js"></script>
+  <script type="text/javascript" src="./axis-panel.iife.js"></script>
+  <script type="text/javascript" src="./AXIS_Display2.js"></script>
+  <style>
+    html, body, ingame-ui, #axis-panel-root {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background: #05080d;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body class="border-box">
+  <axis-display-panel-2>
+    <ingame-ui
+      id="AxisDisplay2Panel"
+      panel-id="PANEL_GARMIN_AXIS_GDU2"
+      title="Garmin AXIS — GDU2"
+      class="ingameUiFrame panelInvisible"
+      content-fit="true"
+      min-width="640"
+      min-height="400"
+    >
+      <div id="axis-panel-root"></div>
+    </ingame-ui>
+  </axis-display-panel-2>
+</body>
+</html>

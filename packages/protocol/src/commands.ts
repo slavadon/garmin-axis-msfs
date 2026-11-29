@@ -1,0 +1,34 @@
+import type { AirframeId, DisplayId, SystemTopology } from './config.js';
+import type { CdiSource, HsiMode, MfwAppId } from './state.js';
+import type { TransponderMode } from './telemetry.js';
+
+export type KnobSide = 'LEFT' | 'RIGHT';
+export type KnobRing = 'OUTER' | 'INNER';
+
+export type DisplayCommand =
+  | { type: 'DISPLAY_TOGGLE_SPLIT'; displayId: DisplayId }
+  | { type: 'DISPLAY_SET_APP'; displayId: DisplayId; app: MfwAppId }
+  | { type: 'DISPLAY_TOGGLE_HSI_MODE'; displayId: DisplayId; mode?: HsiMode }
+  | { type: 'BEZEL_KEY'; displayId: DisplayId; key: 'BACK' | 'MENU' | 'EMER' | 'DIRECT_TO'; longPress?: boolean }
+  | { type: 'BEZEL_KNOB_TURN'; displayId: DisplayId; side: KnobSide; ring: KnobRing; delta: number }
+  | { type: 'BEZEL_KNOB_PUSH'; displayId: DisplayId; side: KnobSide }
+  | { type: 'BUG_SET_HDG'; headingDeg: number }
+  | { type: 'BUG_SYNC_HDG' }
+  | { type: 'BUG_SET_ALT'; altitudeFt: number }
+  | { type: 'BUG_SET_CRS'; courseDeg: number }
+  | { type: 'BUG_SET_BARO'; baroInHg: number }
+  | { type: 'BUG_TOGGLE_STD_BARO' }
+  | { type: 'CDI_CYCLE_SOURCE'; source?: CdiSource }
+  | { type: 'COM_SWAP'; radio: 1 | 2 }
+  | { type: 'COM_SET_STANDBY'; radio: 1 | 2; freqKhz: number }
+  | { type: 'NAV_SWAP'; radio: 1 | 2 }
+  | { type: 'NAV_SET_STANDBY'; radio: 1 | 2; freqKhz: number }
+  | { type: 'XPDR_SET_CODE'; code: number }
+  | { type: 'XPDR_SET_MODE'; mode: TransponderMode }
+  | { type: 'XPDR_IDENT' }
+  | { type: 'AFCS_TOGGLE_AP' }
+  | { type: 'AFCS_TOGGLE_FD' }
+  | { type: 'AFCS_SELECT_LATERAL'; mode: 'ROL' | 'HDG' | 'GPS' }
+  | { type: 'AFCS_SELECT_VERTICAL'; mode: 'PIT' | 'VS' | 'IAS' | 'ALT' }
+  | { type: 'ALERT_ACK_ALL' }
+  | { type: 'SYSTEM_SET_CONFIG'; topology?: SystemTopology; airframeId?: AirframeId };

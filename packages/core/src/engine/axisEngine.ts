@@ -1,0 +1,519 @@
+import {
+  type AxisState,
+  type AxisSystemConfig,
+  type CdiSource,
+  type DisplayCommand,
+  type DisplayId,
+  type DisplayRuntimeState,
+  type SimTelemetry,
+  type TransponderMode,
+  createDefaultConfig,
+  createInitialTelemetry,
+} from '@axis/protocol';
+import { AIRFRAME_PROFILES, toAirframeSummary } from '../airframes/profiles.js';
+
+export type SimWriteEvent =
+  | { type: 'COM_SWAP'; radio: 1 | 2 }
+  | { type: 'COM_SET_STANDBY'; radio: 1 | 2; freqKhz: number }
+  | { type: 'NAV_SWAP'; radio: 1 | 2 }
+  | { type: 'NAV_SET_STANDBY'; radio: 1 | 2; freqKhz: number }
+  | { type: 'XPDR_SET_CODE'; code: number }
+  | { type: 'XPDR_SET_MODE'; mode: TransponderMode }
+  | { type: 'XPDR_IDENT' }
+  | { type: 'BARO_SET_INHG'; baroInHg: number }
+  | { type: 'HDG_BUG_SET'; headingDeg: number }
+  | { type: 'ALT_BUG_SET'; altitudeFt: number };
+
+export interface AxisEngineOptions {
+  config?: AxisSystemConfig;
+  onSimWrite?: (event: SimWriteEvent) => void;
+}
+
+const CDI_ORDER: CdiSource[] = ['GPS', 'VOR1', 'VOR2', 'LOC1'];
+
+function wrapHeading(deg: number): number {
+  const normalized = ((Math.round(deg) % 360) + 360) % 360;
+  return normalized === 0 ? 360 : normalized;
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function buildDisplayStates(config: AxisSystemConfig): Record<DisplayId, DisplayRuntimeState> {
+  const gdu1Cfg = config.displays.find((d) => d.id === 'GDU1') ?? {
+    id: 'GDU1' as const,
+    role: 'PFD1' as const,
+    defaultSplit: true,
+  };
+  const gdu2Cfg = config.displays.find((d) => d.id === 'GDU2') ?? {
+    id: 'GDU2' as const,
+    role: 'MFD1' as const,
+    defaultSplit: false,
+  };
+
+  return {
+    GDU1: {
+      id: 'GDU1',
+      role: gdu1Cfg.role,
+      splitScreen: gdu1Cfg.defaultSplit,
+      reversionary: false,
+      activeMfwApp: 'MAP',
+      hsiMode: '360',
+      menuOpen: false,
+      appsDrawerOpen: false,
+      connectedClients: 0,
+      leftKnobHint: { outer: 'ALT', inner: 'HDG', push: 'SYNC HDG' },
+      rightKnobHint: { outer: 'BARO', inner: 'CRS', push: 'STD BARO' },
+    },
+    GDU2: {
+      id: 'GDU2',
+      role: gdu2Cfg.role,
+      splitScreen: gdu2Cfg.defaultSplit,
+      reversionary: false,
+      activeMfwApp: 'MAP',
+      hsiMode: '360',
+      menuOpen: false,
+      appsDrawerOpen: false,
+      connectedClients: 0,
+      leftKnobHint: { outer: 'RNG', inner: 'PAGE', push: 'PAN' },
+      rightKnobHint: { outer: 'FMS', inner: 'CURSOR', push: 'ENT' },
+    },
+  };
+}
+
+/**
+ * Platform-agnostic Garmin AXIS avionics engine.
+ * Owns single-source-of-truth state shared across all connected GDUs (MSFS Panels + iPads).
+ */
+export class AxisEngine {
+  private state: AxisState;
+  private readonly onSimWrite?: (event: SimWriteEvent) => void;
+  private lastMenuPressMs: Record<DisplayId, number> = { GDU1: 0, GDU2: 0 };
+
+  constructor(options: AxisEngineOptions = {}) {
+    const config = options.config ?? createDefaultConfig('single_116nc', 'c172_g1000');
+    const profile = AIRFRAME_PROFILES[config.airframeId];
+    this.onSimWrite = options.onSimWrite;
+
+    this.state = {
+      seq: 1,
+      serverTimeMs: Date.now(),
+      config,
+      airframe: toAirframeSummary(profile),
+      telemetry: createInitialTelemetry(config.airframeId),
+      bugs: {
+        selectedHeadingDeg: 360,
+        selectedAltitudeFt: 3500,
+        selectedCourseDeg: 360,
+        selectedIasKt: profile.vSpeeds.vy,
+        selectedVsFpm: 500,
+        minimumsFt: null,
+        baroInHg: 29.92,
+        baroStd: false,
+      },
+      cdiSource: 'GPS',
+      afcs: {
+        apEngaged: false,
+        ydEngaged: false,
+        fdActive: false,
+        lateralActive: 'ROL',
+        lateralArmed: null,
+        verticalActive: 'PIT',
+        verticalArmed: 'ALTS',
+        fdPitchDeg: 0,
+        fdBankDeg: 0,
+      },
+      displays: buildDisplayStates(config),
+      alerts: [],
+    };
+  }
+
+  public getState(): AxisState {
+    return this.state;
+  }
+
+  public setDisplayClientCount(displayId: DisplayId, count: number): void {
+    const clamped = Math.max(0, count);
+    this.state.displays[displayId].connectedClients = clamped;
+    this.updateReversionaryState();
+    this.bumpSeq();
+  }
+
+  /**
+   * Ingest a 50 Hz telemetry sample from MSFS SimConnect or SyntheticSimAdapter.
+   * Returns true if high-level avionics state (alerts, FMA, etc.) changed and needs a full snapshot.
+   */
+  public ingestTelemetry(telemetry: SimTelemetry): boolean {
+    const prevConnected = this.state.telemetry.simConnected;
+    this.state.telemetry = telemetry;
+    this.state.serverTimeMs = Date.now();
+    this.state.seq += 1;
+
+    // Keep baro in sync when sim reports a non-zero valid altimeter setting
+    if (!this.state.bugs.baroStd && telemetry.baroInHg >= 27.5 && telemetry.baroInHg <= 32.0) {
+      this.state.bugs.baroInHg = Number(telemetry.baroInHg.toFixed(2));
+    }
+
+    const alertsChanged = this.evaluateAlerts(telemetry);
+    return prevConnected !== telemetry.simConnected || alertsChanged;
+  }
+
+  public applyCommand(command: DisplayCommand): AxisState {
+    const now = Date.now();
+
+    switch (command.type) {
+      case 'DISPLAY_TOGGLE_SPLIT': {
+        const disp = this.state.displays[command.displayId];
+        disp.splitScreen = !disp.splitScreen;
+        break;
+      }
+
+      case 'DISPLAY_SET_APP': {
+        const disp = this.state.displays[command.displayId];
+        disp.activeMfwApp = command.app;
+        disp.appsDrawerOpen = false;
+        disp.menuOpen = false;
+        break;
+      }
+
+      case 'DISPLAY_TOGGLE_HSI_MODE': {
+        const disp = this.state.displays[command.displayId];
+        disp.hsiMode = command.mode ?? (disp.hsiMode === '360' ? 'ARC' : '360');
+        break;
+      }
+
+      case 'BEZEL_KEY': {
+        const disp = this.state.displays[command.displayId];
+        if (command.key === 'BACK') {
+          if (command.longPress) {
+            disp.splitScreen = !disp.splitScreen;
+          } else if (disp.appsDrawerOpen || disp.menuOpen) {
+            disp.appsDrawerOpen = false;
+            disp.menuOpen = false;
+          } else {
+            disp.activeMfwApp = 'MAP';
+          }
+        } else if (command.key === 'MENU') {
+          const isDouble = now - this.lastMenuPressMs[command.displayId] < 450;
+          this.lastMenuPressMs[command.displayId] = now;
+          if (isDouble) {
+            disp.appsDrawerOpen = !disp.appsDrawerOpen;
+            disp.menuOpen = false;
+          } else {
+            disp.menuOpen = !disp.menuOpen;
+            disp.appsDrawerOpen = false;
+          }
+        } else if (command.key === 'EMER') {
+          disp.activeMfwApp = 'EMER';
+          if (disp.role === 'PFD1' && !disp.splitScreen) {
+            disp.splitScreen = true;
+          }
+        } else if (command.key === 'DIRECT_TO') {
+          disp.activeMfwApp = 'FPL';
+          if (disp.role === 'PFD1' && !disp.splitScreen) {
+            disp.splitScreen = true;
+          }
+        }
+        break;
+      }
+
+      case 'BEZEL_KNOB_TURN': {
+        const disp = this.state.displays[command.displayId];
+        const steps = Math.trunc(command.delta);
+        if (steps === 0) break;
+
+        if (disp.role === 'PFD1' || disp.role === 'PFD2' || disp.reversionary) {
+          if (command.side === 'LEFT') {
+            if (command.ring === 'OUTER') {
+              const nextAlt = clamp(this.state.bugs.selectedAltitudeFt + steps * 100, 0, 25000);
+              this.state.bugs.selectedAltitudeFt = nextAlt;
+              this.emitSimWrite({ type: 'ALT_BUG_SET', altitudeFt: nextAlt });
+            } else {
+              const nextHdg = wrapHeading(this.state.bugs.selectedHeadingDeg + steps);
+              this.state.bugs.selectedHeadingDeg = nextHdg;
+              this.emitSimWrite({ type: 'HDG_BUG_SET', headingDeg: nextHdg });
+            }
+          } else {
+            if (command.ring === 'OUTER') {
+              this.state.bugs.baroStd = false;
+              const nextBaro = Number(clamp(this.state.bugs.baroInHg + steps * 0.01, 28.0, 31.0).toFixed(2));
+              this.state.bugs.baroInHg = nextBaro;
+              this.emitSimWrite({ type: 'BARO_SET_INHG', baroInHg: nextBaro });
+            } else {
+              this.state.bugs.selectedCourseDeg = wrapHeading(this.state.bugs.selectedCourseDeg + steps);
+            }
+          }
+        }
+        break;
+      }
+
+      case 'BEZEL_KNOB_PUSH': {
+        const disp = this.state.displays[command.displayId];
+        if (disp.role === 'PFD1' || disp.role === 'PFD2' || disp.reversionary) {
+          if (command.side === 'LEFT') {
+            const synced = wrapHeading(this.state.telemetry.headingMagDeg);
+            this.state.bugs.selectedHeadingDeg = synced;
+            this.emitSimWrite({ type: 'HDG_BUG_SET', headingDeg: synced });
+          } else {
+            this.toggleStdBaro();
+          }
+        }
+        break;
+      }
+
+      case 'BUG_SET_HDG': {
+        const nextHdg = wrapHeading(command.headingDeg);
+        this.state.bugs.selectedHeadingDeg = nextHdg;
+        this.emitSimWrite({ type: 'HDG_BUG_SET', headingDeg: nextHdg });
+        break;
+      }
+
+      case 'BUG_SYNC_HDG': {
+        const synced = wrapHeading(this.state.telemetry.headingMagDeg);
+        this.state.bugs.selectedHeadingDeg = synced;
+        this.emitSimWrite({ type: 'HDG_BUG_SET', headingDeg: synced });
+        break;
+      }
+
+      case 'BUG_SET_ALT': {
+        const nextAlt = clamp(Math.round(command.altitudeFt / 100) * 100, 0, 25000);
+        this.state.bugs.selectedAltitudeFt = nextAlt;
+        this.emitSimWrite({ type: 'ALT_BUG_SET', altitudeFt: nextAlt });
+        break;
+      }
+
+      case 'BUG_SET_CRS': {
+        this.state.bugs.selectedCourseDeg = wrapHeading(command.courseDeg);
+        break;
+      }
+
+      case 'BUG_SET_BARO': {
+        this.state.bugs.baroStd = false;
+        const nextBaro = Number(clamp(command.baroInHg, 28.0, 31.0).toFixed(2));
+        this.state.bugs.baroInHg = nextBaro;
+        this.emitSimWrite({ type: 'BARO_SET_INHG', baroInHg: nextBaro });
+        break;
+      }
+
+      case 'BUG_TOGGLE_STD_BARO': {
+        this.toggleStdBaro();
+        break;
+      }
+
+      case 'CDI_CYCLE_SOURCE': {
+        if (command.source) {
+          this.state.cdiSource = command.source;
+        } else {
+          const idx = CDI_ORDER.indexOf(this.state.cdiSource);
+          this.state.cdiSource = CDI_ORDER[(idx + 1) % CDI_ORDER.length];
+        }
+        break;
+      }
+
+      case 'COM_SWAP': {
+        const r = this.state.telemetry.radios;
+        if (command.radio === 1) {
+          const tmp = r.com1ActiveKhz;
+          r.com1ActiveKhz = r.com1StandbyKhz;
+          r.com1StandbyKhz = tmp;
+        } else {
+          const tmp = r.com2ActiveKhz;
+          r.com2ActiveKhz = r.com2StandbyKhz;
+          r.com2StandbyKhz = tmp;
+        }
+        this.emitSimWrite({ type: 'COM_SWAP', radio: command.radio });
+        break;
+      }
+
+      case 'COM_SET_STANDBY': {
+        const freq = clamp(Math.round(command.freqKhz), 118000, 136975);
+        if (command.radio === 1) {
+          this.state.telemetry.radios.com1StandbyKhz = freq;
+        } else {
+          this.state.telemetry.radios.com2StandbyKhz = freq;
+        }
+        this.emitSimWrite({ type: 'COM_SET_STANDBY', radio: command.radio, freqKhz: freq });
+        break;
+      }
+
+      case 'NAV_SWAP': {
+        const r = this.state.telemetry.radios;
+        if (command.radio === 1) {
+          const tmp = r.nav1ActiveKhz;
+          r.nav1ActiveKhz = r.nav1StandbyKhz;
+          r.nav1StandbyKhz = tmp;
+        } else {
+          const tmp = r.nav2ActiveKhz;
+          r.nav2ActiveKhz = r.nav2StandbyKhz;
+          r.nav2StandbyKhz = tmp;
+        }
+        this.emitSimWrite({ type: 'NAV_SWAP', radio: command.radio });
+        break;
+      }
+
+      case 'NAV_SET_STANDBY': {
+        const freq = clamp(Math.round(command.freqKhz), 108000, 117950);
+        if (command.radio === 1) {
+          this.state.telemetry.radios.nav1StandbyKhz = freq;
+        } else {
+          this.state.telemetry.radios.nav2StandbyKhz = freq;
+        }
+        this.emitSimWrite({ type: 'NAV_SET_STANDBY', radio: command.radio, freqKhz: freq });
+        break;
+      }
+
+      case 'XPDR_SET_CODE': {
+        const code = clamp(Math.round(command.code), 0, 7777);
+        this.state.telemetry.radios.xpdrCode = code;
+        this.emitSimWrite({ type: 'XPDR_SET_CODE', code });
+        break;
+      }
+
+      case 'XPDR_SET_MODE': {
+        this.state.telemetry.radios.xpdrMode = command.mode;
+        this.emitSimWrite({ type: 'XPDR_SET_MODE', mode: command.mode });
+        break;
+      }
+
+      case 'XPDR_IDENT': {
+        this.state.telemetry.radios.xpdrIdent = true;
+        this.emitSimWrite({ type: 'XPDR_IDENT' });
+        break;
+      }
+
+      case 'AFCS_TOGGLE_AP': {
+        this.state.afcs.apEngaged = !this.state.afcs.apEngaged;
+        if (this.state.afcs.apEngaged) {
+          this.state.afcs.fdActive = true;
+        }
+        break;
+      }
+
+      case 'AFCS_TOGGLE_FD': {
+        if (this.state.afcs.apEngaged) {
+          // Cannot turn off FD while AP is engaged
+          this.state.afcs.fdActive = true;
+        } else {
+          this.state.afcs.fdActive = !this.state.afcs.fdActive;
+        }
+        break;
+      }
+
+      case 'AFCS_SELECT_LATERAL': {
+        this.state.afcs.fdActive = true;
+        this.state.afcs.lateralActive = command.mode;
+        break;
+      }
+
+      case 'AFCS_SELECT_VERTICAL': {
+        this.state.afcs.fdActive = true;
+        this.state.afcs.verticalActive = command.mode;
+        break;
+      }
+
+      case 'ALERT_ACK_ALL': {
+        this.state.alerts = this.state.alerts.map((a) => ({ ...a, acknowledged: true }));
+        break;
+      }
+
+      case 'SYSTEM_SET_CONFIG': {
+        const nextTopology = command.topology ?? this.state.config.topology;
+        const nextAirframe = command.airframeId ?? this.state.config.airframeId;
+        const nextConfig = createDefaultConfig(nextTopology, nextAirframe);
+        const profile = AIRFRAME_PROFILES[nextAirframe];
+        const prevClients1 = this.state.displays.GDU1.connectedClients;
+        const prevClients2 = this.state.displays.GDU2.connectedClients;
+        this.state.config = nextConfig;
+        this.state.airframe = toAirframeSummary(profile);
+        this.state.displays = buildDisplayStates(nextConfig);
+        this.state.displays.GDU1.connectedClients = prevClients1;
+        this.state.displays.GDU2.connectedClients = prevClients2;
+        this.updateReversionaryState();
+        break;
+      }
+    }
+
+    this.bumpSeq();
+    return this.state;
+  }
+
+  private toggleStdBaro(): void {
+    this.state.bugs.baroStd = !this.state.bugs.baroStd;
+    if (this.state.bugs.baroStd) {
+      this.state.bugs.baroInHg = 29.92;
+      this.emitSimWrite({ type: 'BARO_SET_INHG', baroInHg: 29.92 });
+    }
+  }
+
+  private updateReversionaryState(): void {
+    const isDual = this.state.config.topology === 'dual_pfd_mfd';
+    const gdu1Online = this.state.displays.GDU1.connectedClients > 0;
+    const gdu2Online = this.state.displays.GDU2.connectedClients > 0;
+
+    // Guide p.63: If GDU1 fails/disconnects in dual display setup while GDU2 is active,
+    // GDU2 enters Reversionary Mode (split PFW + EIS + MFW).
+    const gdu2Rev = isDual && !gdu1Online && gdu2Online;
+    this.state.displays.GDU2.reversionary = gdu2Rev;
+    if (gdu2Rev) {
+      this.state.displays.GDU2.splitScreen = true;
+    }
+  }
+
+  private evaluateAlerts(telemetry: SimTelemetry): boolean {
+    const profile = AIRFRAME_PROFILES[this.state.config.airframeId];
+    const nextIds = new Set<string>();
+    const desired: Array<{ id: string; severity: 'WARNING' | 'CAUTION'; message: string }> = [];
+
+    if (telemetry.simConnected && telemetry.engine.rpm > 400) {
+      if (telemetry.engine.oilPressPsi < profile.oilPressPsi.minRed) {
+        desired.push({ id: 'OIL_PRESS_LOW', severity: 'WARNING', message: 'OIL PRESS' });
+      }
+      if (telemetry.engine.rpm > profile.rpmRedline) {
+        desired.push({ id: 'RPM_HIGH', severity: 'WARNING', message: 'RPM HIGH' });
+      }
+      if (telemetry.engine.fuelLeftGal < 5 && telemetry.engine.fuelRightGal < 5) {
+        desired.push({ id: 'FUEL_LOW', severity: 'CAUTION', message: 'LOW FUEL' });
+      }
+      if (telemetry.engine.busVolts < 24.0) {
+        desired.push({ id: 'LOW_VOLTS', severity: 'CAUTION', message: 'LOW VOLTS' });
+      }
+    }
+
+    for (const d of desired) nextIds.add(d.id);
+
+    const existingMap = new Map(this.state.alerts.map((a) => [a.id, a]));
+    let changed = false;
+
+    const updated = desired.map((d) => {
+      const prev = existingMap.get(d.id);
+      if (prev) return prev;
+      changed = true;
+      return {
+        id: d.id,
+        severity: d.severity,
+        message: d.message,
+        acknowledged: false,
+        timestampMs: Date.now(),
+      };
+    });
+
+    if (updated.length !== this.state.alerts.length) {
+      changed = true;
+    }
+
+    if (changed) {
+      this.state.alerts = updated;
+    }
+    return changed;
+  }
+
+  private bumpSeq(): void {
+    this.state.seq += 1;
+    this.state.serverTimeMs = Date.now();
+  }
+
+  private emitSimWrite(event: SimWriteEvent): void {
+    this.onSimWrite?.(event);
+  }
+}

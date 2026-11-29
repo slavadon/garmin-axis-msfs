@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SimBase.Document Type="InGamePanels" version="1,0">
+  <Filename>garmin-axis-display2.xml</Filename>
+  <InGamePanels.InGamePanelDefinition
+    id="PANEL_GARMIN_AXIS_GDU2"
+    Name="Garmin AXIS GDU2"
+    url="html_ui/InGamePanels/AXIS_Display2/AXIS_Display2.html"
+    resizeDirections="BOTH"
+    minWidth="640"
+    minHeight="400"
+    defaultWidth="1024"
+    defaultHeight="640"
+    defaultTop="12"
+    defaultRight="12"
+    icon="ICON_TOOLBAR_GARMIN_AXIS"
+    buttonVisible="true"
+    headerVisible="true"
+    noBackground="false"
+  />
+</SimBase.Document>

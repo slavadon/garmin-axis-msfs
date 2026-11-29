@@ -1,0 +1,14 @@
+{
+  "name": "@axis/msfs-package",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build-package.mjs",
+    "typecheck": "node -e \"console.log('msfs-package ok')\"",
+    "test": "node scripts/verify-package.mjs"
+  },
+  "devDependencies": {
+    "@axis/ui": "workspace:*"
+  }
+}

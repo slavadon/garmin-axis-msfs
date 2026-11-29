@@ -1,0 +1,267 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  type AirframeId,
+  type ClientToServerMessage,
+  type DisplayId,
+  type ServerToClientMessage,
+  type SystemTopology,
+  createDefaultConfig,
+} from '@axis/protocol';
+import { AxisEngine } from '@axis/core';
+import type { SimAdapter } from './simconnect/simAdapter.js';
+import { SyntheticSimAdapter } from './simconnect/syntheticSimAdapter.js';
+import { MsfsSimConnectAdapter } from './simconnect/msfsAdapter.js';
+
+export interface AxisBridgeServerOptions {
+  port?: number;
+  host?: string;
+  mock?: boolean;
+  airframeId?: AirframeId;
+  topology?: SystemTopology;
+  staticDir?: string;
+}
+
+interface ClientMeta {
+  ws: WebSocket;
+  displayId: DisplayId;
+  clientKind: 'msfs_panel' | 'ipad_pwa' | 'desktop_browser';
+}
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+export function getLanAddresses(): string[] {
+  const nets = os.networkInterfaces();
+  const addrs: string[] = [];
+  for (const entries of Object.values(nets)) {
+    if (!entries) continue;
+    for (const net of entries) {
+      if (net.family === 'IPv4' && !net.internal) {
+        addrs.push(net.address);
+      }
+    }
+  }
+  return addrs;
+}
+
+export class AxisBridgeServer {
+  private readonly port: number;
+  private readonly host: string;
+  private readonly staticDir: string;
+  private readonly engine: AxisEngine;
+  private readonly adapter: SimAdapter;
+  private readonly clients = new Set<ClientMeta>();
+  private httpServer: http.Server | null = null;
+  private wss: WebSocketServer | null = null;
+  private boundPort = 0;
+
+  constructor(opts: AxisBridgeServerOptions = {}) {
+    this.port = opts.port ?? 18116;
+    this.host = opts.host ?? '0.0.0.0';
+    this.staticDir =
+      opts.staticDir ?? path.resolve(import.meta.dirname, '../../ipad-pwa/dist');
+
+    const airframeId = opts.airframeId ?? 'c172_g1000';
+    const topology = opts.topology ?? 'single_116nc';
+
+    this.adapter = opts.mock
+      ? new SyntheticSimAdapter(airframeId)
+      : new MsfsSimConnectAdapter(airframeId);
+
+    this.engine = new AxisEngine({
+      config: createDefaultConfig(topology, airframeId),
+      onSimWrite: (ev) => this.adapter.sendWriteEvent(ev),
+    });
+  }
+
+  public getPort(): number {
+    return this.boundPort || this.port;
+  }
+
+  public getEngine(): AxisEngine {
+    return this.engine;
+  }
+
+  public async start(): Promise<void> {
+    this.httpServer = http.createServer((req, res) => this.handleHttp(req, res));
+    this.wss = new WebSocketServer({ server: this.httpServer, path: '/ws' });
+
+    this.wss.on('connection', (ws, req) => {
+      const reqUrl = new URL(req.url ?? '/ws', `http://${req.headers.host ?? 'localhost'}`);
+      const qDisplay = reqUrl.searchParams.get('display') === 'GDU2' ? 'GDU2' : 'GDU1';
+
+      const meta: ClientMeta = {
+        ws,
+        displayId: qDisplay,
+        clientKind: 'desktop_browser',
+      };
+      this.clients.add(meta);
+      this.recountDisplayClients();
+      this.sendMessage(ws, { type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+
+      ws.on('message', (raw) => {
+        try {
+          const msg = JSON.parse(raw.toString('utf8')) as ClientToServerMessage;
+          this.handleClientMessage(meta, msg);
+        } catch {
+          // Ignore malformed JSON
+        }
+      });
+
+      ws.on('close', () => {
+        this.clients.delete(meta);
+        this.recountDisplayClients();
+        this.broadcast({ type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+      });
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      this.httpServer!.once('error', reject);
+      this.httpServer!.listen(this.port, this.host, () => {
+        const addr = this.httpServer!.address();
+        this.boundPort = typeof addr === 'object' && addr ? addr.port : this.port;
+        resolve();
+      });
+    });
+
+    this.adapter.start((telemetry) => {
+      const needsFullSnapshot = this.engine.ingestTelemetry(telemetry);
+      const state = this.engine.getState();
+      if (needsFullSnapshot) {
+        this.broadcast({ type: 'STATE_SNAPSHOT', state });
+      } else {
+        this.broadcast({
+          type: 'TELEMETRY_FRAME',
+          seq: state.seq,
+          serverTimeMs: state.serverTimeMs,
+          telemetry: state.telemetry,
+        });
+      }
+    });
+  }
+
+  public async stop(): Promise<void> {
+    this.adapter.stop();
+    for (const c of this.clients) {
+      c.ws.close();
+    }
+    this.clients.clear();
+
+    if (this.wss) {
+      await new Promise<void>((resolve) => this.wss!.close(() => resolve()));
+      this.wss = null;
+    }
+    if (this.httpServer) {
+      await new Promise<void>((resolve) => this.httpServer!.close(() => resolve()));
+      this.httpServer = null;
+    }
+  }
+
+  private handleClientMessage(meta: ClientMeta, msg: ClientToServerMessage): void {
+    if (msg.type === 'HELLO') {
+      meta.displayId = msg.displayId;
+      meta.clientKind = msg.clientKind;
+      this.recountDisplayClients();
+      this.broadcast({ type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+    } else if (msg.type === 'PING') {
+      this.sendMessage(meta.ws, {
+        type: 'PONG',
+        clientTimeMs: msg.clientTimeMs,
+        serverTimeMs: Date.now(),
+      });
+    } else if (msg.type === 'COMMAND') {
+      const prevAirframe = this.engine.getState().config.airframeId;
+      const nextState = this.engine.applyCommand(msg.command);
+      if (nextState.config.airframeId !== prevAirframe) {
+        this.adapter.setAirframe(nextState.config.airframeId);
+      }
+      this.broadcast({ type: 'STATE_SNAPSHOT', state: nextState });
+    }
+  }
+
+  private recountDisplayClients(): void {
+    let gdu1 = 0;
+    let gdu2 = 0;
+    for (const c of this.clients) {
+      if (c.displayId === 'GDU1') gdu1 += 1;
+      else if (c.displayId === 'GDU2') gdu2 += 1;
+    }
+    this.engine.setDisplayClientCount('GDU1', gdu1);
+    this.engine.setDisplayClientCount('GDU2', gdu2);
+  }
+
+  private broadcast(msg: ServerToClientMessage): void {
+    if (this.clients.size === 0) return;
+    const encoded = JSON.stringify(msg);
+    for (const c of this.clients) {
+      if (c.ws.readyState === WebSocket.OPEN) {
+        c.ws.send(encoded);
+      }
+    }
+  }
+
+  private sendMessage(ws: WebSocket, msg: ServerToClientMessage): void {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    }
+  }
+
+  private handleHttp(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+
+    // CORS headers so local tools and MSFS panels can query REST endpoints cleanly
+    res.setHeader('Access-Control-Allow-Origin', '*');
+
+    if (reqUrl.pathname === '/api/health') {
+      const state = this.engine.getState();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          adapter: this.adapter.kind,
+          simConnected: state.telemetry.simConnected,
+          airframeId: state.config.airframeId,
+          topology: state.config.topology,
+          clients: this.clients.size,
+        })
+      );
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(this.engine.getState().config));
+      return;
+    }
+
+    // Serve built @axis/ipad-pwa static assets
+    if (!fs.existsSync(this.staticDir)) {
+      res.writeHead(503, { 'Content-Type': 'text/plain' });
+      res.end('Garmin AXIS iPad PWA build not found. Run `pnpm build` first.');
+      return;
+    }
+
+    const rawPath = reqUrl.pathname === '/' ? '/index.html' : reqUrl.pathname;
+    const safePath = path.normalize(rawPath).replace(/^(\.\.[/\\])+/, '');
+    let filePath = path.join(this.staticDir, safePath);
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      filePath = path.join(this.staticDir, 'index.html');
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream' });
+    fs.createReadStream(filePath).pipe(res);
+  }
+}
