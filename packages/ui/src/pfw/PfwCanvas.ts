@@ -377,51 +377,69 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 4. FLOATING TRANSLUCENT NAVY AFCS STATUS BOX (FMA — Exact Borderless Trainer Style)
+  // 4. FLOATING TRANSLUCENT NAVY AFCS STATUS BOX (Exact AFCS_Status_Box Match!)
   // =========================================================================
-  const fmaW = Math.min(340, width * 0.46);
-  const fmaH = 34;
+  const fmaW = Math.min(352, width * 0.49);
+  const fmaH = 38;
   const fmaX = cx - fmaW * 0.5;
   ctx.save();
   drawRoundedRect(ctx, fmaX, -4, fmaW, fmaH + 4, 6);
-  ctx.fillStyle = 'rgba(0, 12, 36, 0.70)';
+  ctx.fillStyle = 'rgba(0, 22, 54, 0.78)';
   ctx.fill();
 
-  // Vertical black dividers
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
-  ctx.fillRect(fmaX + fmaW * 0.34, 3, 1.5, fmaH - 6);
-  ctx.fillRect(fmaX + fmaW * 0.64, 3, 1.5, fmaH - 6);
+  // Crisp vertical black dividers
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(fmaX + fmaW * 0.30, 3, 2, fmaH - 6);
+  ctx.fillRect(fmaX + fmaW * 0.60, 3, 2, fmaH - 6);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 14px ${FONT}`;
+  ctx.font = `700 14.5px ${FONT}`;
 
-  // Lateral active
+  // Lateral active + armed
   ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : 'rgba(150,166,189,0.55)';
-  ctx.fillText(afcs.lateralActive, fmaX + fmaW * 0.17, 12);
+  ctx.fillText(afcs.lateralActive, fmaX + fmaW * 0.15, 13);
   if (afcs.lateralArmed) {
     ctx.fillStyle = '#ffffff';
-    ctx.font = `600 10.5px ${FONT}`;
-    ctx.fillText(afcs.lateralArmed, fmaX + fmaW * 0.17, 26);
+    ctx.font = `700 10.5px ${FONT}`;
+    ctx.fillText(afcs.lateralArmed, fmaX + fmaW * 0.15, 29);
   }
 
-  // AP / YD center
-  ctx.font = `700 14px ${FONT}`;
-  ctx.fillStyle = afcs.apEngaged ? '#00ff00' : afcs.fdActive ? '#d8e0eb' : 'rgba(130,145,165,0.45)';
-  const apText = afcs.apEngaged ? (afcs.ydEngaged ? 'AP  YD' : 'AP') : afcs.fdActive ? 'FD' : '';
-  ctx.fillText(apText, fmaX + fmaW * 0.49, 13);
+  // AP / YD / ESP / USP center
+  ctx.font = `700 14.5px ${FONT}`;
+  const apWarn = afcs.uspActive || afcs.espActive;
+  ctx.fillStyle = apWarn
+    ? '#ffd000'
+    : afcs.apEngaged
+      ? '#00ff00'
+      : afcs.fdActive
+        ? '#d8e0eb'
+        : 'rgba(130,145,165,0.45)';
+  const apText = afcs.uspActive
+    ? 'USP'
+    : afcs.espActive
+      ? 'ESP'
+      : afcs.apEngaged
+        ? afcs.ydEngaged
+          ? 'AP  YD'
+          : 'AP'
+        : afcs.fdActive
+          ? 'FD'
+          : '';
+  ctx.fillText(apText, fmaX + fmaW * 0.45, 14);
 
-  // Vertical active + armed
+  // Vertical active + live reference (VS ↑600FPM, IAS 74KT, ALT 3500FT) + armed below
+  ctx.font = `700 13.5px ${FONT}`;
   ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : 'rgba(150,166,189,0.55)';
   const vertText =
-    afcs.verticalActive === 'VS'
-      ? `VS ${bugs.selectedVsFpm >= 0 ? '↑' : '↓'}${Math.abs(bugs.selectedVsFpm)}`
+    (afcs.fdActive || afcs.apEngaged) && afcs.verticalRefLabel
+      ? `${afcs.verticalActive} ${afcs.verticalRefLabel}`
       : afcs.verticalActive;
-  ctx.fillText(vertText, fmaX + fmaW * 0.82, 12);
+  ctx.fillText(vertText, fmaX + fmaW * 0.80, 13);
   if (afcs.verticalArmed && (afcs.fdActive || afcs.apEngaged)) {
     ctx.fillStyle = '#ffffff';
-    ctx.font = `600 10.5px ${FONT}`;
-    ctx.fillText(afcs.verticalArmed, fmaX + fmaW * 0.82, 26);
+    ctx.font = `700 10.5px ${FONT}`;
+    ctx.fillText(afcs.verticalArmed, fmaX + fmaW * 0.80, 29);
   }
   ctx.restore();
 

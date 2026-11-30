@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, DisplayId, MfwAppId } from '@axis/protocol';
 import type { WorldSnapshot } from '../world/worldDataStore.js';
+import { AfcsPanelView } from './AfcsPanelView.js';
 import { EngineAppView } from './EngineAppView.js';
 import { FplAppView, WptInfoView } from './FplAndWptViews.js';
 import { MovingMap } from './MovingMap.js';
@@ -130,52 +131,9 @@ export function MfwPane({
           <EngineAppView state={state} onCommand={onCommand} />
         )}
 
-        {/* AFCS PAGE */}
+        {/* GFC 500 / GMC 507 AFCS CONTROLLER */}
         {disp.activeMfwApp === 'AFCS' && (
-          <div class="axis-card">
-            <div class="axis-card-header">
-              <span>GFC 500 AFCS CONTROLLER</span>
-              <span style={{ color: 'var(--axis-cyan)' }}>{state.config.afcsMode}</span>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-              <button
-                type="button"
-                class={`axis-pill-btn ${state.afcs.apEngaged ? 'selected' : ''}`}
-                onClick={() => onCommand({ type: 'AFCS_TOGGLE_AP' })}
-              >
-                AP {state.afcs.apEngaged ? 'ENGAGED' : 'OFF'}
-              </button>
-              <button
-                type="button"
-                class={`axis-pill-btn ${state.afcs.fdActive ? 'cyan-outline' : ''}`}
-                onClick={() => onCommand({ type: 'AFCS_TOGGLE_FD' })}
-              >
-                FD {state.afcs.fdActive ? 'ON' : 'OFF'}
-              </button>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
-              {(['ROL', 'HDG', 'GPS'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  class={`axis-pill-btn ${state.afcs.lateralActive === m ? 'selected' : ''}`}
-                  onClick={() => onCommand({ type: 'AFCS_SELECT_LATERAL', mode: m })}
-                >
-                  {m}
-                </button>
-              ))}
-              {(['PIT', 'VS', 'IAS', 'ALT'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  class={`axis-pill-btn ${state.afcs.verticalActive === m ? 'selected' : ''}`}
-                  onClick={() => onCommand({ type: 'AFCS_SELECT_VERTICAL', mode: m })}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          </div>
+          <AfcsPanelView state={state} onCommand={onCommand} />
         )}
 
         {/* WAYPOINT INFO APP */}

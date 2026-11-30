@@ -49,10 +49,15 @@ export interface AfcsFmaState {
   apEngaged: boolean;
   ydEngaged: boolean;
   fdActive: boolean;
-  lateralActive: string; // e.g., 'ROL', 'HDG', 'GPS', 'LOC'
+  lateralActive: string; // e.g., 'ROL', 'HDG', 'TRK', 'GPS', 'LOC', 'LVL', 'TO', 'GA'
   lateralArmed: string | null;
-  verticalActive: string; // e.g., 'PIT', 'VS', 'IAS', 'ALT', 'GS', 'GP'
+  verticalActive: string; // e.g., 'PIT', 'VS', 'IAS', 'ALT', 'ALTS', 'VPTH', 'GP', 'GS', 'LVL', 'TO', 'GA'
   verticalArmed: string | null;
+  verticalRefLabel: string | null; // e.g., '↑600FPM', '74KT', '3500FT'
+  vnavArmed: boolean;
+  apprArmed: boolean;
+  espActive: boolean;
+  uspActive: boolean;
   fdPitchDeg: number;
   fdBankDeg: number;
 }

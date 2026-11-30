@@ -31,6 +31,10 @@ const EVT_XPDR_IDENT = 110;
 const EVT_KOHLSMAN_SET = 111;
 const EVT_HDG_BUG_SET = 112;
 const EVT_ALT_BUG_SET = 113;
+const EVT_AP_ON = 114;
+const EVT_AP_OFF = 115;
+const EVT_AILERON_SET = 116;
+const EVT_ELEVATOR_SET = 117;
 
 function mapXpdrState(state: number): TransponderMode {
   switch (Math.round(state)) {
@@ -166,6 +170,16 @@ export class MsfsSimConnectAdapter implements SimAdapter {
         case 'ALT_BUG_SET':
           this.handle.transmitClientEvent(objId, EVT_ALT_BUG_SET, Math.round(event.altitudeFt), group, 0);
           break;
+        case 'AP_MASTER_SET':
+          this.handle.transmitClientEvent(objId, event.engaged ? EVT_AP_ON : EVT_AP_OFF, 0, group, 0);
+          break;
+        case 'SERVO_SET': {
+          const ail = Math.max(-16383, Math.min(16383, Math.round(event.aileronCmd * 16383)));
+          const elv = Math.max(-16383, Math.min(16383, Math.round(event.elevatorCmd * 16383)));
+          this.handle.transmitClientEvent(objId, EVT_AILERON_SET, ail, group, 0);
+          this.handle.transmitClientEvent(objId, EVT_ELEVATOR_SET, elv, group, 0);
+          break;
+        }
         default:
           break;
       }
@@ -432,6 +446,10 @@ export class MsfsSimConnectAdapter implements SimAdapter {
     handle.mapClientEventToSimEvent(EVT_KOHLSMAN_SET, 'KOHLSMAN_SET');
     handle.mapClientEventToSimEvent(EVT_HDG_BUG_SET, 'HEADING_BUG_SET');
     handle.mapClientEventToSimEvent(EVT_ALT_BUG_SET, 'AP_ALT_VAR_SET_ENGLISH');
+    handle.mapClientEventToSimEvent(EVT_AP_ON, 'AUTOPILOT_ON');
+    handle.mapClientEventToSimEvent(EVT_AP_OFF, 'AUTOPILOT_OFF');
+    handle.mapClientEventToSimEvent(EVT_AILERON_SET, 'AILERON_SET');
+    handle.mapClientEventToSimEvent(EVT_ELEVATOR_SET, 'ELEVATOR_SET');
 
     handle.requestDataOnSimObject(
       DATA_REQ_TELEMETRY,

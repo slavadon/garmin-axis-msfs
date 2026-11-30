@@ -12,6 +12,8 @@ import {
   createInitialEisState,
   createInitialTelemetry,
 } from '@axis/protocol';
+import { createInitialAfcsState, Gfc500Engine } from '../afcs/gfc500Engine.js';
+import { Gsa28ServoLoop } from '../afcs/gsa28Servos.js';
 import { AIRFRAME_PROFILES, toAirframeSummary } from '../airframes/profiles.js';
 import { EisEngine } from '../eis/eisEngine.js';
 import { FlightPlanEngine } from '../fms/flightPlanEngine.js';
@@ -26,7 +28,9 @@ export type SimWriteEvent =
   | { type: 'XPDR_IDENT' }
   | { type: 'BARO_SET_INHG'; baroInHg: number }
   | { type: 'HDG_BUG_SET'; headingDeg: number }
-  | { type: 'ALT_BUG_SET'; altitudeFt: number };
+  | { type: 'ALT_BUG_SET'; altitudeFt: number }
+  | { type: 'AP_MASTER_SET'; engaged: boolean }
+  | { type: 'SERVO_SET'; aileronCmd: number; elevatorCmd: number };
 
 export interface AxisEngineOptions {
   config?: AxisSystemConfig;
@@ -93,9 +97,12 @@ function buildDisplayStates(config: AxisSystemConfig): Record<DisplayId, Display
 export class AxisEngine {
   private state: AxisState;
   private readonly fpl = new FlightPlanEngine();
+  private readonly afcs = new Gfc500Engine();
+  private readonly servos = new Gsa28ServoLoop();
   private readonly eis: EisEngine;
   private readonly onSimWrite?: (event: SimWriteEvent) => void;
   private lastMenuPressMs: Record<DisplayId, number> = { GDU1: 0, GDU2: 0 };
+  private lastTelemetryMs: number | null = null;
 
   constructor(options: AxisEngineOptions = {}) {
     const config = options.config ?? createDefaultConfig('single_116nc', 'c172_g1000');
@@ -121,17 +128,7 @@ export class AxisEngine {
         baroStd: false,
       },
       cdiSource: 'GPS',
-      afcs: {
-        apEngaged: false,
-        ydEngaged: false,
-        fdActive: false,
-        lateralActive: 'ROL',
-        lateralArmed: null,
-        verticalActive: 'PIT',
-        verticalArmed: 'ALTS',
-        fdPitchDeg: 0,
-        fdBankDeg: 0,
-      },
+      afcs: createInitialAfcsState(),
       flightPlan: createEmptyFlightPlan(),
       eis: createInitialEisState(cylCount, profile.maxFuelPerTankGal * 2),
       displays: buildDisplayStates(config),
@@ -191,11 +188,40 @@ export class AxisEngine {
     this.state.eis = eisOut.eis;
     this.state.alerts = eisOut.alerts;
 
+    // 50 Hz GFC 500 Flight Director + GSA 28 Servos
+    const prevFmaSig = `${this.state.afcs.apEngaged}|${this.state.afcs.fdActive}|${this.state.afcs.lateralActive}|${this.state.afcs.lateralArmed}|${this.state.afcs.verticalActive}|${this.state.afcs.verticalArmed}|${this.state.afcs.verticalRefLabel}`;
+    this.state.afcs = this.afcs.update(
+      telemetry,
+      this.state.bugs,
+      this.state.cdiSource,
+      this.state.flightPlan,
+      this.state.airframe
+    );
+    const nextFmaSig = `${this.state.afcs.apEngaged}|${this.state.afcs.fdActive}|${this.state.afcs.lateralActive}|${this.state.afcs.lateralArmed}|${this.state.afcs.verticalActive}|${this.state.afcs.verticalArmed}|${this.state.afcs.verticalRefLabel}`;
+
+    const dtSec =
+      this.lastTelemetryMs !== null ? Math.max(0.005, Math.min(0.1, (this.state.serverTimeMs - this.lastTelemetryMs) / 1000)) : 0.02;
+    this.lastTelemetryMs = this.state.serverTimeMs;
+
+    if (this.state.config.afcsMode === 'axis_servos' && this.state.afcs.apEngaged && !telemetry.onGround) {
+      const servoOut = this.servos.step(this.state.afcs, telemetry, dtSec);
+      if (servoOut) {
+        this.emitSimWrite({
+          type: 'SERVO_SET',
+          aileronCmd: servoOut.aileronCmd,
+          elevatorCmd: servoOut.elevatorCmd,
+        });
+      }
+    } else {
+      this.servos.reset();
+    }
+
     const nextAlertsSig = this.state.alerts.map((a) => `${a.id}:${a.acknowledged}`).join(',');
     const alertsChanged = prevAlertsSig !== nextAlertsSig;
     const eisChanged = prevFirstPeak !== this.state.eis.firstPeakCyl || prevLastPeak !== this.state.eis.lastPeakCyl;
+    const afcsChanged = prevFmaSig !== nextFmaSig;
 
-    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged || eisChanged;
+    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged || eisChanged || afcsChanged;
   }
 
   public applyCommand(command: DisplayCommand): AxisState {
@@ -427,32 +453,136 @@ export class AxisEngine {
       }
 
       case 'AFCS_TOGGLE_AP': {
-        this.state.afcs.apEngaged = !this.state.afcs.apEngaged;
-        if (this.state.afcs.apEngaged) {
-          this.state.afcs.fdActive = true;
+        this.state.afcs = this.afcs.toggleAp(this.state.telemetry);
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        if (this.state.config.afcsMode === 'axis_servos') {
+          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: false });
+        } else {
+          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: this.state.afcs.apEngaged });
         }
+        break;
+      }
+
+      case 'AFCS_TOGGLE_YD': {
+        this.state.afcs = this.afcs.toggleYd();
         break;
       }
 
       case 'AFCS_TOGGLE_FD': {
-        if (this.state.afcs.apEngaged) {
-          // Cannot turn off FD while AP is engaged
-          this.state.afcs.fdActive = true;
-        } else {
-          this.state.afcs.fdActive = !this.state.afcs.fdActive;
+        this.state.afcs = this.afcs.toggleFd(this.state.telemetry);
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        break;
+      }
+
+      case 'AFCS_PRESS_LVL': {
+        this.state.afcs = this.afcs.pressLvl();
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        if (this.state.config.afcsMode === 'axis_servos') {
+          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: false });
         }
         break;
       }
 
+      case 'AFCS_PRESS_TOGA': {
+        this.state.afcs = this.afcs.pressToga(this.state.telemetry);
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        break;
+      }
+
+      case 'AFCS_TOGGLE_VNAV': {
+        this.state.afcs = this.afcs.toggleVnav();
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        break;
+      }
+
+      case 'AFCS_TOGGLE_APR': {
+        this.state.afcs = this.afcs.toggleApr(this.state.cdiSource);
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        break;
+      }
+
+      case 'AFCS_WHEEL_STEP': {
+        this.state.afcs = this.afcs.wheelStep(command.delta, this.state.bugs);
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        break;
+      }
+
       case 'AFCS_SELECT_LATERAL': {
-        this.state.afcs.fdActive = true;
-        this.state.afcs.lateralActive = command.mode;
+        this.state.afcs = this.afcs.selectLateral(
+          command.mode,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.telemetry
+        );
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
         break;
       }
 
       case 'AFCS_SELECT_VERTICAL': {
-        this.state.afcs.fdActive = true;
-        this.state.afcs.verticalActive = command.mode;
+        this.state.afcs = this.afcs.selectVertical(command.mode, this.state.telemetry, this.state.bugs);
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        break;
+      }
+
+      case 'AFCS_SET_MODE': {
+        this.state.config = { ...this.state.config, afcsMode: command.afcsMode };
+        if (command.afcsMode === 'axis_servos') {
+          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: false });
+        }
         break;
       }
 

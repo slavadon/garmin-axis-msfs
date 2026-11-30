@@ -28,9 +28,16 @@ export type DisplayCommand =
   | { type: 'XPDR_SET_MODE'; mode: TransponderMode }
   | { type: 'XPDR_IDENT' }
   | { type: 'AFCS_TOGGLE_AP' }
+  | { type: 'AFCS_TOGGLE_YD' }
   | { type: 'AFCS_TOGGLE_FD' }
-  | { type: 'AFCS_SELECT_LATERAL'; mode: 'ROL' | 'HDG' | 'GPS' }
+  | { type: 'AFCS_PRESS_LVL' }
+  | { type: 'AFCS_PRESS_TOGA' }
+  | { type: 'AFCS_TOGGLE_VNAV' }
+  | { type: 'AFCS_TOGGLE_APR' }
+  | { type: 'AFCS_WHEEL_STEP'; delta: number }
+  | { type: 'AFCS_SELECT_LATERAL'; mode: 'ROL' | 'HDG' | 'TRK' | 'GPS' | 'NAV' }
   | { type: 'AFCS_SELECT_VERTICAL'; mode: 'PIT' | 'VS' | 'IAS' | 'ALT' }
+  | { type: 'AFCS_SET_MODE'; afcsMode: 'axis_servos' | 'msfs_ap_sync' }
   | { type: 'ALERT_ACK_ALL' }
   | { type: 'ALERT_INHIBIT'; alertId: string }
   | { type: 'EIS_SET_LEAN_MODE'; mode: 'MONITOR' | 'LEAN' }
