@@ -1,6 +1,7 @@
 import type { AxisState, DisplayId } from '@axis/protocol';
 
 const DEG2RAD = Math.PI / 180;
+const FONT = 'Roboto, "Segoe UI", Arial, sans-serif';
 
 function padHeading(deg: number): string {
   const n = ((Math.round(deg) % 360) + 360) % 360;
@@ -14,8 +15,37 @@ function normalizeDeltaDeg(target: number, current: number): number {
   return d;
 }
 
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
 /**
  * Pure HTML5 Canvas 2D Garmin AXIS Primary Flight Window (PFW) renderer.
+ * Modeled directly from Garmin AXIS Pilot's Guide (190-03123-01) figures:
+ * - Full-bleed cobalt sky & warm umber earth ADI
+ * - 3D-beveled white chevron aircraft symbol & magenta FD command bars
+ * - Floating translucent navy AFCS FMA status box
+ * - Floating glass Airspeed & Altimeter tapes with notched rolling-drum readouts
+ * - Chamfered right-docked VSI tape with pointed black flag
+ * - Floating circular radial-dark HSI with Turn Rate arc & HDG/DTK corner pills
  * Zero WebGL — 100% compatible with MSFS Coherent GT and iPad Safari.
  */
 export function renderPfwCanvas(
@@ -34,595 +64,1172 @@ export function renderPfwCanvas(
   ctx.save();
   ctx.clearRect(0, 0, width, height);
 
-  const fmaH = 28;
-  const tapeW = Math.max(66, Math.min(82, width * 0.14));
-  const vsiW = 34;
-  const hsiAreaH = Math.max(150, height * 0.36);
-  const adiTop = fmaH;
-  const adiH = height - fmaH - hsiAreaH;
-  const adiCx = width * 0.5;
-  const adiCy = adiTop + adiH * 0.52;
+  const cx = width * 0.5;
+  const adiCy = height * 0.36;
+  const pxPerDegPitch = Math.max(5.4, height * 0.0115);
 
-  // 1. ADI Sky / Ground + Pitch Ladder (clipped to full PFW upper area)
+  // =========================================================================
+  // 1. FULL-BLEED SKY & EARTH ADI + PITCH LADDER
+  // =========================================================================
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, adiTop, width, height - adiTop);
-  ctx.clip();
-
-  const pxPerDegPitch = Math.max(4.5, adiH / 48);
   const bankRad = -t.bankDeg * DEG2RAD;
   const pitchOffset = t.pitchDeg * pxPerDegPitch;
 
   ctx.save();
-  ctx.translate(adiCx, adiCy);
+  ctx.translate(cx, adiCy);
   ctx.rotate(bankRad);
   ctx.translate(0, pitchOffset);
 
-  const diag = Math.hypot(width, height) * 1.6;
-  const skyGrad = ctx.createLinearGradient(0, -diag * 0.45, 0, 0);
-  skyGrad.addColorStop(0, '#0c4383');
-  skyGrad.addColorStop(1, '#2a84d2');
+  const diag = Math.hypot(width, height) * 1.8;
+
+  // Vivid Garmin AXIS cobalt sky
+  const skyGrad = ctx.createLinearGradient(0, -height * 0.6, 0, 0);
+  skyGrad.addColorStop(0, '#0735b5');
+  skyGrad.addColorStop(0.55, '#0b44db');
+  skyGrad.addColorStop(1, '#1255f0');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-diag, -diag, diag * 2, diag);
 
-  const gndGrad = ctx.createLinearGradient(0, 0, 0, diag * 0.45);
-  gndGrad.addColorStop(0, '#784c27');
-  gndGrad.addColorStop(1, '#412611');
+  // Rich Garmin AXIS umber ground
+  const gndGrad = ctx.createLinearGradient(0, 0, 0, height * 0.85);
+  gndGrad.addColorStop(0, '#6a441e');
+  gndGrad.addColorStop(0.5, '#553415');
+  gndGrad.addColorStop(1, '#3d240d');
   ctx.fillStyle = gndGrad;
   ctx.fillRect(-diag, 0, diag * 2, diag);
 
-  // Horizon line
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-diag, 0);
-  ctx.lineTo(diag, 0);
-  ctx.stroke();
-
-  // Pitch ladder ticks (-25 to +25 deg)
-  ctx.strokeStyle = '#ffffff';
+  // Crisp horizon line (black border + bright white core)
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(-diag, -2.5, diag * 2, 5);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 11px Consolas, monospace';
+  ctx.fillRect(-diag, -1.5, diag * 2, 3);
+  ctx.restore();
+
+  // Precompute roll arc & HSI box geometry so pitch ladder clips cleanly with zero collisions
+  const rollRadius = Math.min(width * 0.22, height * 0.255);
+  const hsiR = Math.min(width * 0.24, height * 0.215);
+  const hsiCy = height - hsiR - 22;
+  const hdgBoxTop = hsiCy - hsiR - 29;
+
+  // Clip pitch ladder strictly inside the clear ADI window (below roll pointer, above HSI heading box)
+  const pitchClipTop = adiCy - rollRadius + 26;
+  const pitchClipBot = Math.max(adiCy + 40, hdgBoxTop - 10);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cx - width * 0.22, pitchClipTop, width * 0.44, pitchClipBot - pitchClipTop);
+  ctx.clip();
+
+  ctx.translate(cx, adiCy);
+  ctx.rotate(bankRad);
+  ctx.translate(0, pitchOffset);
+
+  ctx.font = `600 13px ${FONT}`;
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 1.6;
 
   for (let deg = -25; deg <= 25; deg += 2.5) {
     if (deg === 0) continue;
     const y = -deg * pxPerDegPitch;
-    const isMajor = deg % 10 === 0;
-    const isMid = deg % 5 === 0 && !isMajor;
-    const halfLen = isMajor ? 46 : isMid ? 24 : 12;
+    const isTen = deg % 10 === 0;
+    const isFive = deg % 5 === 0 && !isTen;
+    const halfLen = isTen ? 44 : isFive ? 28 : 13;
+    const endTick = deg > 0 ? 5 : -5; // inward ticks pointing toward horizon (exact AXIS style!)
 
+    ctx.lineCap = 'square';
+    // Black halo
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
     ctx.moveTo(-halfLen, y);
     ctx.lineTo(halfLen, y);
+    if (isTen || isFive) {
+      ctx.moveTo(-halfLen, y);
+      ctx.lineTo(-halfLen, y + endTick);
+      ctx.moveTo(halfLen, y);
+      ctx.lineTo(halfLen, y + endTick);
+    }
     ctx.stroke();
 
-    if (isMajor) {
+    // Crisp white bar
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(-halfLen, y);
+    ctx.lineTo(halfLen, y);
+    if (isTen || isFive) {
+      ctx.moveTo(-halfLen, y);
+      ctx.lineTo(-halfLen, y + endTick);
+      ctx.moveTo(halfLen, y);
+      ctx.lineTo(halfLen, y + endTick);
+    }
+    ctx.stroke();
+
+    if (isTen || isFive) {
       const label = String(Math.abs(deg));
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'right';
-      ctx.fillText(label, -halfLen - 5, y);
+      ctx.strokeText(label, -halfLen - 8, y);
+      ctx.fillText(label, -halfLen - 8, y);
       ctx.textAlign = 'left';
-      ctx.fillText(label, halfLen + 5, y);
+      ctx.strokeText(label, halfLen + 8, y);
+      ctx.fillText(label, halfLen + 8, y);
     }
   }
   ctx.restore();
 
-  // Roll scale arc
-  const rollRadius = Math.min(width * 0.3, adiH * 0.44);
+  // =========================================================================
+  // 2. ROLL SCALE ARC + BANK POINTER + TRAPEZOIDAL SLIP/SKID
+  // =========================================================================
   ctx.save();
-  ctx.translate(adiCx, adiCy);
+  ctx.translate(cx, adiCy);
+
+  // Arc halo + white arc
+  ctx.lineWidth = 3.4;
+  ctx.strokeStyle = '#000000';
+  ctx.beginPath();
+  ctx.arc(0, 0, rollRadius, -150 * DEG2RAD, -30 * DEG2RAD);
+  ctx.stroke();
+
+  ctx.lineWidth = 1.8;
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.arc(0, 0, rollRadius, -150 * DEG2RAD, -30 * DEG2RAD);
   ctx.stroke();
 
   const rollTicks = [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60];
   for (const rDeg of rollTicks) {
-    const rad = (-90 + rDeg) * DEG2RAD;
-    const outer = rollRadius + (rDeg % 30 === 0 ? 10 : 6);
     if (rDeg === 0) {
+      // Fixed white downward apex triangle
       ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(0, -rollRadius);
-      ctx.lineTo(-6, -rollRadius - 10);
-      ctx.lineTo(6, -rollRadius - 10);
+      ctx.moveTo(0, -rollRadius + 1);
+      ctx.lineTo(-7, -rollRadius - 11);
+      ctx.lineTo(7, -rollRadius - 11);
       ctx.closePath();
       ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(rad) * rollRadius, Math.sin(rad) * rollRadius);
-      ctx.lineTo(Math.cos(rad) * outer, Math.sin(rad) * outer);
       ctx.stroke();
+      continue;
     }
+    const rad = (-90 + rDeg) * DEG2RAD;
+    const len = Math.abs(rDeg) === 30 || Math.abs(rDeg) === 60 ? 12 : 7;
+    const x1 = Math.cos(rad) * rollRadius;
+    const y1 = Math.sin(rad) * rollRadius;
+    const x2 = Math.cos(rad) * (rollRadius + len);
+    const y2 = Math.sin(rad) * (rollRadius + len);
+
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
   }
 
-  // Bank pointer triangle + slip/skid bar
-  ctx.save();
-  ctx.rotate(bankRad);
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.moveTo(0, -rollRadius + 1);
-  ctx.lineTo(-6, -rollRadius + 11);
-  ctx.lineTo(6, -rollRadius + 11);
-  ctx.closePath();
-  ctx.fill();
-
-  const slipPx = Math.max(-18, Math.min(18, t.slipSkidBall * 18));
-  ctx.fillRect(-7 + slipPx, -rollRadius + 13, 14, 4);
-  ctx.restore();
-  ctx.restore();
-
-  // Flight Director command bars (when active)
-  if (afcs.fdActive) {
+  // Green ESP/Bank-limit chevrons at ±25 deg (authentic AXIS touch!)
+  for (const limDeg of [-25, 25]) {
     ctx.save();
-    ctx.translate(adiCx, adiCy);
-    const fdY = -(afcs.fdPitchDeg - t.pitchDeg) * pxPerDegPitch;
-    ctx.rotate((afcs.fdBankDeg - t.bankDeg) * DEG2RAD);
-    ctx.translate(0, Math.max(-50, Math.min(50, fdY)));
-    ctx.fillStyle = '#ff38f5';
-    ctx.strokeStyle = '#05080d';
+    ctx.rotate(limDeg * DEG2RAD);
+    ctx.fillStyle = '#00ff00';
+    ctx.strokeStyle = '#000000';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-42, 12);
-    ctx.lineTo(-42, 7);
-    ctx.lineTo(0, -5);
-    ctx.lineTo(42, 7);
-    ctx.lineTo(42, 12);
+    ctx.moveTo(0, -rollRadius - 1);
+    ctx.lineTo(-4.5, -rollRadius - 7);
+    ctx.lineTo(4.5, -rollRadius - 7);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
   }
 
-  // Aircraft fixed yellow chevron symbol
+  // Moving roll pointer + trapezoidal slip/skid bar
   ctx.save();
-  ctx.translate(adiCx, adiCy);
-  ctx.fillStyle = '#ffd500';
-  ctx.strokeStyle = '#05080d';
-  ctx.lineWidth = 1.5;
+  ctx.rotate(bankRad);
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(-46, 15);
-  ctx.lineTo(-32, 15);
-  ctx.lineTo(0, 5);
-  ctx.lineTo(32, 15);
-  ctx.lineTo(46, 15);
+  ctx.moveTo(0, -rollRadius + 2);
+  ctx.lineTo(-7, -rollRadius + 13);
+  ctx.lineTo(7, -rollRadius + 13);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.fillRect(-78, -2, 24, 5);
-  ctx.strokeRect(-78, -2, 24, 5);
-  ctx.fillRect(54, -2, 24, 5);
-  ctx.strokeRect(54, -2, 24, 5);
+
+  const slipPx = Math.max(-22, Math.min(22, t.slipSkidBall * 22));
+  ctx.beginPath();
+  ctx.moveTo(-7 + slipPx, -rollRadius + 15);
+  ctx.lineTo(7 + slipPx, -rollRadius + 15);
+  ctx.lineTo(9 + slipPx, -rollRadius + 20);
+  ctx.lineTo(-9 + slipPx, -rollRadius + 20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
   ctx.restore();
 
-  ctx.restore(); // end ADI clip
+  // =========================================================================
+  // 3. FLIGHT DIRECTOR (MAGENTA) & 3D-BEVELED WHITE AIRCRAFT SYMBOL
+  // =========================================================================
+  if (afcs.fdActive) {
+    ctx.save();
+    ctx.translate(cx, adiCy);
+    const fdY = Math.max(-46, Math.min(46, -(afcs.fdPitchDeg - t.pitchDeg) * pxPerDegPitch));
+    ctx.rotate((afcs.fdBankDeg - t.bankDeg) * DEG2RAD);
+    ctx.translate(0, fdY);
 
-  // 2. Top Flight Mode Annunciator (FMA) Bar
-  ctx.fillStyle = '#070b11';
-  ctx.fillRect(0, 0, width, fmaH);
-  ctx.strokeStyle = '#243347';
-  ctx.lineWidth = 1;
+    ctx.fillStyle = '#f265ff';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.3;
+    // Left magenta wing
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-56, 13);
+    ctx.lineTo(-47, 17);
+    ctx.lineTo(0, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Right magenta wing
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(56, 13);
+    ctx.lineTo(47, 17);
+    ctx.lineTo(0, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Exact Garmin AXIS White/Silver Beveled Aircraft Chevron + Wing Bars
+  ctx.save();
+  ctx.translate(cx, adiCy);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1.3;
+
+  // Left chevron wing (white top bevel + silver bottom bevel)
+  ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.moveTo(0, fmaH);
-  ctx.lineTo(width, fmaH);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-48, 15);
+  ctx.lineTo(-24, 15);
+  ctx.closePath();
+  ctx.fill();
   ctx.stroke();
 
-  ctx.font = 'bold 13px Consolas, monospace';
-  ctx.textBaseline = 'middle';
-  const fmaY = fmaH * 0.5;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = afcs.apEngaged ? '#00e676' : '#8fa3bc';
-  ctx.fillText(afcs.apEngaged ? 'AP' : 'FD', 10, fmaY);
-  if (afcs.ydEngaged) {
-    ctx.fillStyle = '#00e676';
-    ctx.fillText('YD', 34, fmaY);
-  }
+  // Right chevron wing
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(48, 15);
+  ctx.lineTo(24, 15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Outer horizontal wing reference bars (pointed inner tips, beveled silver)
+  const wingX = Math.min(106, width * 0.16);
+  const drawWingBar = (dir: -1 | 1) => {
+    const inner = dir * (wingX - 30);
+    const outer = dir * wingX;
+    ctx.fillStyle = '#e8ecf0';
+    ctx.beginPath();
+    ctx.moveTo(inner, 0);
+    ctx.lineTo(inner + dir * 6, -4);
+    ctx.lineTo(outer, -4);
+    ctx.lineTo(outer, 4);
+    ctx.lineTo(inner + dir * 6, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+  drawWingBar(-1);
+  drawWingBar(1);
+  ctx.restore();
+
+  // =========================================================================
+  // 4. FLOATING TRANSLUCENT NAVY AFCS STATUS BOX (FMA)
+  // =========================================================================
+  const fmaW = Math.min(310, width * 0.44);
+  const fmaH = 38;
+  const fmaX = cx - fmaW * 0.5;
+  ctx.save();
+  drawRoundedRect(ctx, fmaX, 0, fmaW, fmaH, 8);
+  ctx.fillStyle = 'rgba(0, 14, 42, 0.78)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Vertical black dividers
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(fmaX + fmaW * 0.34, 4, 2, fmaH - 8);
+  ctx.fillRect(fmaX + fmaW * 0.64, 4, 2, fmaH - 8);
+
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#00e676';
-  ctx.fillText(afcs.lateralActive, width * 0.34, fmaY);
-  ctx.fillText(afcs.verticalActive, width * 0.66, fmaY);
-  if (afcs.verticalArmed) {
-    ctx.fillStyle = '#f1f6fc';
-    ctx.font = '11px Consolas, monospace';
-    ctx.fillText(afcs.verticalArmed, width * 0.82, fmaY);
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 15px ${FONT}`;
+
+  // Lateral active
+  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : '#96a6bd';
+  ctx.fillText(afcs.lateralActive, fmaX + fmaW * 0.17, 13);
+  if (afcs.lateralArmed) {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillText(afcs.lateralArmed, fmaX + fmaW * 0.17, 29);
   }
 
-  // 3. Airspeed Tape (Left)
-  const tapeTop = fmaH + 22;
-  const tapeH = Math.max(150, adiH - 22);
-  const tapeMidY = tapeTop + tapeH * 0.5;
-  const pxPerKt = 4.2;
+  // AP / YD center
+  ctx.font = `700 15px ${FONT}`;
+  ctx.fillStyle = afcs.apEngaged ? '#00ff00' : afcs.fdActive ? '#d8e0eb' : '#6c7a8f';
+  const apText = afcs.apEngaged ? (afcs.ydEngaged ? 'AP  YD' : 'AP') : afcs.fdActive ? 'FD' : 'AP OFF';
+  ctx.fillText(apText, fmaX + fmaW * 0.49, 14);
+
+  // Vertical active + armed
+  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : '#96a6bd';
+  const vertText =
+    afcs.verticalActive === 'VS'
+      ? `VS ${bugs.selectedVsFpm >= 0 ? '↑' : '↓'}${Math.abs(bugs.selectedVsFpm)}`
+      : afcs.verticalActive;
+  ctx.fillText(vertText, fmaX + fmaW * 0.82, 13);
+  if (afcs.verticalArmed) {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillText(afcs.verticalArmed, fmaX + fmaW * 0.82, 29);
+  }
+  ctx.restore();
+
+  // =========================================================================
+  // 5. FLOATING TRANSLUCENT AIRSPEED TAPE (LEFT) + ROLLING DRUM + WIND BOX
+  // =========================================================================
+  const marginX = Math.max(10, width * 0.022);
+  const tapeW = Math.max(76, Math.min(92, width * 0.145));
+  const tapeTop = Math.max(46, height * 0.075);
+  const headerH = 26;
+  const tapeH = Math.max(210, height * 0.48);
+  const tapeMidY = tapeTop + headerH + tapeH * 0.5;
+  const pxPerKt = tapeH / 64; // ~64 kt visible span like Garmin AXIS!
+
+  // Selected IAS rounded header
+  ctx.save();
+  drawRoundedRect(ctx, marginX, tapeTop, tapeW, headerH, 6);
+  ctx.fillStyle = 'rgba(0, 10, 26, 0.82)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(180, 195, 215, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.fillStyle = '#00ffff';
+  ctx.font = `700 15px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${Math.round(bugs.selectedIasKt)}`, marginX + tapeW - 26, tapeTop + headerH * 0.5);
+  ctx.font = `600 10px ${FONT}`;
+  ctx.fillText('KT', marginX + tapeW - 12, tapeTop + headerH * 0.5 + 1);
+
+  // Cyan IAS bug icon on top-right of header
+  const bugIconX = marginX + tapeW - 9;
+  const bugIconY = tapeTop + headerH * 0.5;
+  ctx.fillStyle = '#00ffff';
+  ctx.beginPath();
+  ctx.moveTo(bugIconX, bugIconY - 7);
+  ctx.lineTo(bugIconX + 6, bugIconY - 7);
+  ctx.lineTo(bugIconX + 6, bugIconY + 7);
+  ctx.lineTo(bugIconX, bugIconY + 7);
+  ctx.lineTo(bugIconX, bugIconY + 3);
+  ctx.lineTo(bugIconX + 3, bugIconY);
+  ctx.lineTo(bugIconX, bugIconY - 3);
+  ctx.closePath();
+  ctx.fill();
+
+  // Airspeed glass tape body
+  const iasBodyY = tapeTop + headerH;
+  ctx.fillStyle = 'rgba(0, 12, 34, 0.48)';
+  ctx.fillRect(marginX, iasBodyY, tapeW, tapeH);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.strokeRect(marginX, iasBodyY, tapeW, tapeH);
 
   ctx.save();
-  ctx.fillStyle = 'rgba(7, 11, 17, 0.72)';
-  ctx.fillRect(0, tapeTop, tapeW, tapeH);
-  ctx.strokeStyle = '#2b3d54';
-  ctx.strokeRect(0, tapeTop, tapeW, tapeH);
-
   ctx.beginPath();
-  ctx.rect(0, tapeTop, tapeW, tapeH);
+  ctx.rect(marginX, iasBodyY, tapeW, tapeH);
   ctx.clip();
 
-  // V-speed color band on right edge of airspeed tape
-  const bandX = tapeW - 6;
-  const drawSpeedArc = (lowKt: number, highKt: number, color: string, xOff = 0, w = 5) => {
-    const yTop = tapeMidY - (highKt - t.iasKt) * pxPerKt;
-    const yBot = tapeMidY - (lowKt - t.iasKt) * pxPerKt;
-    ctx.fillStyle = color;
-    ctx.fillRect(bandX + xOff, yTop, w, Math.max(0, yBot - yTop));
+  // V-speed color bars along right edge of airspeed tape
+  const vBandX = marginX + tapeW - 5;
+  const drawSpeedBand = (lo: number, hi: number, color: string, xOff = 0, bw = 5) => {
+    const y1 = tapeMidY - (hi - t.iasKt) * pxPerKt;
+    const y2 = tapeMidY - (lo - t.iasKt) * pxPerKt;
+    if (y2 > y1) {
+      ctx.fillStyle = color;
+      ctx.fillRect(vBandX + xOff, y1, bw, y2 - y1);
+    }
   };
-  drawSpeedArc(airframe.vSpeeds.vs1, airframe.vSpeeds.vno, '#00e676');
-  drawSpeedArc(airframe.vSpeeds.vno, airframe.vSpeeds.vne, '#ffb300');
-  drawSpeedArc(airframe.vSpeeds.vne, airframe.vSpeeds.vne + 60, '#ff3b30');
-  drawSpeedArc(airframe.vSpeeds.vs0, airframe.vSpeeds.vfe, '#ffffff', -3, 3);
+  drawSpeedBand(airframe.vSpeeds.vs1, airframe.vSpeeds.vno, '#00e600');
+  drawSpeedBand(airframe.vSpeeds.vno, airframe.vSpeeds.vne, '#ffbe00');
+  drawSpeedBand(airframe.vSpeeds.vne, airframe.vSpeeds.vne + 80, '#ff2b2b');
+  drawSpeedBand(airframe.vSpeeds.vs0, airframe.vSpeeds.vfe, '#ffffff', -3, 3);
 
-  const minKt = Math.max(20, Math.floor((t.iasKt - 45) / 5) * 5);
-  const maxKt = Math.ceil((t.iasKt + 45) / 5) * 5;
-  ctx.strokeStyle = '#e5eef8';
-  ctx.fillStyle = '#e5eef8';
-  ctx.font = 'bold 12px Consolas, monospace';
+  // Ticks & numerals
+  const iasMin = Math.max(20, Math.floor((t.iasKt - 45) / 5) * 5);
+  const iasMax = Math.ceil((t.iasKt + 45) / 5) * 5;
+  ctx.strokeStyle = '#ffffff';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `600 17px ${FONT}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
 
-  for (let kt = minKt; kt <= maxKt; kt += 5) {
+  for (let kt = iasMin; kt <= iasMax; kt += 5) {
     const y = tapeMidY - (kt - t.iasKt) * pxPerKt;
     const isMajor = kt % 10 === 0;
+    ctx.lineWidth = isMajor ? 2 : 1.5;
     ctx.beginPath();
-    ctx.moveTo(tapeW - 8, y);
-    ctx.lineTo(tapeW - (isMajor ? 18 : 13), y);
+    ctx.moveTo(marginX + tapeW - 6, y);
+    ctx.lineTo(marginX + tapeW - (isMajor ? 20 : 13), y);
     ctx.stroke();
     if (isMajor) {
-      ctx.fillText(String(kt), tapeW - 22, y);
+      ctx.fillText(String(kt), marginX + tapeW - 25, y);
     }
   }
 
-  // V-speed bug tags (Vx, Vy, Vg)
-  const vBugs: Array<[string, number]> = [
+  // Cyan Selected IAS bug on tape edge
+  const iasBugY = Math.max(
+    iasBodyY + 6,
+    Math.min(iasBodyY + tapeH - 6, tapeMidY - (bugs.selectedIasKt - t.iasKt) * pxPerKt)
+  );
+  ctx.fillStyle = '#00ffff';
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(marginX + tapeW - 7, iasBugY - 8);
+  ctx.lineTo(marginX + tapeW, iasBugY - 8);
+  ctx.lineTo(marginX + tapeW, iasBugY + 8);
+  ctx.lineTo(marginX + tapeW - 7, iasBugY + 8);
+  ctx.lineTo(marginX + tapeW - 7, iasBugY + 3);
+  ctx.lineTo(marginX + tapeW - 3, iasBugY);
+  ctx.lineTo(marginX + tapeW - 7, iasBugY - 3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // V-speed cyan pills (G, Y, X)
+  const vSpeedBugs: Array<[string, number]> = [
     ['G', airframe.vSpeeds.vg],
     ['Y', airframe.vSpeeds.vy],
     ['X', airframe.vSpeeds.vx],
   ];
-  ctx.font = 'bold 10px Consolas, monospace';
-  ctx.textAlign = 'left';
-  for (const [tag, spd] of vBugs) {
+  ctx.font = `700 10px ${FONT}`;
+  ctx.textAlign = 'center';
+  for (const [tag, spd] of vSpeedBugs) {
     const y = tapeMidY - (spd - t.iasKt) * pxPerKt;
-    if (y >= tapeTop && y <= tapeTop + tapeH) {
-      ctx.fillStyle = '#00d4ff';
-      ctx.fillRect(tapeW - 6, y - 1, 6, 2);
-      ctx.fillText(tag, 3, y);
+    if (y >= iasBodyY + 8 && y <= iasBodyY + tapeH - 8) {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(marginX + 3, y - 7, 13, 14);
+      ctx.strokeStyle = '#00ffff';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(marginX + 3, y - 7, 13, 14);
+      ctx.fillStyle = '#00ffff';
+      ctx.fillText(tag, marginX + 9.5, y + 0.5);
     }
   }
   ctx.restore();
 
-  // Airspeed digital box
-  ctx.fillStyle = '#05080d';
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.5;
-  ctx.fillRect(2, tapeMidY - 15, tapeW - 10, 30);
-  ctx.strokeRect(2, tapeMidY - 15, tapeW - 10, 30);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 18px Consolas, monospace';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(Math.max(0, Math.round(t.iasKt))), tapeW - 14, tapeMidY + 1);
-
-  // Selected IAS / TAS footer under airspeed tape
-  ctx.fillStyle = '#070b11';
-  ctx.fillRect(0, tapeTop + tapeH, tapeW, 20);
-  ctx.strokeStyle = '#2b3d54';
-  ctx.strokeRect(0, tapeTop + tapeH, tapeW, 20);
-  ctx.fillStyle = '#8fa3bc';
-  ctx.font = 'bold 10px Consolas, monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('TAS', 4, tapeTop + tapeH + 10);
-  ctx.fillStyle = '#f1f6fc';
-  ctx.textAlign = 'right';
-  ctx.fillText(`${Math.round(t.tasKt)}KT`, tapeW - 4, tapeTop + tapeH + 10);
-
-  // 4. Altimeter Tape (Right)
-  const altX = width - tapeW - vsiW;
-  const pxPerFt = 0.24;
-
-  // Selected altitude bug box on top of altimeter tape
-  ctx.fillStyle = '#070b11';
-  ctx.fillRect(altX, fmaH, tapeW, 22);
-  ctx.strokeStyle = '#2b3d54';
-  ctx.strokeRect(altX, fmaH, tapeW, 22);
-  ctx.fillStyle = '#00d4ff';
-  ctx.font = 'bold 13px Consolas, monospace';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(Math.round(bugs.selectedAltitudeFt)), altX + tapeW - 5, fmaH + 11);
+  // Classic Garmin AXIS Notched Rolling-Drum Airspeed Box
+  const spdVal = Math.max(0, t.iasKt);
+  const spdInt = Math.floor(spdVal);
+  const spdFrac = spdVal - spdInt;
+  const boxX = marginX + 4;
+  const boxW = tapeW - 14;
+  const drumW = 22;
+  const ptrTipX = marginX + tapeW - 1;
 
   ctx.save();
-  ctx.fillStyle = 'rgba(7, 11, 17, 0.72)';
-  ctx.fillRect(altX, tapeTop, tapeW, tapeH);
-  ctx.strokeStyle = '#2b3d54';
-  ctx.strokeRect(altX, tapeTop, tapeW, tapeH);
-  ctx.beginPath();
-  ctx.rect(altX, tapeTop, tapeW, tapeH);
-  ctx.clip();
-
-  const minAlt = Math.floor((t.indicatedAltFt - 450) / 20) * 20;
-  const maxAlt = Math.ceil((t.indicatedAltFt + 450) / 20) * 20;
-  ctx.strokeStyle = '#e5eef8';
-  ctx.fillStyle = '#e5eef8';
-  ctx.font = 'bold 11px Consolas, monospace';
-  ctx.textAlign = 'left';
-
-  for (let alt = minAlt; alt <= maxAlt; alt += 20) {
-    const y = tapeMidY - (alt - t.indicatedAltFt) * pxPerFt;
-    const isMajor = alt % 100 === 0;
-    ctx.beginPath();
-    ctx.moveTo(altX, y);
-    ctx.lineTo(altX + (isMajor ? 12 : 6), y);
-    ctx.stroke();
-    if (isMajor) {
-      ctx.fillText(String(alt), altX + 15, y);
-    }
-  }
-
-  // Selected altitude cyan bug on tape
-  const bugY = Math.max(
-    tapeTop + 6,
-    Math.min(tapeTop + tapeH - 6, tapeMidY - (bugs.selectedAltitudeFt - t.indicatedAltFt) * pxPerFt)
-  );
-  ctx.fillStyle = '#00d4ff';
-  ctx.beginPath();
-  ctx.moveTo(altX, bugY);
-  ctx.lineTo(altX + 10, bugY - 7);
-  ctx.lineTo(altX + 10, bugY + 7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  // Altitude digital readout box
-  ctx.fillStyle = '#05080d';
+  ctx.fillStyle = '#000000';
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.5;
-  ctx.fillRect(altX + 8, tapeMidY - 15, tapeW - 10, 30);
-  ctx.strokeRect(altX + 8, tapeMidY - 15, tapeW - 10, 30);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 16px Consolas, monospace';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(Math.round(t.indicatedAltFt)), altX + tapeW - 6, tapeMidY + 1);
-
-  // Baro footer under altimeter tape
-  ctx.fillStyle = '#070b11';
-  ctx.fillRect(altX, tapeTop + tapeH, tapeW, 20);
-  ctx.strokeStyle = '#2b3d54';
-  ctx.strokeRect(altX, tapeTop + tapeH, tapeW, 20);
-  ctx.fillStyle = '#00d4ff';
-  ctx.font = 'bold 11px Consolas, monospace';
-  ctx.textAlign = 'center';
-  const baroText = bugs.baroStd ? 'STD BARO' : `${bugs.baroInHg.toFixed(2)} IN`;
-  ctx.fillText(baroText, altX + tapeW * 0.5, tapeTop + tapeH + 10);
-
-  // 5. VSI Tape (Far Right)
-  const vsiX = width - vsiW;
-  ctx.fillStyle = 'rgba(7, 11, 17, 0.85)';
-  ctx.fillRect(vsiX, tapeTop, vsiW, tapeH);
-  ctx.strokeStyle = '#2b3d54';
-  ctx.strokeRect(vsiX, tapeTop, vsiW, tapeH);
-
-  const vsMax = 2000;
-  const vsHalfH = tapeH * 0.44;
-  ctx.strokeStyle = '#8fa3bc';
-  ctx.fillStyle = '#8fa3bc';
-  ctx.font = '10px Consolas, monospace';
-  ctx.textAlign = 'right';
-  for (const fpm of [-2000, -1000, -500, 0, 500, 1000, 2000]) {
-    const y = tapeMidY - (fpm / vsMax) * vsHalfH;
-    ctx.beginPath();
-    ctx.moveTo(vsiX, y);
-    ctx.lineTo(vsiX + (fpm % 1000 === 0 ? 9 : 5), y);
-    ctx.stroke();
-    if (fpm !== 0 && fpm % 1000 === 0) {
-      ctx.fillText(String(Math.abs(fpm / 1000)), vsiX + vsiW - 4, y);
-    }
-  }
-
-  const clampedVs = Math.max(-vsMax, Math.min(vsMax, t.verticalSpeedFpm));
-  const vsPtrY = tapeMidY - (clampedVs / vsMax) * vsHalfH;
-  ctx.fillStyle = '#00d4ff';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(vsiX, vsPtrY);
-  ctx.lineTo(vsiX + 10, vsPtrY - 5);
-  ctx.lineTo(vsiX + vsiW - 2, vsPtrY - 5);
-  ctx.lineTo(vsiX + vsiW - 2, vsPtrY + 5);
-  ctx.lineTo(vsiX + 10, vsPtrY + 5);
+  ctx.moveTo(boxX, tapeMidY - 15);
+  ctx.lineTo(boxX + boxW - drumW, tapeMidY - 15);
+  ctx.lineTo(boxX + boxW - drumW, tapeMidY - 25);
+  ctx.lineTo(boxX + boxW, tapeMidY - 25);
+  ctx.lineTo(boxX + boxW, tapeMidY - 9);
+  ctx.lineTo(ptrTipX, tapeMidY);
+  ctx.lineTo(boxX + boxW, tapeMidY + 9);
+  ctx.lineTo(boxX + boxW, tapeMidY + 25);
+  ctx.lineTo(boxX + boxW - drumW, tapeMidY + 25);
+  ctx.lineTo(boxX + boxW - drumW, tapeMidY + 15);
+  ctx.lineTo(boxX, tapeMidY + 15);
   ctx.closePath();
   ctx.fill();
-
-  if (Math.abs(t.verticalSpeedFpm) >= 50) {
-    ctx.fillStyle = '#05080d';
-    ctx.font = 'bold 9px Consolas, monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(String(Math.round(t.verticalSpeedFpm / 50) * 50), vsiX + vsiW - 3, vsPtrY);
-  }
-
-  // 6. Bottom HSI Area
-  const hsiTop = height - hsiAreaH;
-  ctx.fillStyle = 'rgba(5, 8, 13, 0.92)';
-  ctx.fillRect(0, hsiTop, width, hsiAreaH);
-  ctx.strokeStyle = '#243347';
-  ctx.beginPath();
-  ctx.moveTo(0, hsiTop);
-  ctx.lineTo(width, hsiTop);
   ctx.stroke();
 
-  const hsiR = Math.min(width * 0.28, hsiAreaH * 0.42);
-  const hsiCx = width * 0.5;
-  const hsiCy = disp.hsiMode === 'ARC' ? height - 18 : hsiTop + hsiAreaH * 0.55;
-  const drawR = disp.hsiMode === 'ARC' ? hsiR * 1.45 : hsiR;
+  // Hundreds/tens digits
+  const tensStr = spdInt >= 10 ? String(Math.floor(spdInt / 10)) : '';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `700 22px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(tensStr, boxX + boxW - drumW - 3, tapeMidY + 1);
+
+  // Rolling ones-digit wheel with smooth top/bottom drum shadow vignette
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(boxX + boxW - drumW + 1, tapeMidY - 23, drumW - 2, 46);
+  ctx.clip();
+  ctx.textAlign = 'center';
+  ctx.font = `700 20px ${FONT}`;
+  const onesCx = boxX + boxW - drumW * 0.5;
+  for (let off = -1; off <= 1; off++) {
+    const digit = (((spdInt + off) % 10) + 10) % 10;
+    const dy = (spdFrac - off) * 19;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(digit), onesCx, tapeMidY + dy + 1);
+  }
+  const spdFade = ctx.createLinearGradient(0, tapeMidY - 23, 0, tapeMidY + 23);
+  spdFade.addColorStop(0, 'rgba(0,0,0,0.85)');
+  spdFade.addColorStop(0.28, 'rgba(0,0,0,0)');
+  spdFade.addColorStop(0.72, 'rgba(0,0,0,0)');
+  spdFade.addColorStop(1, 'rgba(0,0,0,0.85)');
+  ctx.fillStyle = spdFade;
+  ctx.fillRect(boxX + boxW - drumW + 1, tapeMidY - 23, drumW - 2, 46);
+  ctx.restore();
+  ctx.restore();
+
+  // TAS / GS dark footer under airspeed tape
+  const iasFooterY = iasBodyY + tapeH;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+  ctx.fillRect(marginX, iasFooterY, tapeW, 34);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.strokeRect(marginX, iasFooterY, tapeW, 34);
+  ctx.font = `600 11px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#b8bcc2';
+  ctx.textAlign = 'left';
+  ctx.fillText('TAS', marginX + 5, iasFooterY + 10);
+  ctx.fillText('GS', marginX + 5, iasFooterY + 25);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'right';
+  ctx.font = `700 12px ${FONT}`;
+  ctx.fillText(String(Math.round(t.tasKt)), marginX + tapeW - 5, iasFooterY + 10);
+  ctx.fillText(String(Math.round(t.groundSpeedKt)), marginX + tapeW - 5, iasFooterY + 25);
+
+  // Wind Box directly below TAS/GS (Calm Wind or Wind Arrow + KT)
+  const windBoxY = iasFooterY + 40;
+  drawRoundedRect(ctx, marginX, windBoxY, tapeW, 30, 5);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.stroke();
+
+  if (t.windSpeedKt < 2) {
+    ctx.fillStyle = '#e4e8ee';
+    ctx.font = `600 11px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('Calm Wind', marginX + tapeW * 0.5, windBoxY + 15);
+  } else {
+    const relWind = normalizeDeltaDeg(t.windDirTrueDeg + 180, t.headingTrueDeg);
+    ctx.save();
+    ctx.translate(marginX + 18, windBoxY + 15);
+    ctx.rotate(relWind * DEG2RAD);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.lineTo(0, -8);
+    ctx.lineTo(-4, -3);
+    ctx.moveTo(0, -8);
+    ctx.lineTo(4, -3);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 13px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${Math.round(t.windSpeedKt)}KT`, marginX + tapeW - 6, windBoxY + 15);
+  }
+  ctx.restore();
+
+  // =========================================================================
+  // 6. FLOATING ALTIMETER + CHAMFERED VSI TAPE (RIGHT)
+  // =========================================================================
+  const vsiW = 34;
+  const altW = Math.max(82, Math.min(98, width * 0.155));
+  const altX = width - marginX - vsiW - altW;
+  const vsiX = altX + altW;
+  const altBodyY = tapeTop + headerH;
+  const pxPerFt = tapeH / 680; // ~680 ft visible span matching Garmin AXIS
+
+  ctx.save();
+  // Selected Altitude rounded header
+  drawRoundedRect(ctx, altX, tapeTop, altW, headerH, 6);
+  ctx.fillStyle = 'rgba(0, 10, 26, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(180, 195, 215, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Cyan alt-bug icon on left of header
+  ctx.fillStyle = '#00ffff';
+  ctx.beginPath();
+  ctx.moveTo(altX + 5, tapeTop + 6);
+  ctx.lineTo(altX + 11, tapeTop + 6);
+  ctx.lineTo(altX + 11, tapeTop + 10);
+  ctx.lineTo(altX + 8, tapeTop + 13);
+  ctx.lineTo(altX + 11, tapeTop + 16);
+  ctx.lineTo(altX + 11, tapeTop + 20);
+  ctx.lineTo(altX + 5, tapeTop + 20);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#00ffff';
+  ctx.font = `700 15px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(Math.round(bugs.selectedAltitudeFt)), altX + altW - 20, tapeTop + headerH * 0.5);
+  ctx.font = `600 10px ${FONT}`;
+  ctx.fillText('FT', altX + altW - 6, tapeTop + headerH * 0.5 + 1);
+
+  // Altimeter glass tape body
+  ctx.fillStyle = 'rgba(0, 12, 34, 0.48)';
+  ctx.fillRect(altX, altBodyY, altW, tapeH);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.strokeRect(altX, altBodyY, altW, tapeH);
 
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, hsiTop, width, hsiAreaH);
+  ctx.rect(altX, altBodyY, altW, tapeH);
   ctx.clip();
 
-  ctx.save();
-  ctx.translate(hsiCx, hsiCy);
+  const altMin = Math.floor((t.indicatedAltFt - 460) / 20) * 20;
+  const altMax = Math.ceil((t.indicatedAltFt + 460) / 20) * 20;
+  ctx.strokeStyle = '#ffffff';
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
 
-  // Outer compass circle
-  ctx.strokeStyle = '#31455e';
-  ctx.lineWidth = 1.5;
+  for (let alt = altMin; alt <= altMax; alt += 20) {
+    const y = tapeMidY - (alt - t.indicatedAltFt) * pxPerFt;
+    const isMajor = alt % 100 === 0;
+    const is500 = alt % 500 === 0;
+    ctx.lineWidth = isMajor ? 2 : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(altX, y);
+    ctx.lineTo(altX + (is500 ? 18 : isMajor ? 12 : 7), y);
+    ctx.stroke();
+
+    if (isMajor) {
+      // Garmin AXIS style: larger thousands digit + slightly smaller 3-digit hundreds
+      const absAlt = Math.abs(alt);
+      const sign = alt < 0 ? '-' : '';
+      const thou = Math.floor(absAlt / 1000);
+      const hund = String(absAlt % 1000).padStart(3, '0');
+      ctx.textAlign = 'right';
+      if (thou > 0) {
+        ctx.font = `600 14px ${FONT}`;
+        ctx.fillText(hund, altX + altW - 6, y + 1);
+        ctx.font = `700 18px ${FONT}`;
+        ctx.fillText(`${sign}${thou}`, altX + altW - 33, y);
+      } else {
+        ctx.font = `600 14px ${FONT}`;
+        ctx.fillText(`${sign}${absAlt}`, altX + altW - 6, y + 1);
+      }
+    }
+  }
+
+  // Cyan Selected Altitude bug on left edge of tape
+  const altBugY = Math.max(
+    altBodyY + 8,
+    Math.min(altBodyY + tapeH - 8, tapeMidY - (bugs.selectedAltitudeFt - t.indicatedAltFt) * pxPerFt)
+  );
+  ctx.fillStyle = '#00ffff';
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(altX, altBugY - 9);
+  ctx.lineTo(altX + 8, altBugY - 9);
+  ctx.lineTo(altX + 8, altBugY - 4);
+  ctx.lineTo(altX + 3, altBugY);
+  ctx.lineTo(altX + 8, altBugY + 4);
+  ctx.lineTo(altX + 8, altBugY + 9);
+  ctx.lineTo(altX, altBugY + 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Classic Garmin AXIS Notched Rolling-Drum Altitude Box
+  const altRounded = t.indicatedAltFt;
+  const alt20Base = Math.floor(altRounded / 20) * 20;
+  const alt20Frac = (altRounded - alt20Base) / 20;
+  const aBoxLeft = altX + 12;
+  const aBoxRight = altX + altW - 2;
+  const aDrumW = 26;
+
+  ctx.save();
+  ctx.fillStyle = '#000000';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(altX + 2, tapeMidY);
+  ctx.lineTo(aBoxLeft, tapeMidY - 9);
+  ctx.lineTo(aBoxLeft, tapeMidY - 16);
+  ctx.lineTo(aBoxRight - aDrumW, tapeMidY - 16);
+  ctx.lineTo(aBoxRight - aDrumW, tapeMidY - 26);
+  ctx.lineTo(aBoxRight, tapeMidY - 26);
+  ctx.lineTo(aBoxRight, tapeMidY + 26);
+  ctx.lineTo(aBoxRight - aDrumW, tapeMidY + 26);
+  ctx.lineTo(aBoxRight - aDrumW, tapeMidY + 16);
+  ctx.lineTo(aBoxLeft, tapeMidY + 16);
+  ctx.lineTo(aBoxLeft, tapeMidY + 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Thousands + hundreds static digits
+  const signAlt = alt20Base < 0 ? '-' : '';
+  const absBase = Math.abs(alt20Base);
+  const aThou = Math.floor(absBase / 1000);
+  const aHund = Math.floor((absBase % 1000) / 100);
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  ctx.font = `700 17px ${FONT}`;
+  ctx.fillText(String(aHund), aBoxRight - aDrumW - 3, tapeMidY + 1);
+  if (aThou > 0 || signAlt) {
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillText(`${signAlt}${aThou}`, aBoxRight - aDrumW - 14, tapeMidY + 1);
+  }
+
+  // Rolling 20-ft wheel with smooth top/bottom drum shadow vignette
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(aBoxRight - aDrumW + 1, tapeMidY - 24, aDrumW - 2, 48);
+  ctx.clip();
+  ctx.textAlign = 'center';
+  ctx.font = `700 15px ${FONT}`;
+  const aDrumCx = aBoxRight - aDrumW * 0.5;
+  for (let off = -1; off <= 1; off++) {
+    const val20 = (((Math.floor(absBase / 20) + off) * 20) % 100 + 100) % 100;
+    const dy = (alt20Frac - off) * 18;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(val20).padStart(2, '0'), aDrumCx, tapeMidY + dy + 1);
+  }
+  const altFade = ctx.createLinearGradient(0, tapeMidY - 24, 0, tapeMidY + 24);
+  altFade.addColorStop(0, 'rgba(0,0,0,0.85)');
+  altFade.addColorStop(0.28, 'rgba(0,0,0,0)');
+  altFade.addColorStop(0.72, 'rgba(0,0,0,0)');
+  altFade.addColorStop(1, 'rgba(0,0,0,0.85)');
+  ctx.fillStyle = altFade;
+  ctx.fillRect(aBoxRight - aDrumW + 1, tapeMidY - 24, aDrumW - 2, 48);
+  ctx.restore();
+  ctx.restore();
+
+  // Rounded Dark-Gray Baro Touch Button below Altimeter
+  const baroY = altBodyY + tapeH + 2;
+  drawRoundedRect(ctx, altX, baroY, altW, 28, 6);
+  ctx.fillStyle = 'rgba(24, 24, 24, 0.86)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(200, 210, 220, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.fillStyle = '#00ffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 15px ${FONT}`;
+  const baroStr = bugs.baroStd ? 'STD' : bugs.baroInHg.toFixed(2);
+  ctx.fillText(baroStr, altX + altW * 0.5 - (bugs.baroStd ? 0 : 7), baroY + 14);
+  if (!bugs.baroStd) {
+    ctx.font = `700 10px ${FONT}`;
+    ctx.fillText('IN', altX + altW * 0.5 + 21, baroY + 16);
+  }
+
+  // DALT readout below baro
+  ctx.fillStyle = 'rgba(0,0,0,0.62)';
+  ctx.fillRect(altX, baroY + 32, altW, 18);
+  ctx.fillStyle = '#c8cdd4';
+  ctx.font = `600 10px ${FONT}`;
+  ctx.textAlign = 'left';
+  ctx.fillText('DALT', altX + 4, baroY + 41);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'right';
+  const dalt = Math.round(t.pressureAltFt + 120 * (t.oatC - (15 - 2 * (t.pressureAltFt / 1000))));
+  ctx.fillText(String(dalt), altX + altW - 4, baroY + 41);
+
+  // Chamfered VSI Tape docked on right edge of Altimeter (exact AXIS cutout shape!)
+  const vsHalfH = tapeH * 0.44;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 12, 34, 0.54)';
+  ctx.beginPath();
+  ctx.moveTo(vsiX, altBodyY);
+  ctx.lineTo(vsiX + vsiW, altBodyY);
+  ctx.lineTo(vsiX + vsiW, tapeMidY - 24);
+  ctx.lineTo(vsiX + 10, tapeMidY - 8);
+  ctx.lineTo(vsiX + 10, tapeMidY + 8);
+  ctx.lineTo(vsiX + vsiW, tapeMidY + 24);
+  ctx.lineTo(vsiX + vsiW, altBodyY + tapeH);
+  ctx.lineTo(vsiX, altBodyY + tapeH);
+  ctx.closePath();
+  ctx.fill();
+
+  const vsMax = 2000;
+  ctx.strokeStyle = '#ffffff';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `600 12px ${FONT}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  for (const fpm of [-2000, -1500, -1000, -500, 500, 1000, 1500, 2000]) {
+    const y = tapeMidY - (fpm / vsMax) * vsHalfH;
+    const isMajor = fpm % 1000 === 0;
+    ctx.lineWidth = isMajor ? 1.8 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(vsiX + 1, y);
+    ctx.lineTo(vsiX + (isMajor ? 11 : 7), y);
+    ctx.stroke();
+    if (isMajor) {
+      ctx.fillText(String(Math.abs(fpm / 1000)), vsiX + 14, y);
+    }
+  }
+
+  // Pointed black-with-white-outline VSI flag
+  const clampedVs = Math.max(-vsMax, Math.min(vsMax, t.verticalSpeedFpm));
+  const vsY = tapeMidY - (clampedVs / vsMax) * vsHalfH;
+  ctx.fillStyle = '#000000';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(vsiX + 1, vsY);
+  ctx.lineTo(vsiX + 11, vsY - 9);
+  ctx.lineTo(vsiX + vsiW + 4, vsY - 9);
+  ctx.lineTo(vsiX + vsiW + 4, vsY + 9);
+  ctx.lineTo(vsiX + 11, vsY + 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (Math.abs(t.verticalSpeedFpm) >= 50) {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 10px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(String(Math.round(Math.abs(t.verticalSpeedFpm) / 50) * 50), vsiX + vsiW + 2, vsY + 0.5);
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // =========================================================================
+  // 7. FLOATING CIRCULAR RADIAL-DARK HSI (OVER FULL-BLEED GROUND)
+  // =========================================================================
+  const drawR = disp.hsiMode === 'ARC' ? hsiR * 1.45 : hsiR;
+  const cardCy = disp.hsiMode === 'ARC' ? height + hsiR * 0.32 : hsiCy;
+
+  ctx.save();
+  if (disp.hsiMode === 'ARC') {
+    ctx.beginPath();
+    ctx.rect(0, hsiCy - hsiR - 24, width, height - (hsiCy - hsiR - 24));
+    ctx.clip();
+  }
+
+  ctx.save();
+  ctx.translate(cx, cardCy);
+
+  // Radial semi-transparent dark disk (exact AXIS HSI translucent glass look!)
+  const hsiGrad = ctx.createRadialGradient(0, 0, drawR * 0.15, 0, 0, drawR);
+  hsiGrad.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
+  hsiGrad.addColorStop(0.75, 'rgba(0, 0, 0, 0.68)');
+  hsiGrad.addColorStop(1, 'rgba(0, 0, 0, 0.90)');
+  ctx.fillStyle = hsiGrad;
   ctx.beginPath();
   ctx.arc(0, 0, drawR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Turn Rate Indicator curved dark strip above compass top
+  ctx.save();
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(0, 0, drawR + 6, -116 * DEG2RAD, -64 * DEG2RAD);
+  ctx.stroke();
+
+  // Standard rate ticks (±3 deg/s at ±12 deg, ±24 deg)
+  for (const aDeg of [-24, -12, 12, 24]) {
+    const r = (-90 + aDeg) * DEG2RAD;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(r) * (drawR + 1), Math.sin(r) * (drawR + 1));
+    ctx.lineTo(Math.cos(r) * (drawR + 11), Math.sin(r) * (drawR + 11));
+    ctx.stroke();
+  }
+
+  // Magenta Turn Rate arc
+  const clampedTurn = Math.max(-4.5, Math.min(4.5, t.turnRateDegPerSec));
+  if (Math.abs(clampedTurn) > 0.15) {
+    const endRad = (-90 + (clampedTurn / 3.0) * 12) * DEG2RAD;
+    ctx.strokeStyle = '#f265ff';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, drawR + 6, -90 * DEG2RAD, endRad, clampedTurn < 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Inner white range ring
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, drawR * 0.56, 0, Math.PI * 2);
   ctx.stroke();
 
   // Rotating compass card
   ctx.save();
   ctx.rotate(-t.headingMagDeg * DEG2RAD);
+
   for (let deg = 0; deg < 360; deg += 5) {
     const rad = (deg - 90) * DEG2RAD;
     const isMajor = deg % 30 === 0;
-    const isMid = deg % 10 === 0;
-    const inner = drawR - (isMajor ? 10 : isMid ? 7 : 4);
-    ctx.strokeStyle = isMajor ? '#ffffff' : '#9fb3c9';
-    ctx.lineWidth = isMajor ? 1.5 : 1;
+    const isTen = deg % 10 === 0;
+    const tickLen = isTen ? 10 : 5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = isTen ? 1.7 : 1.1;
     ctx.beginPath();
-    ctx.moveTo(Math.cos(rad) * inner, Math.sin(rad) * inner);
+    ctx.moveTo(Math.cos(rad) * (drawR - tickLen), Math.sin(rad) * (drawR - tickLen));
     ctx.lineTo(Math.cos(rad) * drawR, Math.sin(rad) * drawR);
     ctx.stroke();
 
     if (isMajor) {
-      const labels: Record<number, string> = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
-      const txt = labels[deg] ?? String(deg / 10);
+      const cardinals: Record<number, string> = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+      const lbl = cardinals[deg] ?? String(deg / 10);
       ctx.save();
       ctx.rotate(deg * DEG2RAD);
-      ctx.fillStyle = '#f1f6fc';
-      ctx.font = 'bold 11px Consolas, monospace';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${cardinals[deg] ? 15 : 13}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(txt, 0, -(drawR - 20));
+      ctx.fillText(lbl, 0, -(drawR - 23));
       ctx.restore();
     }
   }
 
-  // Cyan Heading Bug on compass ring
-  const hdgRad = (bugs.selectedHeadingDeg - 90) * DEG2RAD;
+  // Cyan notched Heading Bug
   ctx.save();
   ctx.rotate(bugs.selectedHeadingDeg * DEG2RAD);
-  ctx.fillStyle = '#00d4ff';
+  ctx.fillStyle = '#00ffff';
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.moveTo(-7, -drawR - 2);
-  ctx.lineTo(7, -drawR - 2);
-  ctx.lineTo(7, -drawR + 6);
-  ctx.lineTo(3, -drawR + 6);
+  ctx.moveTo(-9, -drawR - 3);
+  ctx.lineTo(9, -drawR - 3);
+  ctx.lineTo(9, -drawR + 7);
+  ctx.lineTo(4, -drawR + 7);
   ctx.lineTo(0, -drawR + 2);
-  ctx.lineTo(-3, -drawR + 6);
-  ctx.lineTo(-7, -drawR + 6);
+  ctx.lineTo(-4, -drawR + 7);
+  ctx.lineTo(-9, -drawR + 7);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
   ctx.restore();
-  void hdgRad;
 
-  // CDI Needle (Magenta for GPS, Green for VOR/LOC)
-  const cdiColor = state.cdiSource === 'GPS' ? '#ff38f5' : '#00e676';
+  // Dashed gray Track line + Magenta Track Diamond Bug
+  ctx.save();
+  ctx.rotate(t.trackTrueDeg * DEG2RAD);
+  ctx.strokeStyle = 'rgba(200, 205, 212, 0.72)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -drawR + 4);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#f265ff';
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, -drawR - 4);
+  ctx.lineTo(5, -drawR + 3);
+  ctx.lineTo(0, -drawR + 10);
+  ctx.lineTo(-5, -drawR + 3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Bold Garmin AXIS Course Needle + Hollow White CDI Dots + Deviation Bar
+  const cdiColor = state.cdiSource === 'GPS' ? '#f265ff' : '#00ff00';
   ctx.save();
   ctx.rotate(bugs.selectedCourseDeg * DEG2RAD);
-  ctx.strokeStyle = cdiColor;
+
+  // Hollow white CDI dots (2 left, 2 right)
+  for (const dotIdx of [-2, -1, 1, 2]) {
+    const dx = dotIdx * (drawR * 0.2);
+    ctx.beginPath();
+    ctx.arc(dx, 0, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Course pointer shaft + solid arrowhead (with black outline)
   ctx.fillStyle = cdiColor;
-  ctx.lineWidth = 2.2;
-  // Arrowhead + tail
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1.2;
+  // Upper shaft
+  ctx.fillRect(-2.5, -(drawR - 20), 5, drawR * 0.38);
+  ctx.strokeRect(-2.5, -(drawR - 20), 5, drawR * 0.38);
+  // Lower tail
+  ctx.fillRect(-2.5, drawR * 0.44, 5, drawR * 0.44);
+  ctx.strokeRect(-2.5, drawR * 0.44, 5, drawR * 0.44);
+  // Arrowhead
   ctx.beginPath();
-  ctx.moveTo(0, -(drawR - 12));
-  ctx.lineTo(0, -(drawR * 0.42));
-  ctx.moveTo(0, drawR * 0.42);
-  ctx.lineTo(0, drawR - 14);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(0, -(drawR - 8));
-  ctx.lineTo(-5, -(drawR - 18));
-  ctx.lineTo(5, -(drawR - 18));
+  ctx.moveTo(0, -(drawR - 2));
+  ctx.lineTo(-9, -(drawR - 22));
+  ctx.lineTo(9, -(drawR - 22));
   ctx.closePath();
   ctx.fill();
-  // Lateral deviation bar
-  const cdiDefl = state.cdiSource === 'GPS' ? 0 : t.radios.nav1CdiDeflection;
-  const barX = Math.max(-1, Math.min(1, cdiDefl)) * (drawR * 0.35);
-  ctx.beginPath();
-  ctx.moveTo(barX, -(drawR * 0.38));
-  ctx.lineTo(barX, drawR * 0.38);
   ctx.stroke();
+
+  // TO/FROM triangle
+  ctx.beginPath();
+  ctx.moveTo(0, -drawR * 0.38);
+  ctx.lineTo(-7, -drawR * 0.25);
+  ctx.lineTo(7, -drawR * 0.25);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Lateral Deviation Bar
+  const defl = state.cdiSource === 'GPS' ? 0 : t.radios.nav1CdiDeflection;
+  const barX = Math.max(-1, Math.min(1, defl)) * (drawR * 0.4);
+  ctx.fillRect(barX - 2.5, -drawR * 0.42, 5, drawR * 0.84);
+  ctx.strokeRect(barX - 2.5, -drawR * 0.42, 5, drawR * 0.84);
   ctx.restore();
 
   ctx.restore(); // end compass rotation
 
-  // Lubber line + aircraft icon at HSI center
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2;
+  // Sleek Gray Top-Down GA Airplane Icon at HSI Center
+  ctx.fillStyle = '#cfd4dc';
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.moveTo(0, -drawR - 4);
-  ctx.lineTo(0, -drawR + 6);
+  ctx.moveTo(0, -13);
+  ctx.lineTo(2.5, -4);
+  ctx.lineTo(14, -2);
+  ctx.lineTo(14, 2);
+  ctx.lineTo(2.5, 2);
+  ctx.lineTo(2, 10);
+  ctx.lineTo(6, 12);
+  ctx.lineTo(6, 14.5);
+  ctx.lineTo(0, 13);
+  ctx.lineTo(-6, 14.5);
+  ctx.lineTo(-6, 12);
+  ctx.lineTo(-2, 10);
+  ctx.lineTo(-2.5, 2);
+  ctx.lineTo(-14, 2);
+  ctx.lineTo(-14, -2);
+  ctx.lineTo(-2.5, -4);
+  ctx.closePath();
+  ctx.fill();
   ctx.stroke();
 
-  // Miniature aircraft silhouette
+  ctx.restore(); // end translate(cx, cardCy)
+
+  // Top Square Black Heading Box with Downward Pointer (Exact AXIS Style)
+  const hdgBoxW = 60;
+  const hdgBoxH = 26;
+  ctx.fillStyle = '#000000';
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(0, -9);
-  ctx.lineTo(0, 9);
-  ctx.moveTo(-9, -1);
-  ctx.lineTo(9, -1);
-  ctx.moveTo(-4, 7);
-  ctx.lineTo(4, 7);
+  ctx.moveTo(cx - hdgBoxW / 2, hdgBoxTop);
+  ctx.lineTo(cx + hdgBoxW / 2, hdgBoxTop);
+  ctx.lineTo(cx + hdgBoxW / 2, hdgBoxTop + hdgBoxH);
+  ctx.lineTo(cx + 6, hdgBoxTop + hdgBoxH);
+  ctx.lineTo(cx, hdgBoxTop + hdgBoxH + 8);
+  ctx.lineTo(cx - 6, hdgBoxTop + hdgBoxH);
+  ctx.lineTo(cx - hdgBoxW / 2, hdgBoxTop + hdgBoxH);
+  ctx.closePath();
+  ctx.fill();
   ctx.stroke();
 
-  ctx.restore(); // end hsiCx, hsiCy
-
-  // Digital heading box at top of HSI
-  ctx.fillStyle = '#05080d';
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.4;
-  ctx.fillRect(hsiCx - 24, hsiTop + 3, 48, 20);
-  ctx.strokeRect(hsiCx - 24, hsiTop + 3, 48, 20);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 13px Consolas, monospace';
+  ctx.font = `700 18px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`${padHeading(t.headingMagDeg)}°`, hsiCx, hsiTop + 13);
+  ctx.fillText(`${padHeading(t.headingMagDeg)}°`, cx, hdgBoxTop + hdgBoxH * 0.5 + 1);
 
-  // Left HSI Info Box: HDG / CRS / CDI Source
-  ctx.font = 'bold 11px Consolas, monospace';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#00d4ff';
-  ctx.fillText(`HDG ${padHeading(bugs.selectedHeadingDeg)}°`, 10, hsiTop + 18);
-  ctx.fillStyle = cdiColor;
-  ctx.fillText(`${state.cdiSource} ${padHeading(bugs.selectedCourseDeg)}°`, 10, hsiTop + 34);
+  // Flanking Rounded Semi-Transparent Corner Pills: HDG (Left) & DTK/CRS (Right)
+  const pillW = 58;
+  const pillH = 38;
+  const pillY = hdgBoxTop + 12;
+  const leftPillX = cx - hsiR - 24;
+  const rightPillX = cx + hsiR - pillW + 24;
 
-  // Wind readout
-  const relWindDeg = normalizeDeltaDeg(t.windDirTrueDeg + 180, t.headingTrueDeg);
-  ctx.fillStyle = '#f1f6fc';
-  ctx.fillText(`WND ${Math.round(t.windSpeedKt)}KT`, 10, height - 14);
-  ctx.save();
-  ctx.translate(86, height - 14);
-  ctx.rotate(relWindDeg * DEG2RAD);
-  ctx.strokeStyle = '#00d4ff';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(0, 7);
-  ctx.lineTo(0, -7);
-  ctx.lineTo(-4, -2);
-  ctx.moveTo(0, -7);
-  ctx.lineTo(4, -2);
+  // HDG pill
+  drawRoundedRect(ctx, leftPillX, pillY, pillW, pillH, 8);
+  ctx.fillStyle = 'rgba(28, 28, 28, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.restore();
+  ctx.fillStyle = '#c0c4ca';
+  ctx.font = `600 11px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('HDG', leftPillX + pillW * 0.5, pillY + 11);
+  ctx.fillStyle = '#00ffff';
+  ctx.font = `700 16px ${FONT}`;
+  ctx.fillText(`${padHeading(bugs.selectedHeadingDeg)}°`, leftPillX + pillW * 0.5, pillY + 27);
 
-  // Right HSI Info Box: OAT / GS / TRK
+  // DTK / CRS pill
+  drawRoundedRect(ctx, rightPillX, pillY, pillW, pillH, 8);
+  ctx.fillStyle = 'rgba(28, 28, 28, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.stroke();
+  ctx.fillStyle = '#c0c4ca';
+  ctx.font = `600 11px ${FONT}`;
+  ctx.fillText(state.cdiSource === 'GPS' ? 'DTK' : 'CRS', rightPillX + pillW * 0.5, pillY + 11);
+  ctx.fillStyle = cdiColor;
+  ctx.font = `700 16px ${FONT}`;
+  ctx.fillText(`${padHeading(bugs.selectedCourseDeg)}°`, rightPillX + pillW * 0.5, pillY + 27);
+
+  // Bottom Navigation Source & Status Bar on HSI (Exact AXIS Style)
+  const navPillW = Math.min(230, hsiR * 1.9);
+  const navPillX = cx - navPillW * 0.5;
+  const navPillY = height - 24;
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
+  ctx.fillRect(navPillX, navPillY - 16, navPillW, 15);
+  ctx.fillStyle = cdiColor;
+  ctx.font = `700 11px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    state.cdiSource === 'GPS' ? 'GPS1   RNP1.00' : `${state.cdiSource}   ACTIVE`,
+    cx,
+    navPillY - 8
+  );
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(navPillX - 10, navPillY, navPillW + 20, 22);
+  ctx.strokeStyle = '#333333';
+  ctx.strokeRect(navPillX - 10, navPillY, navPillW + 20, 22);
+  ctx.font = `600 11px ${FONT}`;
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.fillText(`OAT ${Math.round(t.oatC)}°C`, navPillX - 4, navPillY + 11);
+  ctx.fillStyle = cdiColor;
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#f1f6fc';
-  ctx.fillText(`OAT ${Math.round(t.oatC)}°C`, width - 10, hsiTop + 18);
-  ctx.fillStyle = '#ff38f5';
-  ctx.fillText(`GS ${Math.round(t.groundSpeedKt)}KT`, width - 10, hsiTop + 34);
-  ctx.fillStyle = '#8fa3bc';
-  ctx.fillText(`TRK ${padHeading(t.trackTrueDeg)}°`, width - 10, height - 14);
+  ctx.fillText(`TRK ${padHeading(t.trackTrueDeg)}°`, navPillX + navPillW + 4, navPillY + 11);
 
-  ctx.restore(); // end HSI clip
-  ctx.restore(); // end canvas frame
+  ctx.restore(); // end HSI
+  ctx.restore(); // end PFW frame
 }

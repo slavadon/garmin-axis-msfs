@@ -89,22 +89,23 @@ export function App() {
         onStats={setStats}
       />
 
-      {/* Unobtrusive Setup Trigger (bottom-right above bezel) */}
+      {/* Unobtrusive Setup Trigger (centered on the bezel left of USB-C so it never overlaps MFW dock) */}
       <button
         type="button"
         onClick={() => setDrawerOpen((v) => !v)}
         style={{
           position: 'fixed',
-          right: '10px',
-          bottom: showBezel ? '64px' : '10px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          bottom: showBezel ? '4px' : '8px',
           zIndex: 40,
-          background: 'rgba(12, 18, 27, 0.85)',
-          color: '#8fa3bc',
-          border: '1px solid #2b3d54',
+          background: 'rgba(10, 10, 10, 0.72)',
+          color: '#7c8490',
+          border: '1px solid #2b2b2b',
           borderRadius: '999px',
-          padding: '4px 10px',
-          fontSize: '11px',
-          fontFamily: 'Consolas, monospace',
+          padding: '2px 8px',
+          fontSize: '9.5px',
+          fontFamily: 'Roboto, Segoe UI, sans-serif',
           cursor: 'pointer',
         }}
         title="Display & Bridge Setup"

@@ -9,3 +9,4 @@ coverage/
 .DS_Store
 Thumbs.db
 packages/msfs-package/out/
+packages/validator/captures/

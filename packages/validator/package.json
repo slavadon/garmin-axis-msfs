@@ -1,0 +1,23 @@
+{
+  "name": "@axis/validator",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "windows": "powershell -ExecutionPolicy Bypass -File scripts/win32_trainer.ps1 -Action list",
+    "capture:trainer": "powershell -ExecutionPolicy Bypass -File scripts/win32_trainer.ps1 -Action capture",
+    "compare": "node dist/compare.js"
+  },
+  "dependencies": {
+    "pixelmatch": "^7.1.0",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/pngjs": "^6.0.5",
+    "typescript": "^5.8.2"
+  }
+}
