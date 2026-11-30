@@ -532,6 +532,28 @@ export class AxisEngine {
         break;
       }
 
+      case 'FPL_SET_HOLD': {
+        const track =
+          this.state.telemetry.groundSpeedKt > 10
+            ? this.state.telemetry.trackTrueDeg
+            : this.state.telemetry.headingMagDeg;
+        this.fpl.setHold(
+          command.uid,
+          command.inboundCourseDeg,
+          command.turnDirection,
+          command.legDistNm ?? 4.0,
+          track
+        );
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_EXIT_HOLD': {
+        this.fpl.exitHold();
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
       case 'SYSTEM_SET_CONFIG': {
         const nextTopology = command.topology ?? this.state.config.topology;
         const nextAirframe = command.airframeId ?? this.state.config.airframeId;

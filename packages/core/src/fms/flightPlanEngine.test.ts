@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialTelemetry } from '@axis/protocol';
-import { FlightPlanEngine, crossTrackErrorNm, greatCircleDistNm, initialBearingDeg } from './flightPlanEngine.js';
+import {
+  FlightPlanEngine,
+  computeHoldEntry,
+  crossTrackErrorNm,
+  greatCircleDistNm,
+  initialBearingDeg,
+} from './flightPlanEngine.js';
 
 describe('FlightPlanEngine & Great-Circle Nav Math', () => {
   it('computes accurate great-circle distance and bearing from KAWO to KPAE', () => {
@@ -87,5 +93,31 @@ describe('FlightPlanEngine & Great-Circle Nav Math', () => {
     fpl.clear();
     expect(fpl.getState().waypoints).toHaveLength(0);
     expect(fpl.getState().activeLegIndex).toBe(-1);
+  });
+
+  it('computes FAA AIM 5-3-8 holding pattern entry sectors and manages hold lifecycle', () => {
+    // Standard right turns, inbound 360
+    expect(computeHoldEntry(360, 360, 'R')).toBe('DIRECT');
+    expect(computeHoldEntry(90, 360, 'R')).toBe('DIRECT');
+    expect(computeHoldEntry(140, 360, 'R')).toBe('TEARDROP');
+    expect(computeHoldEntry(220, 360, 'R')).toBe('PARALLEL');
+    expect(computeHoldEntry(270, 360, 'R')).toBe('PARALLEL');
+
+    // Non-standard left turns, inbound 360
+    expect(computeHoldEntry(360, 360, 'L')).toBe('DIRECT');
+    expect(computeHoldEntry(220, 360, 'L')).toBe('TEARDROP');
+    expect(computeHoldEntry(140, 360, 'L')).toBe('PARALLEL');
+
+    // Hold lifecycle suspends sequencing and exits cleanly
+    const fpl = new FlightPlanEngine();
+    fpl.appendWaypoint({ ident: 'PAE', name: 'Paine VOR', kind: 'NAVAID', lat: 47.92, lon: -122.28 }, 48.16, -122.16);
+    const uid = fpl.getState().waypoints[0].uid;
+    fpl.setHold(uid, 198, 'R', 4.0, 198);
+    expect(fpl.getState().hold?.entryType).toBe('DIRECT');
+    expect(fpl.getState().suspended).toBe(true);
+
+    fpl.exitHold();
+    expect(fpl.getState().hold).toBeNull();
+    expect(fpl.getState().suspended).toBe(false);
   });
 });

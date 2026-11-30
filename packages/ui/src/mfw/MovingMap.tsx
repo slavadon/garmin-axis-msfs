@@ -8,6 +8,7 @@ import {
   type MapOrientation,
   type RenderedMapFeature,
 } from './MapCanvas.js';
+import { renderVsdCanvas } from './VsdCanvas.js';
 
 export interface MovingMapProps {
   state: AxisState;
@@ -52,6 +53,7 @@ export function MovingMap({
   showGlideRange = false,
 }: MovingMapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const vsdCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const featuresRef = useRef<RenderedMapFeature[]>([]);
   const dragRef = useRef<{
     active: boolean;
@@ -70,6 +72,14 @@ export function MovingMap({
   const [panOffset, setPanOffset] = useState<{ lat: number; lon: number }>({ lat: 0, lon: 0 });
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
   const [tileTick, setTileTick] = useState<number>(0);
+  const [vsdOpen, setVsdOpen] = useState<boolean>(() => {
+    if (compact) return false;
+    try {
+      return new URLSearchParams(window.location.search).get('vsd') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const rangeNm = ZOOM_STEPS[zoomIdx];
 
@@ -118,7 +128,28 @@ export function MovingMap({
       () => setTileTick((n) => n + 1)
     );
     ctx.restore();
-  }, [state, world, topoCanvas, rangeNm, orientation, panOffset, showGlideRange, selected, tileTick]);
+  }, [state, world, topoCanvas, rangeNm, orientation, panOffset, showGlideRange, selected, tileTick, vsdOpen]);
+
+  // Render Vertical Situation Display (VSD) when split drawer is open
+  useEffect(() => {
+    if (!vsdOpen || compact) return;
+    const canvas = vsdCanvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rect = canvas.getBoundingClientRect();
+    const tw = Math.max(1, Math.floor(rect.width * dpr));
+    const th = Math.max(1, Math.floor(rect.height * dpr));
+    if (canvas.width !== tw || canvas.height !== th) {
+      canvas.width = tw;
+      canvas.height = th;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    renderVsdCanvas(ctx, rect.width, rect.height, state, world, rangeNm);
+    ctx.restore();
+  }, [vsdOpen, compact, state, world, rangeNm]);
 
   const stepZoom = (delta: number) => {
     setZoomIdx((prev) => Math.max(0, Math.min(ZOOM_STEPS.length - 1, prev + delta)));
@@ -228,10 +259,19 @@ export function MovingMap({
   return (
     <div
       style={{
-        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '5px',
         flex: compact ? undefined : 1,
         height: compact ? '195px' : '100%',
         minHeight: compact ? '195px' : '220px',
+      }}
+    >
+    <div
+      style={{
+        position: 'relative',
+        flex: 1,
+        minHeight: 0,
         borderRadius: '8px',
         overflow: 'hidden',
         border: '1px solid #2b323b',
@@ -312,6 +352,18 @@ export function MovingMap({
             −
           </button>
         </div>
+
+        {!compact && (
+          <button
+            type="button"
+            class={`axis-pill-btn ${vsdOpen ? 'selected' : ''}`}
+            style={{ padding: '4px 7px', fontSize: '10px', fontWeight: 700 }}
+            onClick={() => setVsdOpen((v) => !v)}
+            title="Toggle Vertical Situation Display (VSD)"
+          >
+            VSD
+          </button>
+        )}
 
         {isPanned && (
           <button
@@ -451,6 +503,23 @@ export function MovingMap({
           </div>
         </div>
       )}
+    </div>
+
+    {/* Split-Bottom Vertical Situation Display (VSD) Drawer */}
+    {vsdOpen && !compact && (
+      <div
+        style={{
+          height: '155px',
+          minHeight: '155px',
+          borderRadius: '8px',
+          overflow: 'hidden',
+          border: '1px solid #2b323b',
+          background: '#06090e',
+        }}
+      >
+        <canvas ref={vsdCanvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+      </div>
+    )}
     </div>
   );
 }

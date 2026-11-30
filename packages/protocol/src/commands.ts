@@ -43,4 +43,12 @@ export type DisplayCommand =
   | { type: 'FPL_TOGGLE_OBS' }
   | { type: 'FPL_TOGGLE_SUSP' }
   | { type: 'FPL_LOAD_PROCEDURE'; procedureName: string; waypoints: FplWaypointInput[]; activate?: boolean }
+  | {
+      type: 'FPL_SET_HOLD';
+      uid: string;
+      inboundCourseDeg: number;
+      turnDirection: 'R' | 'L';
+      legDistNm?: number;
+    }
+  | { type: 'FPL_EXIT_HOLD' }
   | { type: 'SYSTEM_SET_CONFIG'; topology?: SystemTopology; airframeId?: AirframeId };

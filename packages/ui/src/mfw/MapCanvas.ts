@@ -771,6 +771,77 @@ export function renderMovingMapCanvas(
       ctx.fillStyle = isAct ? '#ff7aff' : '#ffffff';
       ctx.fillText(w.ident, p.x + 9, p.y);
     }
+
+    // 6C. HOLDING PATTERN RACETRACK (Magenta when active!)
+    if (fpl.hold) {
+      const h = fpl.hold;
+      const fixPt = mapLatLonToScreen(h.lat, h.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      const legPx = Math.max(22, h.legDistNm * pxPerNm);
+      const turnRadiusPx = Math.max(9, Math.min(28, legPx * 0.34));
+      // Inbound course rotated to screen coordinates (0 deg = UP / -Y)
+      const inRad = (h.inboundCourseDeg - rotationDeg) * DEG2RAD;
+      const sideSign = h.turnDirection === 'R' ? 1 : -1;
+
+      ctx.save();
+      ctx.translate(fixPt.x, fixPt.y);
+      ctx.rotate(inRad);
+      // In rotated frame: inbound leg flies UP (-Y) into origin (0,0) from (0, +legPx)
+      // Right turn (sideSign = +1) arcs clockwise around (+turnRadiusPx, 0) to (+2*r, 0),
+      // outbound leg flies DOWN (+Y) from (+2*r, 0) to (+2*r, +legPx),
+      // then arcs around (+r, +legPx) back to (0, +legPx).
+      const cxTurn = sideSign * turnRadiusPx;
+      const outX = sideSign * 2 * turnRadiusPx;
+
+      const strokeRacetrack = (style: string, widthPx: number) => {
+        ctx.strokeStyle = style;
+        ctx.lineWidth = widthPx;
+        ctx.beginPath();
+        // Inbound leg to fix
+        ctx.moveTo(0, legPx);
+        ctx.lineTo(0, 0);
+        // Fix turn
+        if (sideSign > 0) {
+          ctx.arc(cxTurn, 0, turnRadiusPx, Math.PI, 0, false);
+        } else {
+          ctx.arc(cxTurn, 0, turnRadiusPx, 0, Math.PI, true);
+        }
+        // Outbound leg
+        ctx.lineTo(outX, legPx);
+        // Inbound turn
+        if (sideSign > 0) {
+          ctx.arc(cxTurn, legPx, turnRadiusPx, 0, Math.PI, false);
+        } else {
+          ctx.arc(cxTurn, legPx, turnRadiusPx, Math.PI, 0, true);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      };
+
+      strokeRacetrack('#000000', 4.6);
+      strokeRacetrack(h.active ? '#ff2df7' : '#ffffff', 2.4);
+
+      // Inbound course arrow mid-leg
+      ctx.fillStyle = h.active ? '#ff2df7' : '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, legPx * 0.45 - 5);
+      ctx.lineTo(4.5, legPx * 0.45 + 4);
+      ctx.lineTo(-4.5, legPx * 0.45 + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Hold badge near fix
+      ctx.font = `700 9.5px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.strokeStyle = 'rgba(0,0,0,0.92)';
+      ctx.lineWidth = 3;
+      const holdTxt = `HOLD ${h.turnDirection} ${String(Math.round(h.inboundCourseDeg)).padStart(3, '0')}° · ${h.entryType}`;
+      ctx.strokeText(holdTxt, fixPt.x + 10, fixPt.y + 8);
+      ctx.fillStyle = '#ff8cff';
+      ctx.fillText(holdTxt, fixPt.x + 10, fixPt.y + 8);
+    }
+
     ctx.restore();
   }
 

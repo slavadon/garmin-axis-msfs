@@ -47,6 +47,20 @@ export interface ActiveNavGuidance {
   fpaDeg: number;
 }
 
+export type HoldEntryType = 'DIRECT' | 'TEARDROP' | 'PARALLEL';
+
+export interface FplHoldSpec {
+  waypointUid: string;
+  ident: string;
+  lat: number;
+  lon: number;
+  inboundCourseDeg: number;
+  turnDirection: 'R' | 'L';
+  legDistNm: number;
+  entryType: HoldEntryType;
+  active: boolean;
+}
+
 export interface FlightPlanState {
   waypoints: FplWaypoint[];
   activeLegIndex: number; // -1 none; 0..n-1 index of TO waypoint
@@ -56,6 +70,7 @@ export interface FlightPlanState {
   obsCourseDeg: number;
   suspended: boolean;
   activeProcedureName: string | null;
+  hold: FplHoldSpec | null;
   nav: ActiveNavGuidance;
 }
 
@@ -69,6 +84,7 @@ export function createEmptyFlightPlan(): FlightPlanState {
     obsCourseDeg: 360,
     suspended: false,
     activeProcedureName: null,
+    hold: null,
     nav: {
       activeIdent: null,
       fromIdent: null,

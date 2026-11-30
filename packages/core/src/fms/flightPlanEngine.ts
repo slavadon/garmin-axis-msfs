@@ -3,6 +3,7 @@ import {
   type FlightPlanState,
   type FplWaypoint,
   type FplWaypointInput,
+  type HoldEntryType,
   type SimTelemetry,
   createEmptyFlightPlan,
 } from '@axis/protocol';
@@ -86,6 +87,26 @@ export function destinationPoint(
       Math.cos(delta) - Math.sin(phi1) * Math.sin(phi2)
     );
   return { lat: phi2 * RAD2DEG, lon: ((lam2 * RAD2DEG + 540) % 360) - 180 };
+}
+
+/**
+ * FAA AIM 5-3-8 Holding Pattern Entry Sector Calculator.
+ */
+export function computeHoldEntry(
+  aircraftTrackDeg: number,
+  inboundCourseDeg: number,
+  turnDirection: 'R' | 'L'
+): HoldEntryType {
+  const rel = signedAngleDiffDeg(aircraftTrackDeg, inboundCourseDeg);
+  if (turnDirection === 'R') {
+    if (rel >= -70 && rel <= 110) return 'DIRECT';
+    if (rel > 110 || rel === -180) return 'TEARDROP';
+    return 'PARALLEL';
+  }
+  // Left-hand non-standard holding pattern
+  if (rel >= -110 && rel <= 70) return 'DIRECT';
+  if (rel < -110 || rel === 180) return 'TEARDROP';
+  return 'PARALLEL';
 }
 
 /**
@@ -258,6 +279,37 @@ export class FlightPlanEngine {
 
   public toggleSusp(): FlightPlanState {
     this.state.suspended = !this.state.suspended;
+    return this.state;
+  }
+
+  public setHold(
+    uid: string,
+    inboundCourseDeg: number,
+    turnDirection: 'R' | 'L',
+    legDistNm = 4.0,
+    aircraftTrackDeg = 360
+  ): FlightPlanState {
+    const wp = this.state.waypoints.find((w) => w.uid === uid);
+    if (!wp) return this.state;
+    const inbound = wrapDeg360(inboundCourseDeg);
+    this.state.hold = {
+      waypointUid: wp.uid,
+      ident: wp.ident,
+      lat: wp.lat,
+      lon: wp.lon,
+      inboundCourseDeg: inbound,
+      turnDirection,
+      legDistNm: Math.max(1.0, Math.min(20.0, legDistNm)),
+      entryType: computeHoldEntry(aircraftTrackDeg, inbound, turnDirection),
+      active: true,
+    };
+    this.state.suspended = true;
+    return this.state;
+  }
+
+  public exitHold(): FlightPlanState {
+    this.state.hold = null;
+    this.state.suspended = false;
     return this.state;
   }
 

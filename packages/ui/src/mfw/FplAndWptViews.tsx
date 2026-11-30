@@ -144,6 +144,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
   const [procModalOpen, setProcModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [procTab, setProcTab] = useState<'APPROACH' | 'DEPARTURE' | 'ARRIVAL'>('APPROACH');
   const [procApproachKind, setProcApproachKind] = useState<'RNAV_LPV' | 'VISUAL'>('RNAV_LPV');
 
   const fpl = state.flightPlan;
@@ -237,6 +238,34 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
         <span style={{ textAlign: 'center' }}>DTK / DIS</span>
         <span style={{ textAlign: 'right' }}>DIS (CUM)</span>
       </div>
+
+      {/* Active Hold Banner with 1-tap Exit Hold */}
+      {fpl.hold && (
+        <div
+          class="axis-card active"
+          style={{
+            padding: '5px 10px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            fontSize: '11.5px',
+            fontWeight: 700,
+            borderColor: '#f265ff',
+          }}
+        >
+          <span style={{ color: '#ff8cff' }}>
+            HOLD {fpl.hold.ident} · {fpl.hold.turnDirection} {String(Math.round(fpl.hold.inboundCourseDeg)).padStart(3, '0')}° ({fpl.hold.entryType})
+          </span>
+          <button
+            type="button"
+            class="axis-pill-btn selected"
+            style={{ padding: '3px 8px', fontSize: '10.5px' }}
+            onClick={() => onCommand({ type: 'FPL_EXIT_HOLD' })}
+          >
+            Exit Hold
+          </button>
+        </div>
+      )}
 
       {/* Active Procedure Header Pill */}
       {fpl.activeProcedureName && (
@@ -364,6 +393,40 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                     }}
                   >
                     Activate Leg
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ padding: '4px 8px', fontSize: '11px' }}
+                    onClick={() => {
+                      onCommand({
+                        type: 'FPL_SET_HOLD',
+                        uid: wp.uid,
+                        inboundCourseDeg: wp.dtkDeg ?? fpl.nav.dtkDeg ?? 360,
+                        turnDirection: 'R',
+                        legDistNm: 4.0,
+                      });
+                      setSelectedUid(null);
+                    }}
+                  >
+                    Hold R
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ padding: '4px 8px', fontSize: '11px' }}
+                    onClick={() => {
+                      onCommand({
+                        type: 'FPL_SET_HOLD',
+                        uid: wp.uid,
+                        inboundCourseDeg: wp.dtkDeg ?? fpl.nav.dtkDeg ?? 360,
+                        turnDirection: 'L',
+                        legDistNm: 4.0,
+                      });
+                      setSelectedUid(null);
+                    }}
+                  >
+                    Hold L
                   </button>
                   <button
                     type="button"
@@ -556,24 +619,41 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
               <span style={{ width: '24px' }} />
             </div>
 
-            <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
-              <button
-                type="button"
-                class={`axis-pill-btn ${procApproachKind === 'RNAV_LPV' ? 'selected' : ''}`}
-                style={{ flex: 1 }}
-                onClick={() => setProcApproachKind('RNAV_LPV')}
-              >
-                RNAV (GPS) LPV
-              </button>
-              <button
-                type="button"
-                class={`axis-pill-btn ${procApproachKind === 'VISUAL' ? 'selected' : ''}`}
-                style={{ flex: 1 }}
-                onClick={() => setProcApproachKind('VISUAL')}
-              >
-                Visual 3.0°
-              </button>
+            {/* Departure / Arrival / Approach Selector Tabs (Exact 09_procedures.png!) */}
+            <div style={{ display: 'flex', gap: '5px', marginBottom: '8px' }}>
+              {(['DEPARTURE', 'ARRIVAL', 'APPROACH'] as const).map((pt) => (
+                <button
+                  key={pt}
+                  type="button"
+                  class={`axis-pill-btn ${procTab === pt ? 'selected' : ''}`}
+                  style={{ flex: 1, fontSize: '11.5px', padding: '5px 6px' }}
+                  onClick={() => setProcTab(pt)}
+                >
+                  {pt === 'DEPARTURE' ? 'Departure' : pt === 'ARRIVAL' ? 'Arrival' : 'Approach'}
+                </button>
+              ))}
             </div>
+
+            {procTab === 'APPROACH' && (
+              <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+                <button
+                  type="button"
+                  class={`axis-pill-btn ${procApproachKind === 'RNAV_LPV' ? 'selected' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => setProcApproachKind('RNAV_LPV')}
+                >
+                  RNAV (GPS) LPV
+                </button>
+                <button
+                  type="button"
+                  class={`axis-pill-btn ${procApproachKind === 'VISUAL' ? 'selected' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => setProcApproachKind('VISUAL')}
+                >
+                  Visual 3.0°
+                </button>
+              </div>
+            )}
 
             <div style={{ maxHeight: '210px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
               {destWorldApt && destWorldApt.runways.length > 0 ? (
@@ -596,7 +676,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                   .filter((r) => r.id)
                   .map((r) => (
                     <button
-                      key={`${destWorldApt.ident}_${r.id}`}
+                      key={`${destWorldApt.ident}_${procTab}_${r.id}`}
                       type="button"
                       class="axis-card"
                       style={{
@@ -607,30 +687,100 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                         cursor: 'pointer',
                       }}
                       onClick={() => {
-                        const procName = `${destWorldApt.ident} ${procApproachKind === 'RNAV_LPV' ? 'RNAV' : 'VIS'} RWY ${r.id}`;
-                        const wps = buildApproachWaypoints(
-                          destWorldApt,
-                          r.id,
-                          r.lat,
-                          r.lon,
-                          r.crs,
-                          procApproachKind
-                        );
-                        onCommand({
-                          type: 'FPL_LOAD_PROCEDURE',
-                          procedureName: procName,
-                          waypoints: wps,
-                          activate: true,
-                        });
+                        if (procTab === 'DEPARTURE') {
+                          const depEnd = offsetPoint(r.lat, r.lon, 5.0, r.crs);
+                          const depClimb = offsetPoint(r.lat, r.lon, 12.0, r.crs);
+                          const fieldElev = Math.round(destWorldApt.elevFt || 0);
+                          onCommand({
+                            type: 'FPL_LOAD_PROCEDURE',
+                            procedureName: `${destWorldApt.ident} ODP RWY ${r.id}`,
+                            waypoints: [
+                              {
+                                ident: `D${r.id}CLB`,
+                                name: `${destWorldApt.ident} RWY ${r.id} Climb Fix`,
+                                kind: 'FIX',
+                                lat: depEnd.lat,
+                                lon: depEnd.lon,
+                                elevFt: fieldElev,
+                                altitudeConstraintFt: Math.ceil((fieldElev + 1500) / 100) * 100,
+                                legRole: 'ENROUTE',
+                              },
+                              {
+                                ident: `D${r.id}OUT`,
+                                name: `${destWorldApt.ident} Departure Transition`,
+                                kind: 'FIX',
+                                lat: depClimb.lat,
+                                lon: depClimb.lon,
+                                elevFt: fieldElev,
+                                altitudeConstraintFt: Math.ceil((fieldElev + 3000) / 100) * 100,
+                                legRole: 'ENROUTE',
+                              },
+                            ],
+                            activate: true,
+                          });
+                        } else if (procTab === 'ARRIVAL') {
+                          const recip = (r.crs + 180) % 360;
+                          const star1 = offsetPoint(r.lat, r.lon, 20.0, recip);
+                          const star2 = offsetPoint(r.lat, r.lon, 12.0, recip);
+                          const fieldElev = Math.round(destWorldApt.elevFt || 0);
+                          onCommand({
+                            type: 'FPL_LOAD_PROCEDURE',
+                            procedureName: `${destWorldApt.ident} STAR RWY ${r.id}`,
+                            waypoints: [
+                              {
+                                ident: `${destWorldApt.ident.slice(-3)}S1`,
+                                name: `${destWorldApt.ident} Arrival Entry`,
+                                kind: 'FIX',
+                                lat: star1.lat,
+                                lon: star1.lon,
+                                elevFt: fieldElev,
+                                altitudeConstraintFt: Math.ceil((fieldElev + 5000) / 100) * 100,
+                                legRole: 'IAF',
+                              },
+                              {
+                                ident: `${destWorldApt.ident.slice(-3)}S2`,
+                                name: `${destWorldApt.ident} Downwind / Base`,
+                                kind: 'FIX',
+                                lat: star2.lat,
+                                lon: star2.lon,
+                                elevFt: fieldElev,
+                                altitudeConstraintFt: Math.ceil((fieldElev + 3000) / 100) * 100,
+                                legRole: 'IF',
+                              },
+                            ],
+                            activate: true,
+                          });
+                        } else {
+                          const procName = `${destWorldApt.ident} ${procApproachKind === 'RNAV_LPV' ? 'RNAV' : 'VIS'} RWY ${r.id}`;
+                          const wps = buildApproachWaypoints(
+                            destWorldApt,
+                            r.id,
+                            r.lat,
+                            r.lon,
+                            r.crs,
+                            procApproachKind
+                          );
+                          onCommand({
+                            type: 'FPL_LOAD_PROCEDURE',
+                            procedureName: procName,
+                            waypoints: wps,
+                            activate: true,
+                          });
+                        }
                         setProcModalOpen(false);
                       }}
                     >
                       <div style={{ textAlign: 'left' }}>
                         <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                          {procApproachKind === 'RNAV_LPV' ? 'RNAV (GPS)' : 'Visual'} RWY {r.id}
+                          {procTab === 'DEPARTURE'
+                            ? `ODP Departure RWY ${r.id}`
+                            : procTab === 'ARRIVAL'
+                              ? `Arrival Transition RWY ${r.id}`
+                              : `${procApproachKind === 'RNAV_LPV' ? 'RNAV (GPS)' : 'Visual'} RWY ${r.id}`}
                         </div>
                         <div style={{ fontSize: '11px', color: 'var(--axis-muted)' }}>
-                          CRS {String(Math.round(r.crs)).padStart(3, '0')}° · {r.len} FT · 3.0° GP
+                          CRS {String(Math.round(r.crs)).padStart(3, '0')}° · {r.len} FT
+                          {procTab === 'APPROACH' ? ' · 3.0° GP' : ''}
                         </div>
                       </div>
                       <span class="axis-pill-btn selected" style={{ padding: '4px 8px', fontSize: '11px' }}>
