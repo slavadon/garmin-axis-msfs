@@ -33,6 +33,54 @@ export interface RenderedMapFeature {
   navaid?: WorldNavaid;
 }
 
+// ============================================================================
+// Transparent Roads + Place-Name Tile Cache (served locally from @axis/bridge)
+// ============================================================================
+const overlayTileCache = new Map<string, HTMLImageElement | 'loading' | 'error'>();
+
+function latLonToMercTile(lat: number, lon: number, z: number): { tx: number; ty: number } {
+  const n = Math.pow(2, z);
+  const clamped = Math.max(-85.05, Math.min(85.05, lat));
+  const rad = clamped * DEG2RAD;
+  const tx = ((lon + 180) / 360) * n;
+  const ty = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
+  return { tx, ty };
+}
+
+function mercTileToLatLon(tx: number, ty: number, z: number): { lat: number; lon: number } {
+  const n = Math.pow(2, z);
+  const lon = (tx / n) * 360 - 180;
+  const latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * ty) / n)));
+  return { lat: latRad / DEG2RAD, lon };
+}
+
+function requestOverlayTile(
+  httpBase: string,
+  kind: 'roads' | 'labels',
+  z: number,
+  x: number,
+  y: number,
+  onTileLoaded?: () => void
+): HTMLImageElement | null {
+  const key = `${kind}/${z}/${x}/${y}`;
+  const entry = overlayTileCache.get(key);
+  if (entry && entry !== 'loading' && entry !== 'error') return entry;
+  if (entry === 'loading' || entry === 'error') return null;
+
+  overlayTileCache.set(key, 'loading');
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    overlayTileCache.set(key, img);
+    onTileLoaded?.();
+  };
+  img.onerror = () => {
+    overlayTileCache.set(key, 'error');
+  };
+  img.src = `${httpBase}/api/tiles/${kind}/${z}/${x}/${y}.png`;
+  return null;
+}
+
 /**
  * Builds an offscreen shaded-relief topographic terrain canvas from a live DEM grid
  * using Garmin AXIS's exact map palette (deep blue water, lush olive/green lowlands,
@@ -55,47 +103,45 @@ export function buildTopoTerrainCanvas(grid: TerrainGridData): HTMLCanvasElement
       const pIdx = idx * 4;
 
       if (elev <= 2) {
-        // Garmin AXIS deep water blue (Puget Sound / oceans / sea-level bays)
-        img.data[pIdx] = 17;
-        img.data[pIdx + 1] = 61;
-        img.data[pIdx + 2] = 138;
+        // Garmin AXIS deep water blue (Puget Sound / oceans / bays)
+        img.data[pIdx] = 18;
+        img.data[pIdx + 1] = 62;
+        img.data[pIdx + 2] = 142;
         img.data[pIdx + 3] = 255;
         continue;
       }
 
-      // Compute NW hillshade normal
       const eL = grid.elevFt[r * grid.cols + Math.max(0, c - 1)];
       const eR = grid.elevFt[r * grid.cols + Math.min(grid.cols - 1, c + 1)];
       const eU = grid.elevFt[Math.max(0, r - 1) * grid.cols + c];
       const eD = grid.elevFt[Math.min(grid.rows - 1, r + 1) * grid.cols + c];
-      const slopeX = (eR - eL) / Math.max(300, dLatFt * 2);
-      const slopeY = (eD - eU) / Math.max(300, dLatFt * 2);
-      const shade = Math.max(0.58, Math.min(1.36, 1.0 - slopeX * 2.4 - slopeY * 2.4));
+      const slopeX = (eR - eL) / Math.max(240, dLatFt * 2);
+      const slopeY = (eD - eU) / Math.max(240, dLatFt * 2);
+      const shade = Math.max(0.55, Math.min(1.4, 1.0 - slopeX * 2.6 - slopeY * 2.6));
 
-      // Hypsometric Garmin AXIS map palette (exact match to 02_split_pfd.png & 08_nearest.png!)
       let red: number;
       let grn: number;
       let blu: number;
       if (elev < 600) {
         const t = elev / 600;
-        red = 68 + t * 24;
-        grn = 104 + t * 14;
-        blu = 48 + t * 10;
+        red = 74 + t * 26;
+        grn = 110 + t * 14;
+        blu = 50 + t * 12;
       } else if (elev < 2200) {
         const t = (elev - 600) / 1600;
-        red = 92 + t * 52;
-        grn = 118 + t * 8;
-        blu = 58 + t * 14;
+        red = 100 + t * 52;
+        grn = 124 + t * 6;
+        blu = 62 + t * 14;
       } else if (elev < 5500) {
         const t = (elev - 2200) / 3300;
-        red = 144 + t * 14;
-        grn = 126 - t * 24;
-        blu = 72 - t * 6;
+        red = 152 + t * 14;
+        grn = 130 - t * 24;
+        blu = 76 - t * 6;
       } else {
         const t = Math.min(1, (elev - 5500) / 6000);
-        red = 158 + t * 44;
-        grn = 102 + t * 76;
-        blu = 66 + t * 102;
+        red = 166 + t * 44;
+        grn = 106 + t * 76;
+        blu = 70 + t * 102;
       }
 
       img.data[pIdx] = Math.round(Math.max(0, Math.min(255, red * shade)));
@@ -157,11 +203,77 @@ export function mapScreenToLatLon(
   };
 }
 
+function drawMercatorOverlayLayer(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  httpBase: string,
+  kind: 'roads' | 'labels',
+  centerLat: number,
+  centerLon: number,
+  pxPerNm: number,
+  rotationDeg: number,
+  cx: number,
+  cy: number,
+  alpha: number,
+  onTileLoaded?: () => void
+): void {
+  // Choose Mercator zoom matching current map scale (z = 8..13)
+  const cosLat = Math.max(0.25, Math.cos(centerLat * DEG2RAD));
+  const nmPerTileAtZ0 = 21600 * cosLat;
+  const idealZ = Math.round(Math.log2((nmPerTileAtZ0 * pxPerNm) / 256));
+  const z = Math.max(8, Math.min(13, idealZ));
+  const n = Math.pow(2, z);
+
+  // Determine bounding tile range covering screen diagonal
+  const diagNm = (Math.hypot(width, height) * 0.55) / Math.max(1, pxPerNm);
+  const dLat = diagNm / 60;
+  const dLon = diagNm / (60 * cosLat);
+  const nw = latLonToMercTile(centerLat + dLat, centerLon - dLon, z);
+  const se = latLonToMercTile(centerLat - dLat, centerLon + dLon, z);
+
+  const minX = Math.floor(nw.tx);
+  const maxX = Math.floor(se.tx);
+  const minY = Math.max(0, Math.floor(nw.ty));
+  const maxY = Math.min(n - 1, Math.floor(se.ty));
+
+  if ((maxX - minX + 1) * (maxY - minY + 1) > 25) return;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (let ty = minY; ty <= maxY; ty++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      const wx = ((tx % n) + n) % n;
+      const img = requestOverlayTile(httpBase, kind, z, wx, ty, onTileLoaded);
+      if (!img) continue;
+
+      const topLeftLL = mercTileToLatLon(tx, ty, z);
+      const botRightLL = mercTileToLatLon(tx + 1, ty + 1, z);
+      const tileW = (botRightLL.lon - topLeftLL.lon) * 60 * cosLat * pxPerNm;
+      const tileH = (topLeftLL.lat - botRightLL.lat) * 60 * pxPerNm;
+      const midLat = (topLeftLL.lat + botRightLL.lat) * 0.5;
+      const midLon = (topLeftLL.lon + botRightLL.lon) * 0.5;
+      const pos = mapLatLonToScreen(midLat, midLon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(-rotationDeg * DEG2RAD);
+      ctx.drawImage(img, -tileW * 0.5, -tileH * 0.5, tileW + 0.8, tileH + 0.8);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
 /**
- * Pure HTML5 Canvas 2D Garmin AXIS Moving Map renderer (zero WebGL, 60fps!).
- * Renders shaded topographic DEM terrain, real airports, scaled runway diagrams,
- * VOR/VORTAC navaids, range ring, track vector, glide range ring, ownship icon,
- * and Radial Menu target ring.
+ * Pure HTML5 Canvas 2D Garmin AXIS Aviation Moving Map renderer (zero WebGL, 60fps!).
+ * Layers:
+ *  1. Shaded-relief topographic DEM terrain (Garmin olive/tan/brown + deep blue water)
+ *  2. Cached transparent Highways/Roads + City/Water Place-Name overlay tiles
+ *  3. Real FAA Class B / C / D / E Airspace polygons + ceiling/floor altitude labels
+ *  4. Real FAA 5-letter IFR Fixes / Waypoints (cyan triangles + labels)
+ *  5. Real VOR / VORTAC Navaids + Airports + Close-Zoom Scaled Runways & Numbers
+ *  6. White Distance Ring, Cyan Track Vector, Glide Range Ring, Ownship & Radial Menu Ring
  */
 export function renderMovingMapCanvas(
   ctx: CanvasRenderingContext2D,
@@ -170,7 +282,8 @@ export function renderMovingMapCanvas(
   state: AxisState,
   world: WorldSnapshot,
   topoCanvas: HTMLCanvasElement | null,
-  view: MapViewParams
+  view: MapViewParams,
+  onTileLoaded?: () => void
 ): RenderedMapFeature[] {
   const t = state.telemetry;
   const cx = width * 0.5;
@@ -180,7 +293,6 @@ export function renderMovingMapCanvas(
   const centerLon = t.lonDeg + view.panOffsetLon;
   const rotationDeg = view.orientation === 'TRACK_UP' ? t.trackTrueDeg : 0;
 
-  // White distance ring radius is ~38% of min(width, height)
   const ringRadiusPx = Math.min(width, height) * 0.36;
   const pxPerNm = ringRadiusPx / Math.max(0.25, view.rangeNm);
 
@@ -189,7 +301,7 @@ export function renderMovingMapCanvas(
   ctx.fillRect(0, 0, width, height);
 
   // =========================================================================
-  // 1. SHADED TOPOGRAPHIC TERRAIN RASTER (Rotated & Scaled smoothly!)
+  // 1. SHADED TOPOGRAPHIC TERRAIN RASTER
   // =========================================================================
   if (topoCanvas && world.terrain && world.terrain.source === 'terrarium') {
     const g = world.terrain;
@@ -209,36 +321,169 @@ export function renderMovingMapCanvas(
     ctx.restore();
   }
 
-  // Subtle lat/lon tactical grid overlay
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.lineWidth = 1;
-  const gridStepDeg = view.rangeNm <= 5 ? 0.1 : view.rangeNm <= 20 ? 0.25 : 0.5;
-  const startLat = Math.floor((centerLat - 1.5) / gridStepDeg) * gridStepDeg;
-  const endLat = centerLat + 1.5;
-  const startLon = Math.floor((centerLon - 2.0) / gridStepDeg) * gridStepDeg;
-  const endLon = centerLon + 2.0;
-
-  for (let la = startLat; la <= endLat; la += gridStepDeg) {
-    const p1 = mapLatLonToScreen(la, startLon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
-    const p2 = mapLatLonToScreen(la, endLon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
-    ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    ctx.lineTo(p2.x, p2.y);
-    ctx.stroke();
+  // =========================================================================
+  // 2. REAL HIGHWAYS, ROADS & CITY/WATER PLACE NAMES (Cached Overlay Tiles!)
+  // =========================================================================
+  if (world.httpBase) {
+    drawMercatorOverlayLayer(
+      ctx,
+      width,
+      height,
+      world.httpBase,
+      'roads',
+      centerLat,
+      centerLon,
+      pxPerNm,
+      rotationDeg,
+      cx,
+      cy,
+      0.55,
+      onTileLoaded
+    );
+    drawMercatorOverlayLayer(
+      ctx,
+      width,
+      height,
+      world.httpBase,
+      'labels',
+      centerLat,
+      centerLon,
+      pxPerNm,
+      rotationDeg,
+      cx,
+      cy,
+      0.85,
+      onTileLoaded
+    );
   }
-  for (let lo = startLon; lo <= endLon; lo += gridStepDeg) {
-    const p1 = mapLatLonToScreen(startLat, lo, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
-    const p2 = mapLatLonToScreen(endLat, lo, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
-    ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    ctx.lineTo(p2.x, p2.y);
-    ctx.stroke();
+
+  // =========================================================================
+  // 3. REAL FAA AIRSPACE BOUNDARIES (Class B / C / D / E + Altitude Labels!)
+  // =========================================================================
+  const airspaces = world.navdata.airspaces ?? [];
+  for (const asp of airspaces) {
+    // Skip very broad Class E shelves when zoomed in close to keep visual clarity
+    if (asp.airspaceClass === 'E' && view.rangeNm > 35) continue;
+
+    ctx.save();
+    let stroke = '#2986ff';
+    let fill = 'rgba(28, 120, 255, 0.08)';
+    let dash: number[] = [];
+    let lineW = 2.0;
+
+    if (asp.airspaceClass === 'B') {
+      stroke = '#1e78ff';
+      fill = 'rgba(20, 110, 255, 0.09)';
+      lineW = 2.2;
+    } else if (asp.airspaceClass === 'C') {
+      stroke = '#d926a9';
+      fill = 'rgba(217, 38, 169, 0.09)';
+      lineW = 2.1;
+    } else if (asp.airspaceClass === 'D') {
+      stroke = '#38a2ff';
+      fill = 'rgba(56, 162, 255, 0.07)';
+      dash = [7, 5];
+      lineW = 1.9;
+    } else {
+      stroke = '#d633a8';
+      fill = 'rgba(214, 51, 168, 0.04)';
+      dash = [5, 5];
+      lineW = 1.5;
+    }
+
+    ctx.strokeStyle = stroke;
+    ctx.fillStyle = fill;
+    ctx.lineWidth = lineW;
+    ctx.setLineDash(dash);
+
+    let drewAny = false;
+    for (const ring of asp.rings) {
+      if (ring.length < 3) continue;
+      ctx.beginPath();
+      for (let i = 0; i < ring.length; i++) {
+        const [lon, lat] = ring[i];
+        const pt = mapLatLonToScreen(lat, lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      drewAny = true;
+    }
+    ctx.setLineDash([]);
+
+    // Draw aviation altitude fraction (e.g. 100 / 30 or [25]) inside Class B/C/D shelves
+    if (drewAny && (asp.airspaceClass === 'B' || asp.airspaceClass === 'C' || asp.airspaceClass === 'D')) {
+      const cp = mapLatLonToScreen(asp.centerLat, asp.centerLon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      if (cp.x > 20 && cp.x < width - 20 && cp.y > 20 && cp.y < height - 20) {
+        const upStr = String(Math.round(asp.upperFt / 100));
+        const loStr = asp.lowerFt <= 0 ? 'SFC' : String(Math.round(asp.lowerFt / 100));
+        ctx.font = `700 10px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(upStr, cp.x, cp.y - 6);
+        ctx.fillStyle = asp.airspaceClass === 'C' ? '#ff7ce0' : '#70c4ff';
+        ctx.fillText(upStr, cp.x, cp.y - 6);
+        ctx.beginPath();
+        ctx.moveTo(cp.x - 10, cp.y);
+        ctx.lineTo(cp.x + 10, cp.y);
+        ctx.strokeStyle = asp.airspaceClass === 'C' ? '#ff7ce0' : '#70c4ff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(loStr, cp.x, cp.y + 7);
+        ctx.fillText(loStr, cp.x, cp.y + 7);
+      }
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 4. REAL FAA 5-LETTER IFR WAYPOINTS / FIXES (Cyan Triangles + Labels!)
+  // =========================================================================
+  const fixes = world.navdata.fixes ?? [];
+  if (view.rangeNm <= 20) {
+    const maxFixes = view.rangeNm <= 5 ? 45 : 24;
+    let drawnFixes = 0;
+    for (const fix of fixes) {
+      if (drawnFixes >= maxFixes) break;
+      const p = mapLatLonToScreen(fix.lat, fix.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      if (p.x < 12 || p.x > width - 12 || p.y < 12 || p.y > height - 12) continue;
+      drawnFixes++;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = '#00e5ff';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, -4.5);
+      ctx.lineTo(4.2, 3.5);
+      ctx.lineTo(-4.2, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = `700 9.5px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+      ctx.lineWidth = 2.8;
+      ctx.strokeText(fix.ident, 0, -6);
+      ctx.fillStyle = '#d4f8ff';
+      ctx.fillText(fix.ident, 0, -6);
+      ctx.restore();
+    }
   }
 
   const features: RenderedMapFeature[] = [];
 
   // =========================================================================
-  // 2. NAVAIDS (VOR / VORTAC / NDB)
+  // 5. VOR / VORTAC / NDB NAVAIDS
   // =========================================================================
   for (const nav of world.navdata.navaids) {
     const p = mapLatLonToScreen(nav.lat, nav.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
@@ -249,14 +494,13 @@ export function renderMovingMapCanvas(
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.strokeStyle = '#00e5ff';
-    ctx.fillStyle = 'rgba(0, 40, 80, 0.8)';
+    ctx.fillStyle = 'rgba(0, 40, 80, 0.85)';
     ctx.lineWidth = 1.6;
-    // VOR hexagon
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
-      const a = (i * 60) * DEG2RAD;
-      const hx = Math.cos(a) * 6;
-      const hy = Math.sin(a) * 6;
+      const a = i * 60 * DEG2RAD;
+      const hx = Math.cos(a) * 6.5;
+      const hy = Math.sin(a) * 6.5;
       if (i === 0) ctx.moveTo(hx, hy);
       else ctx.lineTo(hx, hy);
     }
@@ -268,11 +512,10 @@ export function renderMovingMapCanvas(
     ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Label
-    ctx.font = `700 10px ${FONT}`;
+    ctx.font = `700 10.5px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
     ctx.lineWidth = 3;
     ctx.strokeText(nav.ident, 9, 0);
     ctx.fillStyle = '#8ef4ff';
@@ -281,12 +524,11 @@ export function renderMovingMapCanvas(
   }
 
   // =========================================================================
-  // 3. AIRPORTS & CLOSE-ZOOM SCALED RUNWAYS (Exact Garmin AXIS Symbology!)
+  // 6. AIRPORTS & CLOSE-ZOOM SCALED RUNWAYS
   // =========================================================================
   const showRunways = view.rangeNm <= 6;
 
   for (const apt of world.navdata.airports) {
-    // Filter heliports when zoomed out to prevent visual clutter
     if (apt.type === 'heliport' && view.rangeNm > 4) continue;
 
     const p = mapLatLonToScreen(apt.lat, apt.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
@@ -294,7 +536,6 @@ export function renderMovingMapCanvas(
 
     features.push({ kind: 'AIRPORT', x: p.x, y: p.y, lat: apt.lat, lon: apt.lon, label: apt.ident, airport: apt });
 
-    // Draw real scaled runways when zoomed in <= 6 NM (just like 07_fpl.png!)
     if (showRunways && apt.runways.length > 0) {
       for (const rwy of apt.runways) {
         const p1 = mapLatLonToScreen(rwy.leLat, rwy.leLon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
@@ -317,7 +558,6 @@ export function renderMovingMapCanvas(
         ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
 
-        // Runway end numbers when very close (<= 2 NM)
         if (view.rangeNm <= 2.5 && (rwy.leIdent || rwy.heIdent)) {
           ctx.font = `700 9px ${FONT}`;
           ctx.textAlign = 'center';
@@ -327,7 +567,7 @@ export function renderMovingMapCanvas(
             [p2, rwy.heIdent],
           ] as const) {
             if (!id) continue;
-            ctx.fillStyle = 'rgba(20, 26, 36, 0.85)';
+            ctx.fillStyle = 'rgba(18, 24, 34, 0.88)';
             ctx.fillRect(pt.x - 9, pt.y - 6, 18, 12);
             ctx.strokeStyle = '#70b5ff';
             ctx.lineWidth = 1;
@@ -340,7 +580,6 @@ export function renderMovingMapCanvas(
       }
     }
 
-    // Airport circle icon (Blue = Towered, Magenta = Non-Towered)
     ctx.save();
     ctx.translate(p.x, p.y);
     const col = apt.towered ? '#2986ff' : '#d633a8';
@@ -360,7 +599,6 @@ export function renderMovingMapCanvas(
       ctx.textBaseline = 'middle';
       ctx.fillText('H', 0, 0.5);
     } else {
-      // 4 outer fuel/services stubs (authentic Garmin airport icon!)
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 3.2;
       ctx.beginPath();
@@ -387,7 +625,6 @@ export function renderMovingMapCanvas(
       ctx.fill();
       ctx.stroke();
 
-      // Inner white runway notch aligned with longest runway heading
       const rwyHdg = (apt.runways[0]?.leHeadingDeg ?? 0) - rotationDeg;
       ctx.save();
       ctx.rotate(rwyHdg * DEG2RAD);
@@ -400,13 +637,12 @@ export function renderMovingMapCanvas(
       ctx.restore();
     }
 
-    // Crisp Garmin ident label with dark halo
-    if (apt.type !== 'heliport' || view.rangeNm <= 5) {
+    if (apt.type !== 'heliport' || view.rangeNm <= 2.5) {
       ctx.font = `700 11px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
+      ctx.lineWidth = 3.4;
       ctx.strokeText(apt.ident, 0, -r - 4);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(apt.ident, 0, -r - 4);
@@ -415,11 +651,10 @@ export function renderMovingMapCanvas(
   }
 
   // =========================================================================
-  // 4. OWNSHIP, WHITE RANGE RING, TRACK VECTOR & GLIDE RANGE RING
+  // 7. OWNSHIP, WHITE RANGE RING, TRACK VECTOR & GLIDE RANGE RING
   // =========================================================================
   const own = mapLatLonToScreen(t.latDeg, t.lonDeg, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
 
-  // Cyan Glide Range Ring (computed live from AGL altitude * aircraft glide ratio!)
   if (view.showGlideRange) {
     const aglFt = Math.max(500, t.radarAltFt);
     const glideNm = (aglFt / 6076.115) * 9.0;
@@ -435,7 +670,6 @@ export function renderMovingMapCanvas(
     }
   }
 
-  // White Garmin AXIS Distance Ring around ownship
   ctx.save();
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
   ctx.lineWidth = 4;
@@ -449,7 +683,6 @@ export function renderMovingMapCanvas(
   ctx.arc(own.x, own.y, ringRadiusPx, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Range pill sitting on lower-left arc of distance ring (exact 02_split_pfd.png / 07_fpl.png!)
   const rngLabel = view.rangeNm >= 10 ? `${Math.round(view.rangeNm)}NM` : `${view.rangeNm.toFixed(1)}NM`;
   const pillX = own.x - ringRadiusPx * 0.72;
   const pillY = own.y + ringRadiusPx * 0.72;
@@ -465,7 +698,6 @@ export function renderMovingMapCanvas(
   ctx.textBaseline = 'middle';
   ctx.fillText(rngLabel, pillX, pillY + 0.5);
 
-  // Cyan Track Vector
   ctx.save();
   ctx.translate(own.x, own.y);
   ctx.rotate((t.trackTrueDeg - rotationDeg) * DEG2RAD);
@@ -477,7 +709,6 @@ export function renderMovingMapCanvas(
   ctx.stroke();
   ctx.restore();
 
-  // Garmin AXIS Ownship Airplane Icon
   ctx.save();
   ctx.translate(own.x, own.y);
   ctx.rotate((t.headingTrueDeg - rotationDeg) * DEG2RAD);
@@ -507,9 +738,6 @@ export function renderMovingMapCanvas(
   ctx.restore();
   ctx.restore();
 
-  // =========================================================================
-  // 5. RADIAL MENU TARGET INFO RING (When pilot taps map / airport!)
-  // =========================================================================
   if (view.selectedTarget) {
     const tp = mapLatLonToScreen(
       view.selectedTarget.lat,
@@ -522,7 +750,6 @@ export function renderMovingMapCanvas(
       cy
     );
     ctx.save();
-    // Dashed white bearing line from ownship to selected target
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1.8;
     ctx.setLineDash([5, 5]);
@@ -532,7 +759,6 @@ export function renderMovingMapCanvas(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Glowing cyan/white Garmin Radial Menu Info Ring
     ctx.strokeStyle = '#00ffff';
     ctx.lineWidth = 2.5;
     ctx.beginPath();

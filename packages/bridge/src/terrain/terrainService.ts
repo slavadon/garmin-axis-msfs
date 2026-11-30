@@ -49,11 +49,11 @@ export class TerrainService {
     radiusNm: number,
     size = 48
   ): Promise<TerrainGridResponse> {
-    const clampedRadius = Math.max(2, Math.min(80, radiusNm));
+    const clampedRadius = Math.max(1.5, Math.min(80, radiusNm));
     const gridSize = Math.max(16, Math.min(128, Math.round(size)));
 
-    // Choose tile zoom based on requested radius so we only need 1-4 tiles
-    const zoom = clampedRadius <= 12 ? 10 : clampedRadius <= 35 ? 9 : 8;
+    // Choose tile zoom based on requested radius so near-field SVT gets ~35m/px zoom-12 precision
+    const zoom = clampedRadius <= 4.5 ? 12 : clampedRadius <= 12 ? 10 : clampedRadius <= 35 ? 9 : 8;
 
     const dLat = clampedRadius / 60;
     const cosLat = Math.max(0.2, Math.cos((centerLat * Math.PI) / 180));

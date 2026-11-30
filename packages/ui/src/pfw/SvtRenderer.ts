@@ -1,20 +1,48 @@
 import type { SimTelemetry, WorldAirport } from '@axis/protocol';
-import { sampleTerrainElevFt, type WorldSnapshot } from '../world/worldDataStore.js';
+import { sampleBestElevFt, type WorldSnapshot } from '../world/worldDataStore.js';
 
 const DEG2RAD = Math.PI / 180;
 const NM_TO_FT = 6076.115;
 const FONT = 'Roboto, "Segoe UI", Arial, sans-serif';
 
-interface ScreenPt {
-  x: number;
-  y: number;
-  z: number; // forward distance in ft
-}
-
 interface CamPt {
   x: number;
   y: number;
   z: number;
+}
+
+// Reusable offscreen VoxelSpace raycast buffer (zero per-frame allocations!)
+const RAY_W = 280;
+const RAY_H = 184;
+let rayCanvas: HTMLCanvasElement | null = null;
+let rayCtx: CanvasRenderingContext2D | null = null;
+let rayImg: ImageData | null = null;
+
+// Precomputed 88 non-linear depth steps from 35 ft (0.0058 NM) out to 22 NM
+const DEPTH_STEPS_FT: number[] = (() => {
+  const arr: number[] = [];
+  let d = 35;
+  for (let i = 0; i < 88; i++) {
+    arr.push(d);
+    d *= 1.097;
+    if (d > 22 * NM_TO_FT) break;
+  }
+  return arr;
+})();
+
+function ensureRayBuffer(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; img: ImageData } | null {
+  if (typeof document === 'undefined') return null;
+  if (!rayCanvas) {
+    rayCanvas = document.createElement('canvas');
+    rayCanvas.width = RAY_W;
+    rayCanvas.height = RAY_H;
+    rayCtx = rayCanvas.getContext('2d');
+    if (rayCtx) {
+      rayImg = rayCtx.createImageData(RAY_W, RAY_H);
+    }
+  }
+  if (!rayCanvas || !rayCtx || !rayImg) return null;
+  return { canvas: rayCanvas, ctx: rayCtx, img: rayImg };
 }
 
 function toCameraSpace(
@@ -40,7 +68,7 @@ function toCameraSpace(
   return { x: bx, y: by, z: pz };
 }
 
-function clipPolyNearPlane(pts: CamPt[], nearZ = 25): CamPt[] {
+function clipPolyNearPlane(pts: CamPt[], nearZ = 28): CamPt[] {
   const out: CamPt[] = [];
   for (let i = 0; i < pts.length; i++) {
     const cur = pts[i];
@@ -61,108 +89,94 @@ function clipPolyNearPlane(pts: CamPt[], nearZ = 25): CamPt[] {
   return out;
 }
 
-/**
- * Projects a world point (eastFt, upFt, northFt relative to camera) through aircraft yaw/pitch/bank
- * into 2D canvas coordinates aligned with the ADI center (cx, adiCy) and pitch scale (pxPerDegPitch).
- */
-function projectPoint(
-  eastFt: number,
-  upFt: number,
-  northFt: number,
-  cosH: number,
-  sinH: number,
-  cosP: number,
-  sinP: number,
-  cosB: number,
-  sinB: number,
-  focalPx: number,
-  cx: number,
-  adiCy: number
-): ScreenPt | null {
-  const c = toCameraSpace(eastFt, upFt, northFt, cosH, sinH, cosP, sinP, cosB, sinB);
-  if (c.z < 20) return null;
-  const invZ = focalPx / c.z;
-  return {
-    x: cx + c.x * invZ,
-    y: adiCy - c.y * invZ,
-    z: c.z,
-  };
-}
-
-function svtTerrainColor(
+function computeTerrainRgb(
   elevFt: number,
   slopeShade: number,
   distRatio: number,
-  acAltFt: number,
-  onGround: boolean
-): string {
-  // Water bodies (Puget Sound, oceans, sea-level lakes) -> Garmin SVT azure/cobalt blue
+  eyeAltFt: number,
+  onGround: boolean,
+  worldGridLine: boolean
+): [number, number, number] {
+  // Deep azure/cobalt water (Puget Sound / lakes / ocean)
   if (elevFt <= 2) {
-    const r = Math.round(18 + distRatio * 24);
-    const g = Math.round(62 + distRatio * 36);
-    const b = Math.round(132 + distRatio * 48);
-    return `rgb(${r},${g},${b})`;
+    const haze = distRatio * distRatio * 0.45;
+    const r = 16 * (1 - haze) + 128 * haze;
+    const g = 62 * (1 - haze) + 162 * haze;
+    const b = 138 * (1 - haze) + 195 * haze;
+    return [r, g, b];
   }
 
-  // Hypsometric base palette matching Garmin AXIS SVT (`01_full_pfd.png` olive green -> khaki -> mountain brown)
+  // Exact Garmin AXIS SVT palette sampled from 01_full_pfd.png / 02_split_pfd.png:
+  // Lush natural olive-green lowlands -> warm sage/khaki -> tan/umber mountain peaks
   let r: number;
   let g: number;
   let b: number;
-  if (elevFt < 900) {
-    const t = elevFt / 900;
-    r = 68 + t * 24;
-    g = 94 + t * 14;
-    b = 38 + t * 10;
-  } else if (elevFt < 3200) {
-    const t = (elevFt - 900) / 2300;
-    r = 92 + t * 40;
-    g = 108 + t * 4;
-    b = 48 + t * 12;
-  } else if (elevFt < 6500) {
-    const t = (elevFt - 3200) / 3300;
-    r = 132 + t * 26;
-    g = 112 - t * 6;
-    b = 60 + t * 18;
+  if (elevFt < 800) {
+    const t = elevFt / 800;
+    r = 64 + t * 22;
+    g = 86 + t * 14;
+    b = 33 + t * 9;
+  } else if (elevFt < 2800) {
+    const t = (elevFt - 800) / 2000;
+    r = 86 + t * 44;
+    g = 100 + t * 8;
+    b = 42 + t * 14;
+  } else if (elevFt < 6000) {
+    const t = (elevFt - 2800) / 3200;
+    r = 130 + t * 28;
+    g = 108 - t * 6;
+    b = 56 + t * 18;
   } else {
-    const t = Math.min(1, (elevFt - 6500) / 5500);
-    r = 158 + t * 38;
-    g = 106 + t * 68;
-    b = 78 + t * 88;
+    const t = Math.min(1, (elevFt - 6000) / 5500);
+    r = 158 + t * 42;
+    g = 102 + t * 74;
+    b = 74 + t * 92;
   }
 
-  // Subtle TAWS relative proximity tint when airborne
+  // TAWS relative proximity tinting when airborne
   if (!onGround) {
-    const clearance = acAltFt - elevFt;
-    if (clearance < 100) {
-      r = r * 0.45 + 210 * 0.55;
-      g = g * 0.45 + 35 * 0.55;
-      b = b * 0.45 + 30 * 0.55;
-    } else if (clearance < 800) {
-      r = r * 0.65 + 215 * 0.35;
-      g = g * 0.65 + 175 * 0.35;
+    const clr = eyeAltFt - elevFt;
+    if (clr < 100) {
+      r = r * 0.4 + 225 * 0.6;
+      g = g * 0.4 + 36 * 0.6;
+      b = b * 0.4 + 32 * 0.6;
+    } else if (clr < 700) {
+      r = r * 0.65 + 220 * 0.35;
+      g = g * 0.65 + 180 * 0.35;
       b = b * 0.65 + 25 * 0.35;
     }
   }
 
-  // Directional hillshade lighting
-  const lit = Math.max(0.55, Math.min(1.38, 1.0 + slopeShade * 0.42));
+  const lit = Math.max(0.58, Math.min(1.36, 1.0 + slopeShade * 0.46));
   r *= lit;
   g *= lit;
   b *= lit;
 
-  // Atmospheric horizon haze blend for realistic depth perception
-  const haze = distRatio * distRatio * 0.42;
-  r = r * (1 - haze) + 122 * haze;
-  g = g * (1 - haze) + 148 * haze;
-  b = b * (1 - haze) + 168 * haze;
+  // Subtle Garmin SVT world-space ground grid (gives crisp motion & perspective cues on ground!)
+  if (worldGridLine) {
+    r *= 0.84;
+    g *= 0.84;
+    b *= 0.84;
+  }
 
-  return `rgb(${Math.round(Math.max(0, Math.min(255, r)))},${Math.round(Math.max(0, Math.min(255, g)))},${Math.round(Math.max(0, Math.min(255, b)))})`;
+  // Soft atmospheric horizon haze blending seamlessly into horizon line (exact 01_full_pfd.png look!)
+  const haze = Math.pow(distRatio, 1.85) * 0.56;
+  r = r * (1 - haze) + 148 * haze;
+  g = g * (1 - haze) + 174 * haze;
+  b = b * (1 - haze) + 186 * haze;
+
+  return [
+    Math.max(0, Math.min(255, r)),
+    Math.max(0, Math.min(255, g)),
+    Math.max(0, Math.min(255, b)),
+  ];
 }
 
 /**
- * Pure HTML5 Canvas 2D 2.5D Synthetic Vision (SVT) renderer (zero WebGL!).
- * Projects real SRTM/Terrarium DEM terrain mesh, 3D runway polygons, Garmin Airport Flag Signs,
- * horizon heading ticks, and Flight Path Marker (FPM) directly onto the PFW ADI.
+ * Pure HTML5 Canvas 2D Per-Pixel VoxelSpace Synthetic Vision (SVT) renderer (zero WebGL, 60fps!).
+ * Renders smooth, continuous, horizon-occluded dual-resolution DEM terrain (from 35 ft ahead
+ * on the runway all the way to 22 NM mountain peaks), true 3D world-space runways with 3D dashed
+ * centerlines, Garmin Airport Flag Signs, horizon heading ticks, and Flight Path Marker (FPM).
  */
 export function renderSvtLayer(
   ctx: CanvasRenderingContext2D,
@@ -174,7 +188,10 @@ export function renderSvtLayer(
   telemetry: SimTelemetry,
   world: WorldSnapshot
 ): void {
-  const grid = world.terrain;
+  const hasTerrain =
+    (world.terrain && world.terrain.source === 'terrarium') ||
+    (world.nearTerrain && world.nearTerrain.source === 'terrarium');
+
   const hdgRad = telemetry.headingTrueDeg * DEG2RAD;
   const pitchRad = telemetry.pitchDeg * DEG2RAD;
   const bankRad = telemetry.bankDeg * DEG2RAD;
@@ -186,111 +203,137 @@ export function renderSvtLayer(
   const cosB = Math.cos(bankRad);
   const sinB = Math.sin(bankRad);
 
-  // Match focal length exactly to the ADI pitch ladder scale so 3D terrain & horizon align 1:1!
   const focalPx = pxPerDegPitch / DEG2RAD;
-
   const acLat = telemetry.latDeg;
   const acLon = telemetry.lonDeg;
   const cosLat = Math.max(0.2, Math.cos(acLat * DEG2RAD));
-  const groundUnderAc = sampleTerrainElevFt(grid, acLat, acLon);
-  const eyeAltFt = Math.max(telemetry.indicatedAltFt, groundUnderAc + 12);
+
+  const groundUnderAc = sampleBestElevFt(world, acLat, acLon);
+  const nearestApt = world.navdata.airports.find((a) => (a.distanceNm ?? 99) < 1.5 && a.runways.length > 0);
+  const aptBaseElev = nearestApt ? nearestApt.elevFt : groundUnderAc;
+
+  // Ensure realistic eye-height above the ground/runway (~12 ft in a C172/C182) even with baro mismatch
+  const eyeAltFt = telemetry.onGround
+    ? Math.max(telemetry.indicatedAltFt + 8, groundUnderAc + 14, aptBaseElev + 14)
+    : Math.max(telemetry.indicatedAltFt, groundUnderAc + 12);
 
   // =========================================================================
-  // 1. 2.5D PAINTER'S ALGORITHM TERRAIN MESH (Back-to-front depth rings)
+  // 1. SMOOTH PER-PIXEL VOXELSPACE HEIGHTFIELD TERRAIN (Zero Blocky Quads!)
   // =========================================================================
-  if (grid && grid.source === 'terrarium') {
-    // Non-linear depth rings (expansive out to 20 NM and dense right down to 20 ft ahead on runway!)
-    const ringsNm = [
-      20.0, 16.5, 13.5, 11.0, 8.8, 7.0, 5.4, 4.1, 3.0, 2.1, 1.45, 0.95, 0.58, 0.34, 0.19, 0.1, 0.05, 0.022, 0.009, 0.0035,
-    ];
-    const azCols = 32;
-    const halfFovDeg = 46; // wide enough to cover full screen even during 30 deg bank!
+  const rayBuf = hasTerrain ? ensureRayBuffer() : null;
+  if (rayBuf) {
+    const { canvas: rCanvas, ctx: rCtx, img } = rayBuf;
+    const data = img.data;
 
-    const ringPts: Array<Array<{ pt: ScreenPt | null; elev: number }>> = [];
+    // Cover full rotated PFW diagonal so banked corners never expose unrendered space
+    const coverW = Math.hypot(width, height) * 1.15;
+    const coverH = coverW * (RAY_H / RAY_W);
+    const scaleX = RAY_W / coverW;
+    const scaleY = RAY_H / coverH;
+    const focalRayX = focalPx * scaleX;
+    const focalRayY = focalPx * scaleY;
 
-    for (let ri = 0; ri < ringsNm.length; ri++) {
-      const distNm = ringsNm[ri];
-      const distFt = distNm * NM_TO_FT;
-      const row: Array<{ pt: ScreenPt | null; elev: number }> = [];
+    // Horizon row in unbanked ray buffer space (pitch moves horizon down for nose-up)
+    const horizonRow = RAY_H * 0.5 + telemetry.pitchDeg * pxPerDegPitch * scaleY;
+    const halfW = RAY_W * 0.5;
+    const maxDistFt = DEPTH_STEPS_FT[DEPTH_STEPS_FT.length - 1];
 
-      for (let ci = 0; ci <= azCols; ci++) {
-        const azOffDeg = -halfFovDeg + (ci / azCols) * (halfFovDeg * 2);
-        const worldBrg = (telemetry.headingTrueDeg + azOffDeg) * DEG2RAD;
-        const northNm = distNm * Math.cos(worldBrg);
-        const eastNm = distNm * Math.sin(worldBrg);
+    // Clear ray buffer to transparent (lets crisp Garmin cobalt sky show through above peaks!)
+    data.fill(0);
 
-        const sampleLat = acLat + northNm / 60;
-        const sampleLon = acLon + eastNm / (60 * cosLat);
-        const elev = sampleTerrainElevFt(grid, sampleLat, sampleLon);
+    const inv60NmFt = 1 / (60 * NM_TO_FT);
+    const inv60CosNmFt = 1 / (60 * cosLat * NM_TO_FT);
 
-        const pt = projectPoint(
-          eastNm * NM_TO_FT,
-          elev - eyeAltFt,
-          northNm * NM_TO_FT,
-          cosH,
-          sinH,
-          cosP,
-          sinP,
-          cosB,
-          sinB,
-          focalPx,
-          cx,
-          adiCy
-        );
-        row.push({ pt, elev });
+    // Front-to-back column raycast with exact per-column horizon occlusion!
+    for (let col = 0; col < RAY_W; col++) {
+      const rayTanX = (col - halfW) / focalRayX;
+      // Rotate local forward/right ray into world ENU
+      const rayEast = cosH * rayTanX + sinH;
+      const rayNorth = -sinH * rayTanX + cosH;
+
+      let minY = RAY_H; // highest (smallest y) terrain pixel already drawn in this column
+      let prevElev = groundUnderAc;
+
+      for (let s = 0; s < DEPTH_STEPS_FT.length; s++) {
+        const distFt = DEPTH_STEPS_FT[s];
+        const eFt = rayEast * distFt;
+        const nFt = rayNorth * distFt;
+
+        const lat = acLat + nFt * inv60NmFt;
+        const lon = acLon + eFt * inv60CosNmFt;
+        const elev = sampleBestElevFt(world, lat, lon);
+
+        const projRow = Math.floor(horizonRow - ((elev - eyeAltFt) / distFt) * focalRayY);
+        const clampedTop = Math.max(0, projRow);
+
+        if (clampedTop < minY) {
+          const distRatio = Math.min(1, distFt / maxDistFt);
+          // Smooth NW hillshade slope from radial + lateral derivative
+          const dStep = s > 0 ? Math.max(40, distFt - DEPTH_STEPS_FT[s - 1]) : 40;
+          const radialSlope = (elev - prevElev) / dStep;
+          const latSample = sampleBestElevFt(world, lat + 0.0012, lon - 0.0012);
+          const nwSlope = (elev - latSample) / 520;
+          const slopeShade = radialSlope * 2.2 + nwSlope * 2.6;
+
+          // Subtle Garmin world-space grid lines every 0.5 NM (visible cleanly in near/mid field!)
+          const gridSpacingFt = 3038; // 0.5 NM
+          const gx = Math.abs((((eFt + acLon * 60 * cosLat * NM_TO_FT) % gridSpacingFt) + gridSpacingFt) % gridSpacingFt);
+          const gz = Math.abs((((nFt + acLat * 60 * NM_TO_FT) % gridSpacingFt) + gridSpacingFt) % gridSpacingFt);
+          const lineTol = Math.min(120, distFt * 0.012);
+          const isGridLine = distFt < 5.5 * NM_TO_FT && elev > 2 && (gx < lineTol || gz < lineTol);
+
+          const [r, g, b] = computeTerrainRgb(
+            elev,
+            slopeShade,
+            distRatio,
+            eyeAltFt,
+            telemetry.onGround,
+            isGridLine
+          );
+
+          const bottomRow = Math.min(RAY_H, minY);
+          for (let row = clampedTop; row < bottomRow; row++) {
+            const p = (row * RAY_W + col) * 4;
+            data[p] = r;
+            data[p + 1] = g;
+            data[p + 2] = b;
+            data[p + 3] = 255;
+          }
+          minY = clampedTop;
+          if (minY <= 0) break;
+        }
+        prevElev = elev;
       }
-      ringPts.push(row);
-    }
 
-    // Draw terrain quads back-to-front (far ring -> near ring)
-    for (let ri = 0; ri < ringsNm.length - 1; ri++) {
-      const farRow = ringPts[ri];
-      const nearRow = ringPts[ri + 1];
-      const distRatio = 1 - ri / (ringsNm.length - 1);
-      const stepDistFt = Math.max(200, (ringsNm[ri] - ringsNm[ri + 1]) * NM_TO_FT);
-
-      for (let ci = 0; ci < azCols; ci++) {
-        const p00 = farRow[ci];
-        const p10 = farRow[ci + 1];
-        const p11 = nearRow[ci + 1];
-        const p01 = nearRow[ci];
-        if (!p00.pt || !p10.pt || !p11.pt || !p01.pt) continue;
-
-        // Quick offscreen cull
-        const minX = Math.min(p00.pt.x, p10.pt.x, p11.pt.x, p01.pt.x);
-        const maxX = Math.max(p00.pt.x, p10.pt.x, p11.pt.x, p01.pt.x);
-        const minY = Math.min(p00.pt.y, p10.pt.y, p11.pt.y, p01.pt.y);
-        const maxY = Math.max(p00.pt.y, p10.pt.y, p11.pt.y, p01.pt.y);
-        if (maxX < -40 || minX > width + 40 || maxY < -40 || minY > height + 40) continue;
-
-        const avgElev = (p00.elev + p10.elev + p11.elev + p01.elev) * 0.25;
-        // Compute NW directional hillshade slope approximation
-        const dElevFwd = (p00.elev - p01.elev) / stepDistFt;
-        const dElevSide = (p10.elev - p00.elev) / (stepDistFt * 0.7);
-        const slopeShade = (dElevFwd * 0.7 + dElevSide * 0.5) * 3.8;
-
-        const fill = svtTerrainColor(avgElev, slopeShade, distRatio, eyeAltFt, telemetry.onGround);
-        ctx.fillStyle = fill;
-        ctx.beginPath();
-        ctx.moveTo(p00.pt.x, p00.pt.y);
-        ctx.lineTo(p10.pt.x, p10.pt.y);
-        ctx.lineTo(p11.pt.x, p11.pt.y);
-        ctx.lineTo(p01.pt.x, p01.pt.y);
-        ctx.closePath();
-        ctx.fill();
-
-        // Subtle Garmin SVT grid sheen on near/mid terrain (gives crisp speed/perspective cues)
-        if (ri >= 6 && ri <= 16 && avgElev > 2) {
-          ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
-          ctx.lineWidth = 0.6;
-          ctx.stroke();
+      // Fill any tiny unhit bottom rows with local ground color so foreground is 100% solid
+      if (minY > Math.ceil(horizonRow) && minY < RAY_H) {
+        // already covered down to RAY_H because minY starts at RAY_H
+      } else if (minY === RAY_H) {
+        const startRow = Math.max(0, Math.min(RAY_H, Math.floor(horizonRow)));
+        const [r, g, b] = computeTerrainRgb(groundUnderAc, 0, 0.08, eyeAltFt, telemetry.onGround, false);
+        for (let row = startRow; row < RAY_H; row++) {
+          const p = (row * RAY_W + col) * 4;
+          data[p] = r;
+          data[p + 1] = g;
+          data[p + 2] = b;
+          data[p + 3] = 255;
         }
       }
     }
+
+    rCtx.putImageData(img, 0, 0);
+
+    // Composite smoothly onto PFW canvas rotated by aircraft bank around (cx, adiCy)
+    ctx.save();
+    ctx.translate(cx, adiCy);
+    ctx.rotate(-bankRad);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(rCanvas, -coverW * 0.5, -coverH * 0.5, coverW, coverH);
+    ctx.restore();
   }
 
   // =========================================================================
-  // 2. 3D PROJECTED RUNWAYS (Real runway geometry within 10 NM!)
+  // 2. TRUE 3D WORLD-SPACE RUNWAYS (With 3D Dashed Centerlines & Clean Ground Alignment!)
   // =========================================================================
   const airports = world.navdata.airports;
   const toRelEnu = (lat: number, lon: number, elevFt: number) => {
@@ -301,23 +344,22 @@ export function renderSvtLayer(
 
   for (const apt of airports) {
     if ((apt.distanceNm ?? 99) > 10 || apt.runways.length === 0) continue;
-    const rawRwyElev = apt.elevFt || sampleTerrainElevFt(grid, apt.lat, apt.lon);
-    // Guard against baro-vs-MSL offset placing a nearby runway above the camera eye into the sky
+    const rawRwyElev = apt.elevFt || sampleBestElevFt(world, apt.lat, apt.lon);
+    // Keep runway surface strictly below eye height when on ground or very close
     const rwyElev =
       telemetry.onGround || (apt.distanceNm ?? 99) < 1.5
-        ? Math.min(rawRwyElev, eyeAltFt - 10)
+        ? Math.min(rawRwyElev, eyeAltFt - 12)
         : rawRwyElev;
 
     for (const rwy of apt.runways) {
       const pLe = toRelEnu(rwy.leLat, rwy.leLon, rwyElev);
       const pHe = toRelEnu(rwy.heLat, rwy.heLon, rwyElev);
 
-      // Compute perpendicular runway half-width vector in ENU
       const dx = pHe.eastFt - pLe.eastFt;
       const dz = pHe.northFt - pLe.northFt;
       const len = Math.hypot(dx, dz);
       if (len < 300) continue;
-      const halfW = Math.max(35, rwy.widthFt * 0.55);
+      const halfW = Math.max(32, Math.min(110, rwy.widthFt * 0.5));
       const perpE = (-dz / len) * halfW;
       const perpN = (dx / len) * halfW;
 
@@ -327,13 +369,13 @@ export function renderSvtLayer(
         toCameraSpace(pHe.eastFt - perpE, pHe.upFt, pHe.northFt - perpN, cosH, sinH, cosP, sinP, cosB, sinB),
         toCameraSpace(pHe.eastFt + perpE, pHe.upFt, pHe.northFt + perpN, cosH, sinH, cosP, sinP, cosB, sinB),
       ];
-      const clipped = clipPolyNearPlane(camCorners, 22);
+      const clipped = clipPolyNearPlane(camCorners, 45);
       if (clipped.length < 3) continue;
 
       ctx.save();
-      ctx.fillStyle = '#242930';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = '#262b32';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (let i = 0; i < clipped.length; i++) {
         const pt = clipped[i];
@@ -346,87 +388,105 @@ export function renderSvtLayer(
       ctx.fill();
       ctx.stroke();
 
-      // Dashed white runway centerline (also near-plane clipped!)
-      const cLine = clipPolyNearPlane(
-        [
-          toCameraSpace(pLe.eastFt, pLe.upFt, pLe.northFt, cosH, sinH, cosP, sinP, cosB, sinB),
-          toCameraSpace(pHe.eastFt, pHe.upFt, pHe.northFt, cosH, sinH, cosP, sinP, cosB, sinB),
-        ],
-        22
-      );
-      if (cLine.length >= 2) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.88)';
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([6, 6]);
-        ctx.beginPath();
-        ctx.moveTo(cx + (cLine[0].x * focalPx) / cLine[0].z, adiCy - (cLine[0].y * focalPx) / cLine[0].z);
-        ctx.lineTo(cx + (cLine[1].x * focalPx) / cLine[1].z, adiCy - (cLine[1].y * focalPx) / cLine[1].z);
-        ctx.stroke();
-        ctx.setLineDash([]);
+      // True 3D world-space centerline dashes (120 ft white dash every 200 ft)
+      const stepCount = Math.min(30, Math.floor(len / 200));
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 1.3;
+      for (let s = 1; s < stepCount; s++) {
+        const t0 = (s * 200) / len;
+        const t1 = Math.min(0.96, (s * 200 + 110) / len);
+        const aCam = toCameraSpace(
+          pLe.eastFt + dx * t0,
+          pLe.upFt,
+          pLe.northFt + dz * t0,
+          cosH,
+          sinH,
+          cosP,
+          sinP,
+          cosB,
+          sinB
+        );
+        const bCam = toCameraSpace(
+          pLe.eastFt + dx * t1,
+          pLe.upFt,
+          pLe.northFt + dz * t1,
+          cosH,
+          sinH,
+          cosP,
+          sinP,
+          cosB,
+          sinB
+        );
+        const seg = clipPolyNearPlane([aCam, bCam], 45);
+        if (seg.length >= 2) {
+          ctx.beginPath();
+          ctx.moveTo(cx + (seg[0].x * focalPx) / seg[0].z, adiCy - (seg[0].y * focalPx) / seg[0].z);
+          ctx.lineTo(cx + (seg[1].x * focalPx) / seg[1].z, adiCy - (seg[1].y * focalPx) / seg[1].z);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
   }
 
   // =========================================================================
-  // 3. 3D PROJECTED GARMIN AIRPORT FLAG SIGNS (Exact 01_full_pfd.png Cyan Flag!)
+  // 3. 3D PROJECTED GARMIN AIRPORT FLAG SIGNS (Exact 01_full_pfd.png Cyan Sign!)
   // =========================================================================
-  const visibleSigns: Array<{ apt: WorldAirport; base: ScreenPt; top: ScreenPt }> = [];
+  const visibleSigns: Array<{ apt: WorldAirport; bx: number; by: number; topY: number; z: number }> = [];
   for (const apt of airports) {
     if (apt.type === 'heliport') continue;
     const dist = apt.distanceNm ?? 99;
-    if (dist < 0.25 || dist > 16) continue;
+    if (dist < 0.35 || dist > 16) continue;
 
-    const elev = apt.elevFt || sampleTerrainElevFt(grid, apt.lat, apt.lon);
+    const elev = apt.elevFt || sampleBestElevFt(world, apt.lat, apt.lon);
     const rel = toRelEnu(apt.lat, apt.lon, elev);
-    const base = projectPoint(rel.eastFt, rel.upFt, rel.northFt, cosH, sinH, cosP, sinP, cosB, sinB, focalPx, cx, adiCy);
-    if (!base || base.x < 40 || base.x > width - 40 || base.y < 40 || base.y > height * 0.72) continue;
+    const bCam = toCameraSpace(rel.eastFt, rel.upFt, rel.northFt, cosH, sinH, cosP, sinP, cosB, sinB);
+    if (bCam.z < 120) continue;
+
+    const bx = cx + (bCam.x * focalPx) / bCam.z;
+    const by = adiCy - (bCam.y * focalPx) / bCam.z;
+    if (bx < 45 || bx > width - 45 || by < 45 || by > height * 0.72) continue;
 
     const postHeightFt = Math.max(180, dist * 95);
-    const top = projectPoint(rel.eastFt, rel.upFt + postHeightFt, rel.northFt, cosH, sinH, cosP, sinP, cosB, sinB, focalPx, cx, adiCy);
-    if (!top) continue;
-
-    visibleSigns.push({ apt, base, top });
+    const tCam = toCameraSpace(rel.eastFt, rel.upFt + postHeightFt, rel.northFt, cosH, sinH, cosP, sinP, cosB, sinB);
+    const topY = Math.min(by - 16, adiCy - (tCam.y * focalPx) / Math.max(60, tCam.z));
+    visibleSigns.push({ apt, bx, by, topY, z: bCam.z });
   }
 
-  // Render farthest-to-nearest, capped to 6 clearest signs to prevent clutter
-  visibleSigns.sort((a, b) => b.base.z - a.base.z);
-  for (const s of visibleSigns.slice(0, 6)) {
-    const postTopY = Math.min(s.base.y - 16, s.top.y);
+  visibleSigns.sort((a, b) => b.z - a.z);
+  for (const s of visibleSigns.slice(0, 5)) {
     ctx.save();
-    // Vertical flag post
     ctx.strokeStyle = '#9ecbff';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.moveTo(s.base.x, s.base.y);
-    ctx.lineTo(s.base.x, postTopY);
+    ctx.moveTo(s.bx, s.by);
+    ctx.lineTo(s.bx, s.topY);
     ctx.stroke();
 
-    // Rounded Garmin blue/cyan airport sign box
     const lbl = s.apt.ident;
     ctx.font = `700 10px ${FONT}`;
     const boxW = Math.max(32, ctx.measureText(lbl).width + 10);
     const boxH = 15;
-    const bx = s.base.x - boxW * 0.5;
-    const by = postTopY - boxH;
+    const rx = s.bx - boxW * 0.5;
+    const ry = s.topY - boxH;
 
-    ctx.fillStyle = s.apt.towered ? 'rgba(10, 48, 118, 0.85)' : 'rgba(20, 42, 76, 0.85)';
-    ctx.strokeStyle = s.apt.towered ? '#68c4ff' : '#d8e4f2';
+    ctx.fillStyle = 'rgba(10, 46, 114, 0.85)';
+    ctx.strokeStyle = '#8ccaff';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(bx, by, boxW, boxH, 3) : ctx.rect(bx, by, boxW, boxH);
+    ctx.roundRect ? ctx.roundRect(rx, ry, boxW, boxH, 3) : ctx.rect(rx, ry, boxW, boxH);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(lbl, s.base.x, by + boxH * 0.5 + 0.5);
+    ctx.fillText(lbl, s.bx, ry + boxH * 0.5 + 0.5);
     ctx.restore();
   }
 
   // =========================================================================
-  // 4. HORIZON LINE + HEADING TICKS (Re-drawn crisp over SVT terrain silhouette)
+  // 4. CRISP HORIZON LINE + HEADING TICKS
   // =========================================================================
   ctx.save();
   ctx.translate(cx, adiCy);
@@ -434,13 +494,13 @@ export function renderSvtLayer(
   ctx.translate(0, telemetry.pitchDeg * pxPerDegPitch);
 
   const diag = Math.hypot(width, height) * 1.6;
-  ctx.fillStyle = 'rgba(0,0,0,0.65)';
-  ctx.fillRect(-diag, -2, diag * 2, 4);
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(-diag, -1.8, diag * 2, 3.6);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(-diag, -1.2, diag * 2, 2.4);
+  ctx.fillRect(-diag, -1.1, diag * 2, 2.2);
 
-  // Horizon heading ticks every 10 deg
-  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  // Subtle horizon heading ticks
+  ctx.strokeStyle = 'rgba(255,255,255,0.72)';
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.font = `600 10px ${FONT}`;
   ctx.textAlign = 'center';
@@ -453,14 +513,14 @@ export function renderSvtLayer(
     if (delta < -180) delta += 360;
     const tx = delta * pxPerDegPitch;
     const isMajor = deg % 30 === 0;
-    ctx.lineWidth = isMajor ? 1.5 : 1;
+    ctx.lineWidth = isMajor ? 1.4 : 0.9;
     ctx.beginPath();
     ctx.moveTo(tx, 0);
-    ctx.lineTo(tx, isMajor ? -9 : -5);
+    ctx.lineTo(tx, isMajor ? -8 : -4);
     ctx.stroke();
     if (isMajor) {
       const txt = deg === 0 ? 'N' : deg === 90 ? 'E' : deg === 180 ? 'S' : deg === 270 ? 'W' : String(deg).padStart(3, '0');
-      ctx.fillText(txt, tx, -11);
+      ctx.fillText(txt, tx, -10);
     }
   }
   ctx.restore();

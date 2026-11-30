@@ -53,8 +53,30 @@ export interface WorldNavaid {
   bearingDeg?: number;
 }
 
+export interface WorldFix {
+  ident: string;
+  lat: number;
+  lon: number;
+  type: string;
+}
+
+export interface WorldAirspace {
+  id: string;
+  ident: string;
+  name: string;
+  airspaceClass: 'B' | 'C' | 'D' | 'E' | 'SUA';
+  lowerFt: number;
+  upperFt: number;
+  centerLat: number;
+  centerLon: number;
+  /** Array of polygon rings; each ring is array of [lon, lat] pairs */
+  rings: Array<Array<[number, number]>>;
+}
+
 export interface NearbyWorldNavdata {
   ready: boolean;
   airports: WorldAirport[];
   navaids: WorldNavaid[];
+  fixes: WorldFix[];
+  airspaces: WorldAirspace[];
 }

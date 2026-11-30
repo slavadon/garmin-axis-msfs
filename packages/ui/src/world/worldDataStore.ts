@@ -13,15 +13,16 @@ export function wsUrlToHttpBase(wsUrl: string): string {
 }
 
 /**
- * Fast bilinear terrain elevation lookup (feet MSL) from a TerrainGridData snapshot.
+ * Fast bilinear terrain elevation lookup (feet MSL) from a single TerrainGridData snapshot.
+ * Returns null if (lat, lon) lies outside the grid bounds.
  */
-export function sampleTerrainElevFt(grid: TerrainGridData | null, lat: number, lon: number): number {
+export function sampleGridElevFt(grid: TerrainGridData | null, lat: number, lon: number): number | null {
   if (!grid || grid.rows < 2 || grid.cols < 2 || grid.elevFt.length < grid.rows * grid.cols) {
-    return 0;
+    return null;
   }
   const u = (lon - grid.lonMin) / (grid.lonMax - grid.lonMin);
   const v = (grid.latMax - lat) / (grid.latMax - grid.latMin);
-  if (u < 0 || u > 1 || v < 0 || v > 1) return 0;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return null;
 
   const fc = u * (grid.cols - 1);
   const fr = v * (grid.rows - 1);
@@ -40,6 +41,22 @@ export function sampleTerrainElevFt(grid: TerrainGridData | null, lat: number, l
   return top + (bot - top) * dr;
 }
 
+export function sampleTerrainElevFt(grid: TerrainGridData | null, lat: number, lon: number): number {
+  return sampleGridElevFt(grid, lat, lon) ?? 0;
+}
+
+/**
+ * Dual-resolution terrain lookup: prefers high-res zoom-12 nearTerrain (~35m/px) when inside bounds,
+ * falling back seamlessly to the wider far-field DEM grid.
+ */
+export function sampleBestElevFt(world: WorldSnapshot, lat: number, lon: number): number {
+  if (world.nearTerrain && world.nearTerrain.source === 'terrarium') {
+    const near = sampleGridElevFt(world.nearTerrain, lat, lon);
+    if (near !== null) return near;
+  }
+  return sampleGridElevFt(world.terrain, lat, lon) ?? 0;
+}
+
 export function approxDistNm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const dLat = (lat2 - lat1) * 60;
   const dLon = (lon2 - lon1) * 60 * Math.cos(((lat1 + lat2) * 0.5) * DEG2RAD);
@@ -47,31 +64,38 @@ export function approxDistNm(lat1: number, lon1: number, lat2: number, lon2: num
 }
 
 export interface WorldSnapshot {
+  httpBase: string;
   terrain: TerrainGridData | null;
+  nearTerrain: TerrainGridData | null;
   navdata: NearbyWorldNavdata;
   version: number;
 }
 
 /**
- * Fetches and caches live worldwide DEM terrain grids and OurAirports navdata from @axis/bridge.
- * Shared across SVT (PFW), Moving Map (MFW), and Nearest Airports so zero redundant fetches occur.
+ * Fetches and caches live worldwide dual-resolution DEM terrain grids (zoom 12 near + zoom 9 far)
+ * and OurAirports + FAA Airspaces/Fixes navdata from @axis/bridge.
  */
 export class WorldDataClient {
   private readonly httpBase: string;
-  private snapshot: WorldSnapshot = {
-    terrain: null,
-    navdata: { ready: false, airports: [], navaids: [] },
-    version: 0,
-  };
+  private snapshot: WorldSnapshot;
   private lastTerrainCenter: { lat: number; lon: number; radiusNm: number } | null = null;
+  private lastNearCenter: { lat: number; lon: number } | null = null;
   private lastNavCenter: { lat: number; lon: number; radiusNm: number } | null = null;
   private terrainFetching = false;
+  private nearFetching = false;
   private navFetching = false;
   private navRetryTimer: number | null = null;
   private listeners = new Set<(snap: WorldSnapshot) => void>();
 
   constructor(wsUrl: string) {
     this.httpBase = wsUrlToHttpBase(wsUrl);
+    this.snapshot = {
+      httpBase: this.httpBase,
+      terrain: null,
+      nearTerrain: null,
+      navdata: { ready: false, airports: [], navaids: [], fixes: [], airspaces: [] },
+      version: 0,
+    };
   }
 
   public getSnapshot(): WorldSnapshot {
@@ -93,13 +117,11 @@ export class WorldDataClient {
     this.listeners.clear();
   }
 
-  /**
-   * Called periodically with the aircraft's live position and desired map radius.
-   */
-  public ensureFresh(lat: number, lon: number, mapRadiusNm = 24): void {
+  public ensureFresh(lat: number, lon: number, mapRadiusNm = 15): void {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
     const reqRadius = Math.max(22, Math.min(70, mapRadiusNm * 1.45));
 
+    // 1. Far-field DEM (22-70 NM) for Moving Map + distant SVT peaks
     const needsTerrain =
       !this.lastTerrainCenter ||
       approxDistNm(lat, lon, this.lastTerrainCenter.lat, this.lastTerrainCenter.lon) >
@@ -108,31 +130,50 @@ export class WorldDataClient {
 
     if (needsTerrain && !this.terrainFetching) {
       this.terrainFetching = true;
-      const targetLat = lat;
-      const targetLon = lon;
-      const url = `${this.httpBase}/api/terrain/grid?lat=${targetLat.toFixed(5)}&lon=${targetLon.toFixed(5)}&radiusNm=${reqRadius.toFixed(1)}&size=96`;
+      const tLat = lat;
+      const tLon = lon;
+      const url = `${this.httpBase}/api/terrain/grid?lat=${tLat.toFixed(5)}&lon=${tLon.toFixed(5)}&radiusNm=${reqRadius.toFixed(1)}&size=96`;
       fetch(url)
         .then((r) => (r.ok ? (r.json() as Promise<TerrainGridData>) : null))
         .then((grid) => {
           if (grid && grid.rows > 1) {
-            this.lastTerrainCenter = { lat: targetLat, lon: targetLon, radiusNm: reqRadius };
-            this.snapshot = {
-              ...this.snapshot,
-              terrain: grid,
-              version: this.snapshot.version + 1,
-            };
+            this.lastTerrainCenter = { lat: tLat, lon: tLon, radiusNm: reqRadius };
+            this.snapshot = { ...this.snapshot, terrain: grid, version: this.snapshot.version + 1 };
             this.emit();
           }
         })
-        .catch(() => {
-          // Keep previous terrain on transient error
-        })
+        .catch(() => {})
         .finally(() => {
           this.terrainFetching = false;
         });
     }
 
-    const navRadius = Math.max(30, Math.min(85, mapRadiusNm * 1.8));
+    // 2. High-res zoom-12 near-field DEM (3.5 NM, ~35m/px) for smooth SVT on ground & final approach
+    const needsNear =
+      !this.lastNearCenter || approxDistNm(lat, lon, this.lastNearCenter.lat, this.lastNearCenter.lon) > 1.2;
+
+    if (needsNear && !this.nearFetching) {
+      this.nearFetching = true;
+      const nLat = lat;
+      const nLon = lon;
+      const url = `${this.httpBase}/api/terrain/grid?lat=${nLat.toFixed(5)}&lon=${nLon.toFixed(5)}&radiusNm=3.5&size=80`;
+      fetch(url)
+        .then((r) => (r.ok ? (r.json() as Promise<TerrainGridData>) : null))
+        .then((grid) => {
+          if (grid && grid.rows > 1) {
+            this.lastNearCenter = { lat: nLat, lon: nLon };
+            this.snapshot = { ...this.snapshot, nearTerrain: grid, version: this.snapshot.version + 1 };
+            this.emit();
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.nearFetching = false;
+        });
+    }
+
+    // 3. Worldwide Airports, Runways, Navaids + FAA Airspaces & 5-Letter IFR Fixes
+    const navRadius = Math.max(30, Math.min(75, mapRadiusNm * 1.8));
     const needsNav =
       !this.snapshot.navdata.ready ||
       !this.lastNavCenter ||
@@ -141,33 +182,36 @@ export class WorldDataClient {
 
     if (needsNav && !this.navFetching) {
       this.navFetching = true;
-      const targetLat = lat;
-      const targetLon = lon;
-      const url = `${this.httpBase}/api/navdata/nearby?lat=${targetLat.toFixed(5)}&lon=${targetLon.toFixed(5)}&radiusNm=${navRadius.toFixed(1)}&maxAirports=75&maxNavaids=45`;
+      const tLat = lat;
+      const tLon = lon;
+      const url = `${this.httpBase}/api/navdata/nearby?lat=${tLat.toFixed(5)}&lon=${tLon.toFixed(5)}&radiusNm=${navRadius.toFixed(1)}&maxAirports=75&maxNavaids=45`;
       fetch(url)
         .then((r) => (r.ok ? (r.json() as Promise<NearbyWorldNavdata>) : null))
         .then((data) => {
           if (data) {
             if (data.ready) {
-              this.lastNavCenter = { lat: targetLat, lon: targetLon, radiusNm: navRadius };
+              this.lastNavCenter = { lat: tLat, lon: tLon, radiusNm: navRadius };
             } else if (this.navRetryTimer === null) {
-              // Bridge is still downloading OurAirports CSVs on first run; retry in 2.5s
               this.navRetryTimer = window.setTimeout(() => {
                 this.navRetryTimer = null;
-                this.ensureFresh(targetLat, targetLon, mapRadiusNm);
+                this.ensureFresh(tLat, tLon, mapRadiusNm);
               }, 2500);
             }
             this.snapshot = {
               ...this.snapshot,
-              navdata: data,
+              navdata: {
+                ready: data.ready,
+                airports: data.airports ?? [],
+                navaids: data.navaids ?? [],
+                fixes: data.fixes ?? [],
+                airspaces: data.airspaces ?? [],
+              },
               version: this.snapshot.version + 1,
             };
             this.emit();
           }
         })
-        .catch(() => {
-          // Ignore transient error
-        })
+        .catch(() => {})
         .finally(() => {
           this.navFetching = false;
         });

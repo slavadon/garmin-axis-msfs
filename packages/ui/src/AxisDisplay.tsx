@@ -109,8 +109,10 @@ export function AxisDisplay({
   const [svtEnabled, setSvtEnabled] = useState<boolean>(true);
   const [mapRangeNm, setMapRangeNm] = useState<number>(12);
   const [world, setWorld] = useState<WorldSnapshot>({
+    httpBase: '',
     terrain: null,
-    navdata: { ready: false, airports: [], navaids: [] },
+    nearTerrain: null,
+    navdata: { ready: false, airports: [], navaids: [], fixes: [], airspaces: [] },
     version: 0,
   });
 

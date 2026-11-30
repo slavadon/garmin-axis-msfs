@@ -69,6 +69,7 @@ export function MovingMap({
   const [orientation, setOrientation] = useState<MapOrientation>('NORTH_UP');
   const [panOffset, setPanOffset] = useState<{ lat: number; lon: number }>({ lat: 0, lon: 0 });
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
+  const [tileTick, setTileTick] = useState<number>(0);
 
   const rangeNm = ZOOM_STEPS[zoomIdx];
 
@@ -99,16 +100,25 @@ export function MovingMap({
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    featuresRef.current = renderMovingMapCanvas(ctx, rect.width, rect.height, state, world, topoCanvas, {
-      rangeNm,
-      orientation,
-      panOffsetLat: panOffset.lat,
-      panOffsetLon: panOffset.lon,
-      showGlideRange,
-      selectedTarget: selected,
-    });
+    featuresRef.current = renderMovingMapCanvas(
+      ctx,
+      rect.width,
+      rect.height,
+      state,
+      world,
+      topoCanvas,
+      {
+        rangeNm,
+        orientation,
+        panOffsetLat: panOffset.lat,
+        panOffsetLon: panOffset.lon,
+        showGlideRange,
+        selectedTarget: selected,
+      },
+      () => setTileTick((n) => n + 1)
+    );
     ctx.restore();
-  }, [state, world, topoCanvas, rangeNm, orientation, panOffset, showGlideRange, selected]);
+  }, [state, world, topoCanvas, rangeNm, orientation, panOffset, showGlideRange, selected, tileTick]);
 
   const stepZoom = (delta: number) => {
     setZoomIdx((prev) => Math.max(0, Math.min(ZOOM_STEPS.length - 1, prev + delta)));

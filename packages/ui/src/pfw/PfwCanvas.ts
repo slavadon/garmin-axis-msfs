@@ -69,8 +69,9 @@ export function renderPfwCanvas(
   ctx.clearRect(0, 0, width, height);
 
   const cx = width * 0.5;
-  const adiCy = height * 0.36;
-  const pxPerDegPitch = Math.max(5.4, height * 0.0115);
+  // Exact Trainer calibration from overlay_split.png:
+  const adiCy = height * 0.378;
+  const pxPerDegPitch = Math.max(7.2, height * 0.0155);
 
   // =========================================================================
   // 1. FULL-BLEED SKY & EARTH ADI + PITCH LADDER
@@ -86,20 +87,20 @@ export function renderPfwCanvas(
 
   const diag = Math.hypot(width, height) * 1.8;
 
-  // Vivid Garmin AXIS cobalt sky
-  const skyGrad = ctx.createLinearGradient(0, -height * 0.6, 0, 0);
-  skyGrad.addColorStop(0, '#0735b5');
-  skyGrad.addColorStop(0.55, '#0b44db');
-  skyGrad.addColorStop(1, '#1255f0');
+  // Exact Garmin AXIS Trainer cobalt sky measured at [0, 87, 190]
+  const skyGrad = ctx.createLinearGradient(0, -height * 0.55, 0, 0);
+  skyGrad.addColorStop(0, '#0051b8');
+  skyGrad.addColorStop(0.6, '#055ed1');
+  skyGrad.addColorStop(1, '#126be6');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-diag, -diag, diag * 2, diag);
 
   // Ground gradient: rich Garmin SVT olive-green when SVT is active, classic umber brown when SVT is off
   const gndGrad = ctx.createLinearGradient(0, 0, 0, height * 0.85);
-  if (svtEnabled && world && world.terrain && world.terrain.source === 'terrarium') {
-    gndGrad.addColorStop(0, '#5a6d33');
-    gndGrad.addColorStop(0.45, '#465726');
-    gndGrad.addColorStop(1, '#2f3d18');
+  if (svtEnabled && world && (world.terrain?.source === 'terrarium' || world.nearTerrain?.source === 'terrarium')) {
+    gndGrad.addColorStop(0, '#5a6e34');
+    gndGrad.addColorStop(0.45, '#465826');
+    gndGrad.addColorStop(1, '#2b3816');
   } else {
     gndGrad.addColorStop(0, '#6a441e');
     gndGrad.addColorStop(0.5, '#553415');
@@ -110,25 +111,28 @@ export function renderPfwCanvas(
 
   // Crisp horizon line (black border + bright white core)
   ctx.fillStyle = '#000000';
-  ctx.fillRect(-diag, -2.5, diag * 2, 5);
+  ctx.fillRect(-diag, -2.2, diag * 2, 4.4);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(-diag, -1.5, diag * 2, 3);
+  ctx.fillRect(-diag, -1.3, diag * 2, 2.6);
   ctx.restore();
 
-  // 1B. TRUE 2.5D CANVAS 2D SYNTHETIC VISION (SVT: real DEM terrain, 3D runways, airport signs, FPM)
+  // 1B. TRUE PER-PIXEL VOXELSPACE 2.5D SYNTHETIC VISION
   if (svtEnabled && world) {
     renderSvtLayer(ctx, width, height, cx, adiCy, pxPerDegPitch, t, world);
   }
 
-  // Precompute roll arc & HSI box geometry so pitch ladder clips cleanly with zero collisions
-  const rollRadius = Math.min(width * 0.22, height * 0.255);
-  const hsiR = Math.min(width * 0.24, height * 0.215);
-  const hsiCy = height - hsiR - 22;
-  const hdgBoxTop = hsiCy - hsiR - 29;
+  // Exact Trainer calibration from overlay_split.png for Roll Arc, Lateral Dev Bar, and Larger HSI!
+  const rollRadius = Math.min(width * 0.25, height * 0.272);
+  const hsiR = Math.min(width * 0.305, height * 0.272);
+  const hsiCy = height * 0.858;
+  const hdgBoxW = 72;
+  const hdgBoxH = 32;
+  const hdgBoxTop = hsiCy - hsiR - 32;
+  const latDevY = hdgBoxTop - 20;
 
-  // Clip pitch ladder strictly inside the clear ADI window (below roll pointer, above HSI heading box)
-  const pitchClipTop = adiCy - rollRadius + 26;
-  const pitchClipBot = Math.max(adiCy + 40, hdgBoxTop - 10);
+  // Clip pitch ladder strictly inside the clear ADI window (below roll pointer, above NO DTK bar)
+  const pitchClipTop = adiCy - rollRadius + 28;
+  const pitchClipBot = Math.max(adiCy + 42, latDevY - 10);
   ctx.save();
   ctx.beginPath();
   ctx.rect(cx - width * 0.22, pitchClipTop, width * 0.44, pitchClipBot - pitchClipTop);
@@ -373,83 +377,78 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 4. FLOATING TRANSLUCENT NAVY AFCS STATUS BOX (FMA)
+  // 4. FLOATING TRANSLUCENT NAVY AFCS STATUS BOX (FMA — Exact Borderless Trainer Style)
   // =========================================================================
-  const fmaW = Math.min(310, width * 0.44);
-  const fmaH = 38;
+  const fmaW = Math.min(340, width * 0.46);
+  const fmaH = 34;
   const fmaX = cx - fmaW * 0.5;
   ctx.save();
-  drawRoundedRect(ctx, fmaX, 0, fmaW, fmaH, 8);
-  ctx.fillStyle = 'rgba(0, 14, 42, 0.78)';
+  drawRoundedRect(ctx, fmaX, -4, fmaW, fmaH + 4, 6);
+  ctx.fillStyle = 'rgba(0, 12, 36, 0.70)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
 
   // Vertical black dividers
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(fmaX + fmaW * 0.34, 4, 2, fmaH - 8);
-  ctx.fillRect(fmaX + fmaW * 0.64, 4, 2, fmaH - 8);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+  ctx.fillRect(fmaX + fmaW * 0.34, 3, 1.5, fmaH - 6);
+  ctx.fillRect(fmaX + fmaW * 0.64, 3, 1.5, fmaH - 6);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 15px ${FONT}`;
+  ctx.font = `700 14px ${FONT}`;
 
   // Lateral active
-  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : '#96a6bd';
-  ctx.fillText(afcs.lateralActive, fmaX + fmaW * 0.17, 13);
+  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : 'rgba(150,166,189,0.55)';
+  ctx.fillText(afcs.lateralActive, fmaX + fmaW * 0.17, 12);
   if (afcs.lateralArmed) {
     ctx.fillStyle = '#ffffff';
-    ctx.font = `600 11px ${FONT}`;
-    ctx.fillText(afcs.lateralArmed, fmaX + fmaW * 0.17, 29);
+    ctx.font = `600 10.5px ${FONT}`;
+    ctx.fillText(afcs.lateralArmed, fmaX + fmaW * 0.17, 26);
   }
 
   // AP / YD center
-  ctx.font = `700 15px ${FONT}`;
-  ctx.fillStyle = afcs.apEngaged ? '#00ff00' : afcs.fdActive ? '#d8e0eb' : '#6c7a8f';
-  const apText = afcs.apEngaged ? (afcs.ydEngaged ? 'AP  YD' : 'AP') : afcs.fdActive ? 'FD' : 'AP OFF';
-  ctx.fillText(apText, fmaX + fmaW * 0.49, 14);
+  ctx.font = `700 14px ${FONT}`;
+  ctx.fillStyle = afcs.apEngaged ? '#00ff00' : afcs.fdActive ? '#d8e0eb' : 'rgba(130,145,165,0.45)';
+  const apText = afcs.apEngaged ? (afcs.ydEngaged ? 'AP  YD' : 'AP') : afcs.fdActive ? 'FD' : '';
+  ctx.fillText(apText, fmaX + fmaW * 0.49, 13);
 
   // Vertical active + armed
-  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : '#96a6bd';
+  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : 'rgba(150,166,189,0.55)';
   const vertText =
     afcs.verticalActive === 'VS'
       ? `VS ${bugs.selectedVsFpm >= 0 ? '↑' : '↓'}${Math.abs(bugs.selectedVsFpm)}`
       : afcs.verticalActive;
-  ctx.fillText(vertText, fmaX + fmaW * 0.82, 13);
-  if (afcs.verticalArmed) {
+  ctx.fillText(vertText, fmaX + fmaW * 0.82, 12);
+  if (afcs.verticalArmed && (afcs.fdActive || afcs.apEngaged)) {
     ctx.fillStyle = '#ffffff';
-    ctx.font = `600 11px ${FONT}`;
-    ctx.fillText(afcs.verticalArmed, fmaX + fmaW * 0.82, 29);
+    ctx.font = `600 10.5px ${FONT}`;
+    ctx.fillText(afcs.verticalArmed, fmaX + fmaW * 0.82, 26);
   }
   ctx.restore();
 
   // =========================================================================
-  // 5. FLOATING TRANSLUCENT AIRSPEED TAPE (LEFT) + ROLLING DRUM + WIND BOX
+  // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact overlay_split.png Alignment!)
   // =========================================================================
-  const marginX = Math.max(10, width * 0.022);
-  const tapeW = Math.max(76, Math.min(92, width * 0.145));
-  const tapeTop = Math.max(46, height * 0.075);
+  const marginX = Math.max(16, width * 0.044);
+  const tapeW = Math.max(88, Math.min(108, width * 0.184));
+  const tapeTop = Math.max(40, height * 0.072);
   const headerH = 26;
-  const tapeH = Math.max(210, height * 0.48);
-  const tapeMidY = tapeTop + headerH + tapeH * 0.5;
-  const pxPerKt = tapeH / 64; // ~64 kt visible span like Garmin AXIS!
+  const tapeH = Math.max(220, height * 0.515);
+  const tapeMidY = adiCy; // Align airspeed & altimeter centers EXACTLY with the horizon line!
+  const iasBodyY = tapeTop + headerH;
+  const pxPerKt = tapeH / 62;
 
-  // Selected IAS rounded header
+  // Selected IAS rounded header (borderless satin dark pill)
   ctx.save();
   drawRoundedRect(ctx, marginX, tapeTop, tapeW, headerH, 6);
-  ctx.fillStyle = 'rgba(0, 10, 26, 0.82)';
+  ctx.fillStyle = 'rgba(0, 10, 26, 0.78)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(180, 195, 215, 0.35)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
 
   ctx.fillStyle = '#00ffff';
-  ctx.font = `700 15px ${FONT}`;
+  ctx.font = `700 16px ${FONT}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.fillText(`${Math.round(bugs.selectedIasKt)}`, marginX + tapeW - 26, tapeTop + headerH * 0.5);
-  ctx.font = `600 10px ${FONT}`;
+  ctx.font = `600 10.5px ${FONT}`;
   ctx.fillText('KT', marginX + tapeW - 12, tapeTop + headerH * 0.5 + 1);
 
   // Cyan IAS bug icon on top-right of header
@@ -467,12 +466,9 @@ export function renderPfwCanvas(
   ctx.closePath();
   ctx.fill();
 
-  // Airspeed glass tape body
-  const iasBodyY = tapeTop + headerH;
-  ctx.fillStyle = 'rgba(0, 12, 34, 0.48)';
+  // Borderless dark glass airspeed tape body (matches Trainer's soft glass tint!)
+  ctx.fillStyle = 'rgba(0, 8, 22, 0.50)';
   ctx.fillRect(marginX, iasBodyY, tapeW, tapeH);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-  ctx.strokeRect(marginX, iasBodyY, tapeW, tapeH);
 
   ctx.save();
   ctx.beginPath();
@@ -619,31 +615,27 @@ export function renderPfwCanvas(
   ctx.restore();
   ctx.restore();
 
-  // TAS / GS dark footer under airspeed tape
+  // TAS / GS dark footer under airspeed tape (borderless Garmin glass)
   const iasFooterY = iasBodyY + tapeH;
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
   ctx.fillRect(marginX, iasFooterY, tapeW, 34);
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.strokeRect(marginX, iasFooterY, tapeW, 34);
-  ctx.font = `600 11px ${FONT}`;
+  ctx.font = `600 11.5px ${FONT}`;
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#b8bcc2';
+  ctx.fillStyle = '#c0c5cc';
   ctx.textAlign = 'left';
   ctx.fillText('TAS', marginX + 5, iasFooterY + 10);
   ctx.fillText('GS', marginX + 5, iasFooterY + 25);
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'right';
-  ctx.font = `700 12px ${FONT}`;
+  ctx.font = `700 13px ${FONT}`;
   ctx.fillText(String(Math.round(t.tasKt)), marginX + tapeW - 5, iasFooterY + 10);
   ctx.fillText(String(Math.round(t.groundSpeedKt)), marginX + tapeW - 5, iasFooterY + 25);
 
-  // Wind Box directly below TAS/GS (Calm Wind or Wind Arrow + KT)
-  const windBoxY = iasFooterY + 40;
-  drawRoundedRect(ctx, marginX, windBoxY, tapeW, 30, 5);
+  // Wind Box directly below TAS/GS (borderless Garmin glass)
+  const windBoxY = iasFooterY + 38;
+  drawRoundedRect(ctx, marginX, windBoxY, tapeW, 32, 5);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-  ctx.stroke();
 
   if (t.windSpeedKt < 2) {
     ctx.fillStyle = '#e4e8ee';
@@ -739,23 +731,20 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 6. FLOATING ALTIMETER + CHAMFERED VSI TAPE (RIGHT)
+  // 6. FLOATING BORDERLESS ALTIMETER + CHAMFERED VSI TAPE (RIGHT — Exact Trainer Match!)
   // =========================================================================
-  const vsiW = 34;
-  const altW = Math.max(82, Math.min(98, width * 0.155));
-  const altX = width - marginX - vsiW - altW;
+  const vsiW = 30;
+  const altW = Math.max(90, Math.min(108, width * 0.184));
+  const altX = width - 12 - vsiW - altW;
   const vsiX = altX + altW;
   const altBodyY = tapeTop + headerH;
-  const pxPerFt = tapeH / 680; // ~680 ft visible span matching Garmin AXIS
+  const pxPerFt = tapeH / 720;
 
   ctx.save();
-  // Selected Altitude rounded header
+  // Selected Altitude rounded header (borderless dark pill)
   drawRoundedRect(ctx, altX, tapeTop, altW, headerH, 6);
-  ctx.fillStyle = 'rgba(0, 10, 26, 0.85)';
+  ctx.fillStyle = 'rgba(0, 10, 26, 0.80)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(180, 195, 215, 0.35)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
 
   // Cyan alt-bug icon on left of header
   ctx.fillStyle = '#00ffff';
@@ -771,18 +760,16 @@ export function renderPfwCanvas(
   ctx.fill();
 
   ctx.fillStyle = '#00ffff';
-  ctx.font = `700 15px ${FONT}`;
+  ctx.font = `700 16px ${FONT}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(Math.round(bugs.selectedAltitudeFt)), altX + altW - 20, tapeTop + headerH * 0.5);
-  ctx.font = `600 10px ${FONT}`;
+  ctx.fillText(String(Math.round(bugs.selectedAltitudeFt)), altX + altW - 22, tapeTop + headerH * 0.5);
+  ctx.font = `600 10.5px ${FONT}`;
   ctx.fillText('FT', altX + altW - 6, tapeTop + headerH * 0.5 + 1);
 
-  // Altimeter glass tape body
-  ctx.fillStyle = 'rgba(0, 12, 34, 0.48)';
+  // Borderless dark glass Altimeter tape body
+  ctx.fillStyle = 'rgba(0, 8, 22, 0.50)';
   ctx.fillRect(altX, altBodyY, altW, tapeH);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-  ctx.strokeRect(altX, altBodyY, altW, tapeH);
 
   ctx.save();
   ctx.beginPath();
@@ -912,14 +899,11 @@ export function renderPfwCanvas(
   ctx.restore();
   ctx.restore();
 
-  // Rounded Dark-Gray Baro Touch Button below Altimeter
+  // Borderless Satin Dark-Gray Baro Touch Button below Altimeter
   const baroY = altBodyY + tapeH + 2;
   drawRoundedRect(ctx, altX, baroY, altW, 28, 6);
-  ctx.fillStyle = 'rgba(24, 24, 24, 0.86)';
+  ctx.fillStyle = 'rgba(30, 32, 36, 0.85)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(200, 210, 220, 0.35)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
 
   ctx.fillStyle = '#00ffff';
   ctx.textAlign = 'center';
@@ -1235,9 +1219,28 @@ export function renderPfwCanvas(
 
   ctx.restore(); // end translate(cx, cardCy)
 
-  // Top Square Black Heading Box with Downward Pointer (Exact AXIS Style)
-  const hdgBoxW = 60;
-  const hdgBoxH = 26;
+  // Exact Garmin AXIS Lateral Deviation Bar ("o  NO DTK  o") cleanly above HSI heading box!
+  const devBarW = 148;
+  const devBarH = 18;
+  ctx.save();
+  drawRoundedRect(ctx, cx - devBarW * 0.5, latDevY - devBarH * 0.5, devBarW, devBarH, 4);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.60)';
+  ctx.fill();
+  ctx.fillStyle = '#d4d8e0';
+  ctx.font = `600 10.5px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(state.cdiSource === 'GPS' ? 'NO DTK' : state.cdiSource, cx, latDevY + 0.5);
+  for (const dx of [-58, 58]) {
+    ctx.beginPath();
+    ctx.arc(cx + dx, latDevY, 3.2, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Top Square Black Heading Box with Downward Pointer (Exact 72x32 Trainer Dimensions!)
   ctx.fillStyle = '#000000';
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 1.5;
@@ -1254,45 +1257,40 @@ export function renderPfwCanvas(
   ctx.stroke();
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = `700 18px ${FONT}`;
+  ctx.font = `700 22px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(`${padHeading(t.headingMagDeg)}°`, cx, hdgBoxTop + hdgBoxH * 0.5 + 1);
 
-  // Flanking Rounded Semi-Transparent Corner Pills: HDG (Left) & DTK/CRS (Right)
-  const pillW = 58;
-  const pillH = 38;
-  const pillY = hdgBoxTop + 12;
-  const leftPillX = cx - hsiR - 24;
-  const rightPillX = cx + hsiR - pillW + 24;
+  // Flanking Rounded Semi-Transparent Corner Pills tucked cleanly beside 346° box (Exact Trainer Positions!)
+  const pillW = 62;
+  const pillH = 40;
+  const pillY = hdgBoxTop + 4;
+  const leftPillX = cx - hdgBoxW * 0.5 - pillW - 14;
+  const rightPillX = cx + hdgBoxW * 0.5 + 14;
 
-  // HDG pill
+  // HDG pill (borderless translucent dark satin)
   drawRoundedRect(ctx, leftPillX, pillY, pillW, pillH, 8);
-  ctx.fillStyle = 'rgba(28, 28, 28, 0.72)';
+  ctx.fillStyle = 'rgba(24, 24, 24, 0.72)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
   ctx.fillStyle = '#c0c4ca';
   ctx.font = `600 11px ${FONT}`;
   ctx.textAlign = 'center';
-  ctx.fillText('HDG', leftPillX + pillW * 0.5, pillY + 11);
+  ctx.fillText('HDG', leftPillX + pillW * 0.5, pillY + 12);
   ctx.fillStyle = '#00ffff';
-  ctx.font = `700 16px ${FONT}`;
-  ctx.fillText(`${padHeading(bugs.selectedHeadingDeg)}°`, leftPillX + pillW * 0.5, pillY + 27);
+  ctx.font = `700 17px ${FONT}`;
+  ctx.fillText(`${padHeading(bugs.selectedHeadingDeg)}°`, leftPillX + pillW * 0.5, pillY + 29);
 
   // DTK / CRS pill
   drawRoundedRect(ctx, rightPillX, pillY, pillW, pillH, 8);
-  ctx.fillStyle = 'rgba(28, 28, 28, 0.72)';
+  ctx.fillStyle = 'rgba(24, 24, 24, 0.72)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-  ctx.stroke();
   ctx.fillStyle = '#c0c4ca';
   ctx.font = `600 11px ${FONT}`;
-  ctx.fillText(state.cdiSource === 'GPS' ? 'DTK' : 'CRS', rightPillX + pillW * 0.5, pillY + 11);
+  ctx.fillText(state.cdiSource === 'GPS' ? 'DTK' : 'CRS', rightPillX + pillW * 0.5, pillY + 12);
   ctx.fillStyle = cdiColor;
-  ctx.font = `700 16px ${FONT}`;
-  ctx.fillText(`${padHeading(bugs.selectedCourseDeg)}°`, rightPillX + pillW * 0.5, pillY + 27);
+  ctx.font = `700 17px ${FONT}`;
+  ctx.fillText(`${padHeading(bugs.selectedCourseDeg)}°`, rightPillX + pillW * 0.5, pillY + 29);
 
   // Bottom Navigation Source & Status Bar on HSI (Exact AXIS Style)
   const navPillW = Math.min(230, hsiR * 1.9);

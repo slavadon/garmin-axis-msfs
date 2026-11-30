@@ -17,6 +17,8 @@ import { SyntheticSimAdapter } from './simconnect/syntheticSimAdapter.js';
 import { MsfsSimConnectAdapter } from './simconnect/msfsAdapter.js';
 import { TerrainService } from './terrain/terrainService.js';
 import { NavdataService } from './navdata/navdataService.js';
+import { AirspaceFixesService } from './navdata/airspaceFixesService.js';
+import { TileProxyService } from './map/tileProxyService.js';
 
 export interface AxisBridgeServerOptions {
   port?: number;
@@ -66,6 +68,8 @@ export class AxisBridgeServer {
   private readonly adapter: SimAdapter;
   private readonly terrain = new TerrainService();
   private readonly navdata = new NavdataService();
+  private readonly airspaceFixes = new AirspaceFixesService();
+  private readonly tileProxy = new TileProxyService();
   private readonly clients = new Set<ClientMeta>();
   private httpServer: http.Server | null = null;
   private wss: WebSocketServer | null = null;
@@ -281,9 +285,44 @@ export class AxisBridgeServer {
       const maxAirports = parseInt(reqUrl.searchParams.get('maxAirports') ?? '60', 10);
       const maxNavaids = parseInt(reqUrl.searchParams.get('maxNavaids') ?? '40', 10);
 
-      const data = this.navdata.queryNearby(lat, lon, radiusNm, maxAirports, maxNavaids);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(data));
+      const base = this.navdata.queryNearby(lat, lon, radiusNm, maxAirports, maxNavaids);
+      void this.airspaceFixes
+        .queryNearby(lat, lon, Math.min(45, radiusNm))
+        .then(({ airspaces, fixes }) => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ...base, airspaces, fixes }));
+        })
+        .catch(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ...base, airspaces: [], fixes: [] }));
+        });
+      return;
+    }
+
+    const tileMatch = /^\/api\/tiles\/(roads|labels)\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(reqUrl.pathname);
+    if (tileMatch) {
+      const kind = tileMatch[1] as 'roads' | 'labels';
+      const z = parseInt(tileMatch[2], 10);
+      const x = parseInt(tileMatch[3], 10);
+      const y = parseInt(tileMatch[4], 10);
+      void this.tileProxy
+        .getTile(kind, z, x, y)
+        .then((buf) => {
+          if (!buf) {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': 'image/png',
+            'Cache-Control': 'public, max-age=86400',
+          });
+          res.end(buf);
+        })
+        .catch(() => {
+          res.writeHead(500);
+          res.end();
+        });
       return;
     }
 
