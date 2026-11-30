@@ -1,4 +1,6 @@
 import type { AxisState, DisplayId } from '@axis/protocol';
+import type { WorldSnapshot } from '../world/worldDataStore.js';
+import { renderSvtLayer } from './SvtRenderer.js';
 
 const DEG2RAD = Math.PI / 180;
 const FONT = 'Roboto, "Segoe UI", Arial, sans-serif';
@@ -53,7 +55,9 @@ export function renderPfwCanvas(
   width: number,
   height: number,
   state: AxisState,
-  displayId: DisplayId
+  displayId: DisplayId,
+  world?: WorldSnapshot,
+  svtEnabled = true
 ): void {
   const t = state.telemetry;
   const bugs = state.bugs;
@@ -90,11 +94,17 @@ export function renderPfwCanvas(
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-diag, -diag, diag * 2, diag);
 
-  // Rich Garmin AXIS umber ground
+  // Ground gradient: rich Garmin SVT olive-green when SVT is active, classic umber brown when SVT is off
   const gndGrad = ctx.createLinearGradient(0, 0, 0, height * 0.85);
-  gndGrad.addColorStop(0, '#6a441e');
-  gndGrad.addColorStop(0.5, '#553415');
-  gndGrad.addColorStop(1, '#3d240d');
+  if (svtEnabled && world && world.terrain && world.terrain.source === 'terrarium') {
+    gndGrad.addColorStop(0, '#5a6d33');
+    gndGrad.addColorStop(0.45, '#465726');
+    gndGrad.addColorStop(1, '#2f3d18');
+  } else {
+    gndGrad.addColorStop(0, '#6a441e');
+    gndGrad.addColorStop(0.5, '#553415');
+    gndGrad.addColorStop(1, '#3d240d');
+  }
   ctx.fillStyle = gndGrad;
   ctx.fillRect(-diag, 0, diag * 2, diag);
 
@@ -104,6 +114,11 @@ export function renderPfwCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(-diag, -1.5, diag * 2, 3);
   ctx.restore();
+
+  // 1B. TRUE 2.5D CANVAS 2D SYNTHETIC VISION (SVT: real DEM terrain, 3D runways, airport signs, FPM)
+  if (svtEnabled && world) {
+    renderSvtLayer(ctx, width, height, cx, adiCy, pxPerDegPitch, t, world);
+  }
 
   // Precompute roll arc & HSI box geometry so pitch ladder clips cleanly with zero collisions
   const rollRadius = Math.min(width * 0.22, height * 0.255);

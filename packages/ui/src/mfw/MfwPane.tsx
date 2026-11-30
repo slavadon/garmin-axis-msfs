@@ -1,9 +1,15 @@
 import { useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, DisplayId, MfwAppId } from '@axis/protocol';
+import type { WorldSnapshot } from '../world/worldDataStore.js';
+import { MovingMap } from './MovingMap.js';
 
 export interface MfwPaneProps {
   state: AxisState;
   displayId: DisplayId;
+  world: WorldSnapshot;
+  svtEnabled: boolean;
+  onToggleSvt: () => void;
+  onMapRangeChange: (rangeNm: number) => void;
   onCommand: (cmd: DisplayCommand) => void;
 }
 
@@ -74,9 +80,19 @@ const DOCK_APPS: Array<{ id: MfwAppId; label: string }> = [
   { id: 'SYSTEM', label: 'System' },
 ];
 
-export function MfwPane({ state, displayId, onCommand }: MfwPaneProps) {
+export function MfwPane({
+  state,
+  displayId,
+  world,
+  svtEnabled,
+  onToggleSvt,
+  onMapRangeChange,
+  onCommand,
+}: MfwPaneProps) {
   const [leanMode, setLeanMode] = useState<boolean>(false);
   const [appsGridOpen, setAppsGridOpen] = useState<boolean>(false);
+  const [showGlideRange, setShowGlideRange] = useState<boolean>(false);
+  const [selectedNearestIdent, setSelectedNearestIdent] = useState<string | null>(null);
 
   const disp = state.displays[displayId];
   const t = state.telemetry;
@@ -91,113 +107,16 @@ export function MfwPane({ state, displayId, onCommand }: MfwPaneProps) {
   return (
     <section class="axis-mfw-pane" aria-label="Multi-Function Window">
       <div class="axis-mfw-content">
-        {/* MAP APP */}
+        {/* MAP APP — Real Interactive Canvas 2D Shaded Topo Moving Map + Radial Menu */}
         {disp.activeMfwApp === 'MAP' && (
-          <div
-            style={{
-              flex: 1,
-              minHeight: '220px',
-              background:
-                'radial-gradient(circle at 50% 50%, #304125 0%, #24331d 42%, #182515 78%, #0f1910 100%)',
-              border: '1px solid #2e3a2c',
-              borderRadius: '8px',
-              position: 'relative',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden',
-            }}
-          >
-            {/* Tactical Axis Moving Map Range Ring + Track Vector SVG */}
-            <svg viewBox="0 0 360 360" style={{ width: '100%', height: '100%' }}>
-              {/* Subtle topo/grid lines */}
-              <g stroke="rgba(255,255,255,0.06)" stroke-width="1">
-                <line x1="0" y1="90" x2="360" y2="90" />
-                <line x1="0" y1="180" x2="360" y2="180" />
-                <line x1="0" y1="270" x2="360" y2="270" />
-                <line x1="90" y1="0" x2="90" y2="360" />
-                <line x1="180" y1="0" x2="180" y2="360" />
-                <line x1="270" y1="0" x2="270" y2="360" />
-              </g>
-
-              {/* Cyan Glide Range / Outer Ring */}
-              <circle cx="180" cy="180" r="145" fill="none" stroke="rgba(0,255,255,0.45)" stroke-width="2" />
-              {/* White AXIS Distance Ring */}
-              <circle cx="180" cy="180" r="78" fill="none" stroke="#ffffff" stroke-width="2" />
-              <circle cx="180" cy="180" r="78" fill="none" stroke="#000000" stroke-width="4" opacity="0.25" />
-
-              {/* Track Vector */}
-              <g transform={`translate(180,180) rotate(${t.trackTrueDeg})`}>
-                <line x1="0" y1="0" x2="0" y2="-135" stroke="#00ffff" stroke-width="2" />
-              </g>
-
-              {/* Ownship Aircraft Icon (Exact AXIS light gray silhouette) */}
-              <g transform={`translate(180,180) rotate(${t.headingTrueDeg})`}>
-                <path
-                  d="M0,-16 L3,-5 L16,-2 L16,2 L3,2 L2,11 L7,14 L7,16 L0,14 L-7,16 L-7,14 L-2,11 L-3,2 L-16,2 L-16,-2 L-3,-5 Z"
-                  fill="#e4e8ee"
-                  stroke="#000000"
-                  stroke-width="1.4"
-                />
-              </g>
-            </svg>
-
-            {/* North-Up indicator badge (top-left, exact AXIS style) */}
-            <div
-              style={{
-                position: 'absolute',
-                top: '10px',
-                left: '10px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-              }}
-            >
-              <svg width="26" height="28" viewBox="0 0 26 28">
-                <polygon points="13,1 24,25 13,20 2,25" fill="#ffffff" stroke="#000000" stroke-width="1.8" />
-                <text x="13" y="18" text-anchor="middle" font-size="10" font-weight="800" fill="#000000">
-                  N
-                </text>
-              </svg>
-            </div>
-
-            {/* Range badge */}
-            <div
-              style={{
-                position: 'absolute',
-                bottom: '10px',
-                left: '10px',
-                background: 'rgba(0,0,0,0.82)',
-                border: '1px solid #3c3c3c',
-                borderRadius: '5px',
-                padding: '3px 8px',
-                fontSize: '12px',
-                fontWeight: 700,
-                color: 'var(--axis-cyan)',
-              }}
-            >
-              4.0 NM
-            </div>
-
-            {/* Coordinates pill */}
-            <div
-              style={{
-                position: 'absolute',
-                top: '10px',
-                right: '10px',
-                background: 'rgba(0,0,0,0.72)',
-                border: '1px solid #343434',
-                borderRadius: '6px',
-                padding: '4px 8px',
-                fontSize: '11px',
-                color: '#d8dde6',
-                textAlign: 'right',
-              }}
-            >
-              <div>{t.latDeg.toFixed(4)}° N</div>
-              <div>{Math.abs(t.lonDeg).toFixed(4)}° W</div>
-            </div>
-          </div>
+          <MovingMap
+            state={state}
+            world={world}
+            onCommand={onCommand}
+            onRangeChange={onMapRangeChange}
+            initialRangeNm={8.0}
+            showGlideRange={showGlideRange}
+          />
         )}
 
         {/* ENGINE / LEAN ASSIST APP (Exact Garmin AXIS Layout) */}
@@ -382,13 +301,134 @@ export function MfwPane({ state, displayId, onCommand }: MfwPaneProps) {
         )}
 
         {disp.activeMfwApp === 'NEAREST' && (
-          <div class="axis-card">
-            <div class="axis-card-header">
-              <span>NEAREST AIRPORTS</span>
-              <span style={{ color: 'var(--axis-cyan)' }}>LIVE POSITION</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0 }}>
+            <MovingMap
+              state={state}
+              world={world}
+              onCommand={onCommand}
+              onRangeChange={onMapRangeChange}
+              initialRangeNm={15}
+              compact
+              showGlideRange={showGlideRange}
+            />
+
+            {/* Type: Airport + Glide Range toggle (exact 08_nearest.png!) */}
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <div
+                class="axis-card"
+                style={{ flex: 1, padding: '5px 10px', textAlign: 'center', lineHeight: 1.15 }}
+              >
+                <div style={{ fontSize: '10px', color: 'var(--axis-muted)' }}>Type</div>
+                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>Airport</div>
+              </div>
+              <button
+                type="button"
+                class={`axis-pill-btn ${showGlideRange ? 'cyan-outline' : ''}`}
+                style={{ width: '116px', flexDirection: 'column', gap: '2px' }}
+                onClick={() => setShowGlideRange((v) => !v)}
+              >
+                <span>Glide Range</span>
+                <span
+                  style={{
+                    width: '28px',
+                    height: '3px',
+                    borderRadius: '2px',
+                    background: showGlideRange ? '#00ff00' : '#3a3f46',
+                  }}
+                />
+              </button>
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>
-              Current aircraft position: {t.latDeg.toFixed(4)}°, {t.lonDeg.toFixed(4)}°. Live MSFS facility &amp; Navigraph DFD lookup arrives in Milestone 3.
+
+            {/* Real Nearest Airports List with Live 1-Tap CTAF/TWR Tuning! */}
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {world.navdata.airports
+                .filter((apt) => apt.type !== 'heliport')
+                .slice(0, 12)
+                .map((apt, idx) => {
+                  const isSel = selectedNearestIdent ? selectedNearestIdent === apt.ident : idx === 0;
+                  const freq = apt.towerMhz ?? apt.ctafMhz;
+                  return (
+                    <div
+                      key={apt.ident}
+                      class={`axis-card ${isSel ? 'active' : ''}`}
+                      style={{
+                        padding: '7px 10px',
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 78px 82px',
+                        alignItems: 'center',
+                        gap: '8px',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => setSelectedNearestIdent(apt.ident)}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
+                          <span style={{ fontSize: '15px', fontWeight: 700, color: '#ffffff' }}>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                width: '9px',
+                                height: '9px',
+                                borderRadius: '50%',
+                                background: apt.towered ? '#2986ff' : '#d633a8',
+                                marginRight: '6px',
+                              }}
+                            />
+                            {apt.ident}
+                          </span>
+                          <span style={{ fontSize: '11px', color: '#cfd4dc', fontWeight: 600 }}>
+                            {apt.longestRunwayFt > 0 ? `RWY ${apt.longestRunwayFt}FT` : ''}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--axis-muted)' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {apt.name}
+                          </span>
+                          <span style={{ color: '#e4e8ee', fontWeight: 600 }}>
+                            {apt.towered ? 'TWR' : 'VFR'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{ textAlign: 'center', lineHeight: 1.15, fontSize: '11px' }}>
+                        <div style={{ color: 'var(--axis-muted)', fontSize: '9.5px' }}>BRG / DIS</div>
+                        <div style={{ fontWeight: 700 }}>{String(apt.bearingDeg ?? 0).padStart(3, '0')}°</div>
+                        <div style={{ color: '#cfd4dc' }}>{(apt.distanceNm ?? 0).toFixed(1)}NM</div>
+                      </div>
+
+                      <button
+                        type="button"
+                        class="axis-pill-btn"
+                        disabled={!freq}
+                        style={{
+                          padding: '5px 4px',
+                          flexDirection: 'column',
+                          gap: '1px',
+                          opacity: freq ? 1 : 0.45,
+                        }}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          if (freq) {
+                            onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(freq * 1000) });
+                          }
+                        }}
+                        title={freq ? `Load ${freq.toFixed(3)} into COM1 Standby` : 'No frequency'}
+                      >
+                        <span style={{ fontSize: '9px', color: 'var(--axis-muted)' }}>
+                          {apt.towerMhz ? 'TWR' : 'CTAF'}
+                        </span>
+                        <span style={{ fontSize: '12px', fontWeight: 700 }}>
+                          {freq ? freq.toFixed(3) : '----'}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              {!world.navdata.ready && (
+                <div class="axis-card" style={{ fontSize: '12px', color: 'var(--axis-cyan)', textAlign: 'center' }}>
+                  Loading worldwide airports &amp; runways database…
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -661,6 +701,18 @@ export function MfwPane({ state, displayId, onCommand }: MfwPaneProps) {
                 <span style={{ fontSize: '14px', fontWeight: 600 }}>Baro Mode</span>
                 <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
                   {state.bugs.baroStd ? 'STD' : `${state.bugs.baroInHg.toFixed(2)} IN`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="axis-card"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
+                onClick={onToggleSvt}
+              >
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>Synthetic Vision</span>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
+                  {svtEnabled ? 'Auto' : 'Off'}
                 </span>
               </button>
 

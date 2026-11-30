@@ -15,6 +15,8 @@ import { AxisEngine } from '@axis/core';
 import type { SimAdapter } from './simconnect/simAdapter.js';
 import { SyntheticSimAdapter } from './simconnect/syntheticSimAdapter.js';
 import { MsfsSimConnectAdapter } from './simconnect/msfsAdapter.js';
+import { TerrainService } from './terrain/terrainService.js';
+import { NavdataService } from './navdata/navdataService.js';
 
 export interface AxisBridgeServerOptions {
   port?: number;
@@ -62,6 +64,8 @@ export class AxisBridgeServer {
   private readonly staticDir: string;
   private readonly engine: AxisEngine;
   private readonly adapter: SimAdapter;
+  private readonly terrain = new TerrainService();
+  private readonly navdata = new NavdataService();
   private readonly clients = new Set<ClientMeta>();
   private httpServer: http.Server | null = null;
   private wss: WebSocketServer | null = null;
@@ -135,6 +139,9 @@ export class AxisBridgeServer {
         resolve();
       });
     });
+
+    // Warm worldwide airports/runways/navaids index asynchronously
+    this.navdata.initInBackground();
 
     this.adapter.start((telemetry) => {
       const needsFullSnapshot = this.engine.ingestTelemetry(telemetry);
@@ -243,6 +250,40 @@ export class AxisBridgeServer {
     if (reqUrl.pathname === '/api/config') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(this.engine.getState().config));
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/terrain/grid') {
+      const state = this.engine.getState();
+      const lat = parseFloat(reqUrl.searchParams.get('lat') ?? String(state.telemetry.latDeg));
+      const lon = parseFloat(reqUrl.searchParams.get('lon') ?? String(state.telemetry.lonDeg));
+      const radiusNm = parseFloat(reqUrl.searchParams.get('radiusNm') ?? '24');
+      const size = parseInt(reqUrl.searchParams.get('size') ?? '48', 10);
+
+      void this.terrain
+        .getElevationGrid(lat, lon, radiusNm, size)
+        .then((grid) => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(grid));
+        })
+        .catch(() => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'terrain_error' }));
+        });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/navdata/nearby') {
+      const state = this.engine.getState();
+      const lat = parseFloat(reqUrl.searchParams.get('lat') ?? String(state.telemetry.latDeg));
+      const lon = parseFloat(reqUrl.searchParams.get('lon') ?? String(state.telemetry.lonDeg));
+      const radiusNm = parseFloat(reqUrl.searchParams.get('radiusNm') ?? '35');
+      const maxAirports = parseInt(reqUrl.searchParams.get('maxAirports') ?? '60', 10);
+      const maxNavaids = parseInt(reqUrl.searchParams.get('maxNavaids') ?? '40', 10);
+
+      const data = this.navdata.queryNearby(lat, lon, radiusNm, maxAirports, maxNavaids);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(data));
       return;
     }
 

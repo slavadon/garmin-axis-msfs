@@ -12,6 +12,7 @@ import { EisStrip } from './eis/EisStrip.js';
 import { MfwPane } from './mfw/MfwPane.js';
 import { renderPfwCanvas } from './pfw/PfwCanvas.js';
 import { AxisWsClient, type ConnectionStatus } from './transport/wsClient.js';
+import { WorldDataClient, type WorldSnapshot } from './world/worldDataStore.js';
 import './styles/axis.css';
 
 export interface AxisDisplayProps {
@@ -105,13 +106,49 @@ export function AxisDisplay({
   const [state, setState] = useState<AxisState>(() => createBootState());
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [svtEnabled, setSvtEnabled] = useState<boolean>(true);
+  const [mapRangeNm, setMapRangeNm] = useState<number>(12);
+  const [world, setWorld] = useState<WorldSnapshot>({
+    terrain: null,
+    navdata: { ready: false, airports: [], navaids: [] },
+    version: 0,
+  });
 
   const latestStateRef = useRef<AxisState>(state);
+  const latestWorldRef = useRef<WorldSnapshot>(world);
+  const svtEnabledRef = useRef<boolean>(svtEnabled);
+  const worldClientRef = useRef<WorldDataClient | null>(null);
   const wsClientRef = useRef<AxisWsClient | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Keep latest state ref synchronized for the 60fps Canvas 2D loop
+  // Keep latest refs synchronized for the 60fps Canvas 2D loop
   latestStateRef.current = state;
+  latestWorldRef.current = world;
+  svtEnabledRef.current = svtEnabled;
+
+  // Shared worldwide DEM terrain & OurAirports navdata client
+  useEffect(() => {
+    const wc = new WorldDataClient(wsUrl);
+    worldClientRef.current = wc;
+    const unsub = wc.subscribe((snap) => {
+      latestWorldRef.current = snap;
+      setWorld(snap);
+    });
+    return () => {
+      unsub();
+      wc.dispose();
+      worldClientRef.current = null;
+    };
+  }, [wsUrl]);
+
+  // Trigger terrain/navdata refresh whenever aircraft moves or map range changes
+  useEffect(() => {
+    worldClientRef.current?.ensureFresh(
+      state.telemetry.latDeg,
+      state.telemetry.lonDeg,
+      mapRangeNm
+    );
+  }, [state.telemetry.latDeg, state.telemetry.lonDeg, mapRangeNm]);
 
   // Coherent GT-safe singleton WebSocket lifecycle
   useEffect(() => {
@@ -181,7 +218,15 @@ export function AxisDisplay({
         if (ctx) {
           ctx.save();
           ctx.scale(dpr, dpr);
-          renderPfwCanvas(ctx, rect.width, rect.height, latestStateRef.current, displayId);
+          renderPfwCanvas(
+            ctx,
+            rect.width,
+            rect.height,
+            latestStateRef.current,
+            displayId,
+            latestWorldRef.current,
+            svtEnabledRef.current
+          );
           ctx.restore();
         }
       }
@@ -245,7 +290,17 @@ export function AxisDisplay({
           </section>
         )}
 
-        {showMfw && <MfwPane state={state} displayId={displayId} onCommand={sendCommand} />}
+        {showMfw && (
+          <MfwPane
+            state={state}
+            displayId={displayId}
+            world={world}
+            svtEnabled={svtEnabled}
+            onToggleSvt={() => setSvtEnabled((v) => !v)}
+            onMapRangeChange={setMapRangeNm}
+            onCommand={sendCommand}
+          />
+        )}
       </main>
 
       {/* Authentic Garmin AXIS Bottom DCK Hint & Status Bar (Exact 01_full_pfd.png!) */}
