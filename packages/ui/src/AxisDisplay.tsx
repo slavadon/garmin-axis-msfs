@@ -214,6 +214,14 @@ export function AxisDisplay({
   const showEisStrip =
     disp.reversionary || (unitCfg ? unitCfg.eisStripSide !== 'none' : displayId === 'GDU1');
 
+  const formatUtcSec = (ms: number) => {
+    const d = new Date(ms);
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const mm = String(d.getUTCMinutes()).padStart(2, '0');
+    const ss = String(d.getUTCSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  };
+
   return (
     <div class="axis-root">
       {disp.reversionary && (
@@ -239,6 +247,47 @@ export function AxisDisplay({
 
         {showMfw && <MfwPane state={state} displayId={displayId} onCommand={sendCommand} />}
       </main>
+
+      {/* Authentic Garmin AXIS Bottom DCK Hint & Status Bar (Exact 01_full_pfd.png!) */}
+      <div class="axis-status-strip" aria-label="Status and Knob Hints">
+        <div class="axis-dck-hint-inline">
+          <span>Altitude</span>
+          <svg width="18" height="10" viewBox="0 0 18 10">
+            <line x1="1" y1="5" x2="5" y2="5" stroke="#c8cdd4" stroke-width="1.2" />
+            <circle cx="9" cy="5" r="4" fill="none" stroke="#c8cdd4" stroke-width="1.2" />
+            <circle cx="9" cy="5" r="1.5" fill="#c8cdd4" />
+            <line x1="13" y1="5" x2="17" y2="5" stroke="#c8cdd4" stroke-width="1.2" />
+          </svg>
+          <span>Heading</span>
+        </div>
+
+        <div class="axis-status-center">
+          <span>Timer --:--:--</span>
+          <span>
+            {formatUtcSec(state.serverTimeMs)}
+            <span style={{ fontSize: '9px', color: '#9ea5b0' }}>UTC</span>
+          </span>
+          <span>OAT {Math.round(state.telemetry.oatC)}°C</span>
+          <button
+            type="button"
+            class="axis-system-chip"
+            onClick={() => sendCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' })}
+          >
+            System
+          </button>
+        </div>
+
+        <div class="axis-dck-hint-inline">
+          <span>{showMfw ? 'Selection' : 'Course'}</span>
+          <svg width="18" height="10" viewBox="0 0 18 10">
+            <line x1="1" y1="5" x2="5" y2="5" stroke="#c8cdd4" stroke-width="1.2" />
+            <circle cx="9" cy="5" r="4" fill="none" stroke="#c8cdd4" stroke-width="1.2" />
+            <circle cx="9" cy="5" r="1.5" fill="#c8cdd4" />
+            <line x1="13" y1="5" x2="17" y2="5" stroke="#c8cdd4" stroke-width="1.2" />
+          </svg>
+          <span>{showMfw ? 'Select App' : 'Baro'}</span>
+        </div>
+      </div>
 
       {showVirtualBezel && (
         <VirtualBezel state={state} displayId={displayId} onCommand={sendCommand} />

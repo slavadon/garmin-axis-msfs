@@ -24,11 +24,9 @@ function formatNavMhz(khz: number): string {
   return (khz / 1000).toFixed(2);
 }
 
-function formatUtc(ms: number): string {
-  const d = new Date(ms);
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
+function padDeg(deg: number): string {
+  const n = ((Math.round(deg) % 360) + 360) % 360;
+  return String(n === 0 ? 360 : n).padStart(3, '0');
 }
 
 export function CnsDataBar({
@@ -43,8 +41,6 @@ export function CnsDataBar({
 
   const r = state.telemetry.radios;
   const disp = state.displays[displayId];
-  const is182 = state.config.airframeId === 'c182t_g1000';
-  const tailNum = is182 ? 'N182TC' : 'N172SP';
 
   const openModal = (next: TuneModal) => {
     setDigits('');
@@ -85,7 +81,13 @@ export function CnsDataBar({
     setModal(null);
   };
 
-  const simStatusLabel =
+  const cycleXpdrMode = () => {
+    const order: TransponderMode[] = ['STBY', 'ON', 'ALT', 'GND'];
+    const idx = order.indexOf(r.xpdrMode);
+    onCommand({ type: 'XPDR_SET_MODE', mode: order[(idx + 1) % order.length] });
+  };
+
+  const simTag =
     connectionStatus !== 'connected'
       ? 'OFFLINE'
       : state.telemetry.simSource === 'msfs'
@@ -94,7 +96,28 @@ export function CnsDataBar({
           : 'MSFS'
         : state.telemetry.simSource === 'mock'
           ? 'MOCK'
-          : 'WAIT SIM';
+          : 'WAIT';
+
+  const com1Open = modal?.kind === 'COM' && modal.radio === 1;
+  const com2Open = modal?.kind === 'COM' && modal.radio === 2;
+  const nav1Open = modal?.kind === 'NAV' && modal.radio === 1;
+  const xpdrOpen = modal?.kind === 'XPDR';
+
+  const currentModalDisplay = (() => {
+    if (!modal) return '';
+    if (modal.kind === 'XPDR') {
+      return digits.length > 0 ? digits.padEnd(4, '_') : String(r.xpdrCode).padStart(4, '0');
+    }
+    if (digits.length === 0) {
+      if (modal.kind === 'COM') {
+        return formatComMhz(modal.radio === 1 ? r.com1StandbyKhz : r.com2StandbyKhz);
+      }
+      return formatNavMhz(modal.radio === 1 ? r.nav1StandbyKhz : r.nav2StandbyKhz);
+    }
+    return digits.length <= 3
+      ? `${digits.padEnd(3, '_')}.___`
+      : `${digits.slice(0, 3)}.${digits.slice(3).padEnd(3, '_')}`;
+  })();
 
   return (
     <>
@@ -106,7 +129,7 @@ export function CnsDataBar({
           onClick={() => onCommand({ type: 'BEZEL_KEY', displayId, key: 'EMER' })}
           title="Emergency / Smart Glide"
         >
-          <svg width="24" height="22" viewBox="0 0 28 24">
+          <svg width="22" height="20" viewBox="0 0 28 24">
             <defs>
               <linearGradient id="axisEmerGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="#38d4ff" />
@@ -130,17 +153,16 @@ export function CnsDataBar({
           >
             <div class="axis-key-subrow">
               <span>COM 1</span>
-              <span class="axis-key-flag">{r.com1Tx ? 'TX' : 'RX'}</span>
+              {r.com1Tx && <span style={{ color: '#00ff00', fontWeight: 700 }}>TX</span>}
             </div>
-            <div class="axis-freq-big green">{formatComMhz(r.com1ActiveKhz)}</div>
-            <div class="axis-key-station">ACTIVE</div>
+            <div class="axis-freq-big white">{formatComMhz(r.com1ActiveKhz)}</div>
           </button>
 
           <div class="axis-com1-divider" />
 
           <button
             type="button"
-            class="axis-com1-half"
+            class={`axis-com1-half ${com1Open ? 'axis-blue-active-pill' : ''}`}
             onClick={() => openModal({ kind: 'COM', radio: 1 })}
             title="Tap to tune COM 1 Standby"
           >
@@ -148,14 +170,13 @@ export function CnsDataBar({
               <span>STANDBY</span>
             </div>
             <div class="axis-freq-big cyan">{formatComMhz(r.com1StandbyKhz)}</div>
-            <div class="axis-key-station">TUNE</div>
           </button>
         </div>
 
         {/* 3. NAV 1 Pill */}
         <button
           type="button"
-          class="axis-top-key axis-nav-key"
+          class={`axis-top-key axis-nav-key ${nav1Open ? 'axis-blue-active-pill' : ''}`}
           onClick={() => openModal({ kind: 'NAV', radio: 1 })}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -165,13 +186,11 @@ export function CnsDataBar({
         >
           <div class="axis-key-subrow">
             <span>NAV 1</span>
-            <span class="axis-key-flag">ID</span>
           </div>
-          <div class="axis-freq-big green">{formatNavMhz(r.nav1ActiveKhz)}</div>
-          <div class="axis-key-station">{r.nav1Ident || formatNavMhz(r.nav1StandbyKhz)}</div>
+          <div class="axis-freq-big white">{formatNavMhz(r.nav1ActiveKhz)}</div>
         </button>
 
-        {/* 4. Center Configurable Data Bar (Pure Black, Magenta Values) */}
+        {/* 4. Center Configurable Data Bar (Pure Black, Magenta Values — GS / DTK to Next / TRK) */}
         <div class="axis-databar">
           <div class="axis-databar-cell">
             <span class="axis-databar-lbl">GS</span>
@@ -179,257 +198,268 @@ export function CnsDataBar({
               {Math.round(state.telemetry.groundSpeedKt)}
               <span class="unit">KT</span>
             </span>
-            <span class="axis-databar-sub">{state.cdiSource}</span>
           </div>
 
           <div class="axis-databar-cell">
-            <span class="axis-databar-lbl">ALT</span>
-            <span class="axis-databar-val">
-              {Math.round(state.telemetry.indicatedAltFt)}
-              <span class="unit">FT</span>
-            </span>
-            <span class="axis-databar-sub">{simStatusLabel}</span>
+            <span class="axis-databar-lbl">DTK to Next</span>
+            <span class="axis-databar-val">{padDeg(state.bugs.selectedCourseDeg)}°</span>
+            <span class="axis-databar-sub">{simTag}</span>
           </div>
 
           <div class="axis-databar-cell">
-            <span class="axis-databar-lbl">UTC</span>
-            <span class="axis-databar-val">{formatUtc(state.serverTimeMs)}</span>
-            <span class="axis-databar-sub">ZULU</span>
+            <span class="axis-databar-lbl">TRK</span>
+            <span class="axis-databar-val">{padDeg(state.telemetry.trackTrueDeg)}°</span>
           </div>
         </div>
 
-        {/* 5. Transponder Pill */}
-        <button
-          type="button"
-          class="axis-top-key axis-xpdr-key"
-          onClick={() => openModal({ kind: 'XPDR' })}
-          title="Tap to open Transponder Keypad & Modes"
-        >
-          <div class="axis-key-subrow">
-            <span>{tailNum}</span>
-            <span class="axis-xpdr-reply">{r.xpdrIdent ? 'I' : 'R'}</span>
-          </div>
-          <div class="axis-xpdr-main">
-            <span class="axis-xpdr-code">{String(r.xpdrCode).padStart(4, '0')}</span>
-            <span class="axis-xpdr-mode">{r.xpdrMode}</span>
-          </div>
-        </button>
+        {/* 5. Joined Transponder | IDENT Pill (Exact 01_full_pfd.png Layout!) */}
+        <div class="axis-xpdr-pair">
+          <button
+            type="button"
+            class={`axis-xpdr-main-btn ${xpdrOpen ? 'axis-blue-active-pill' : ''}`}
+            onClick={() => openModal({ kind: 'XPDR' })}
+            title="Tap to open Transponder Control"
+          >
+            <span
+              class="axis-xpdr-code"
+              style={{ color: r.xpdrMode === 'ALT' || r.xpdrMode === 'ON' ? '#00ff00' : '#ffffff' }}
+            >
+              {String(r.xpdrCode).padStart(4, '0')}
+            </span>
+            <span
+              class="axis-xpdr-mode"
+              style={{ color: r.xpdrMode === 'ALT' || r.xpdrMode === 'ON' ? '#00ff00' : '#d0d5dd' }}
+            >
+              {r.xpdrMode}
+            </span>
+          </button>
+          <div class="axis-com1-divider" />
+          <button
+            type="button"
+            class="axis-ident-btn"
+            style={{ color: r.xpdrIdent ? '#00ffff' : '#8e949c' }}
+            onClick={() => onCommand({ type: 'XPDR_IDENT' })}
+            title="Transponder IDENT"
+          >
+            IDENT
+          </button>
+        </div>
 
-        {/* 6. Audio Key */}
-        <button
-          type="button"
-          class="axis-top-key axis-audio-key"
-          onClick={() => onCommand({ type: 'COM_SWAP', radio: 2 })}
-          title="Audio Panel"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24">
-            <path
-              d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z"
-              fill="#ffffff"
-            />
-            <path
-              d="M15 5a5 5 0 0 1 4 4M15 8a2 2 0 0 1 1.5 1.5"
-              fill="none"
-              stroke="#3aa6ff"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-          </svg>
-          <span>Audio</span>
-        </button>
+        {/* 6. COM 2 Active | Standby Joined Pill */}
+        <div class="axis-com1-pair" style={{ minWidth: '188px' }}>
+          <button
+            type="button"
+            class="axis-com1-half"
+            onClick={() => onCommand({ type: 'COM_SWAP', radio: 2 })}
+            title="Tap to swap COM 2 Active / Standby"
+          >
+            <div class="axis-key-subrow">
+              <span>COM 2</span>
+              {r.com2Tx && <span style={{ color: '#00ff00', fontWeight: 700 }}>TX</span>}
+            </div>
+            <div class="axis-freq-big white">{formatComMhz(r.com2ActiveKhz)}</div>
+          </button>
 
-        {/* 7. NAV 2 Pill */}
-        <button
-          type="button"
-          class="axis-top-key axis-nav-key"
-          onClick={() => openModal({ kind: 'NAV', radio: 2 })}
-          title="Tap to tune NAV 2"
-        >
-          <div class="axis-key-subrow">
-            <span>NAV 2</span>
-            <span class="axis-key-flag">ID</span>
-          </div>
-          <div class="axis-freq-big white">{formatNavMhz(r.nav2ActiveKhz)}</div>
-          <div class="axis-key-station">{r.nav2Ident || formatNavMhz(r.nav2StandbyKhz)}</div>
-        </button>
+          <div class="axis-com1-divider" />
 
-        {/* 8. COM 2 Pill */}
-        <button
-          type="button"
-          class="axis-top-key axis-nav-key"
-          onClick={() => openModal({ kind: 'COM', radio: 2 })}
-          title="Tap to tune COM 2"
-        >
-          <div class="axis-key-subrow">
-            <span>COM 2</span>
-            <span class="axis-key-flag">{r.com2Tx ? 'TX' : 'RX'}</span>
-          </div>
-          <div class="axis-freq-big white">{formatComMhz(r.com2ActiveKhz)}</div>
-          <div class="axis-key-station">{formatComMhz(r.com2StandbyKhz)}</div>
-        </button>
+          <button
+            type="button"
+            class={`axis-com1-half ${com2Open ? 'axis-blue-active-pill' : ''}`}
+            onClick={() => openModal({ kind: 'COM', radio: 2 })}
+            title="Tap to tune COM 2 Standby"
+          >
+            <div class="axis-key-subrow">
+              <span>STANDBY</span>
+            </div>
+            <div class="axis-freq-big cyan">{formatComMhz(r.com2StandbyKhz)}</div>
+          </button>
+        </div>
 
-        {/* 9. Full / Split Toggle Key */}
+        {/* 7. Split / Full Toggle Key (Exact Split-Pane vs Expand Icons!) */}
         <button
           type="button"
           class="axis-top-key axis-split-key"
           onClick={() => onCommand({ type: 'DISPLAY_TOGGLE_SPLIT', displayId })}
           title="Toggle Split / Full Screen"
         >
-          <svg width="20" height="18" viewBox="0 0 24 22">
-            <rect x="2" y="2" width="20" height="18" rx="2" fill="none" stroke="#ffffff" stroke-width="1.8" />
-            <path
-              d="M7 15 L17 7 M12 7 H17 V12 M12 15 H7 V10"
-              fill="none"
-              stroke="#00d8ff"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          {disp.splitScreen ? (
+            <svg width="20" height="18" viewBox="0 0 24 22">
+              <rect x="2" y="2" width="20" height="18" rx="2" fill="none" stroke="#ffffff" stroke-width="1.8" />
+              <path
+                d="M7 15 L17 7 M12 7 H17 V12 M12 15 H7 V10"
+                fill="none"
+                stroke="#00d8ff"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          ) : (
+            <svg width="20" height="18" viewBox="0 0 24 22">
+              <rect x="2" y="2" width="20" height="18" rx="2" fill="none" stroke="#ffffff" stroke-width="1.8" />
+              <rect x="3.5" y="3.5" width="8.5" height="15" rx="1" fill="#1b6ec2" />
+              <line x1="12" y1="2" x2="12" y2="20" stroke="#ffffff" stroke-width="1.6" />
+            </svg>
+          )}
           <span>{disp.splitScreen ? 'Full' : 'Split'}</span>
         </button>
       </header>
 
-      {/* Interactive COM / NAV / XPDR Keypad Modal */}
+      {/* Authentic Garmin AXIS Circular-Keypad Tuning Modal (Matches 05_com_tune.png & 06_xpdr_tune.png!) */}
       {modal && (
         <div class="axis-modal-backdrop" onClick={() => setModal(null)}>
-          <div class="axis-modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div class="axis-card-header" style={{ marginBottom: '6px' }}>
-              <span style={{ color: 'var(--axis-cyan)', fontSize: '14px' }}>
+          <div class="axis-trainer-modal" onClick={(e) => e.stopPropagation()}>
+            {/* Modal Title Bar with Curved Back Arrow */}
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={() => setModal(null)} title="Back">
+                <svg width="22" height="18" viewBox="0 0 24 20">
+                  <path
+                    d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z"
+                    fill="#ffffff"
+                  />
+                </svg>
+              </button>
+              <span class="axis-modal-title">
                 {modal.kind === 'XPDR'
-                  ? 'TRANSPONDER'
-                  : `${modal.kind} ${modal.radio} TUNING`}
+                  ? 'Transponder Control'
+                  : `${modal.kind} ${modal.radio} Standby`}
               </span>
-              <button type="button" class="axis-pill-btn" onClick={() => setModal(null)}>
-                Cancel
-              </button>
+              <span style={{ width: '24px', textAlign: 'right', color: '#cfd4dc', fontSize: '18px' }}>≡</span>
             </div>
 
-            <div
-              style={{
-                background: '#000000',
-                border: '1px solid #3c3c3c',
-                borderRadius: '8px',
-                padding: '10px',
-                textAlign: 'center',
-                fontSize: '24px',
-                fontWeight: 700,
-                color: modal.kind === 'XPDR' ? 'var(--axis-green)' : 'var(--axis-cyan)',
-                letterSpacing: '0.06em',
-              }}
-            >
-              {modal.kind === 'XPDR'
-                ? digits.padEnd(4, '_')
-                : digits.length <= 3
-                  ? `${digits.padEnd(3, '_')}.___`
-                  : `${digits.slice(0, 3)}.${digits.slice(3).padEnd(3, '_')}`}
-            </div>
+            {modal.kind === 'XPDR' ? (
+              /* Exact 06_xpdr_tune.png Octal Layout */
+              <div class="axis-tune-body">
+                <div class="axis-tune-left">
+                  <div class="axis-cyan-readout">{currentModalDisplay}</div>
+                  <div class="axis-octal-grid">
+                    {['0', '1', '2', '3', '4', '5', '6', '7'].map((d) => (
+                      <button key={d} type="button" class="axis-circle-key" onClick={() => pushDigit(d)}>
+                        {d}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+                    <button
+                      type="button"
+                      class="axis-pill-btn"
+                      style={{ flex: 1, flexDirection: 'column', gap: '1px', padding: '6px' }}
+                      onClick={() => {
+                        onCommand({ type: 'XPDR_SET_CODE', code: 1200 });
+                        setModal(null);
+                      }}
+                    >
+                      <span style={{ fontSize: '10px', color: 'var(--axis-muted)' }}>VFR</span>
+                      <span style={{ fontSize: '14px', fontWeight: 700 }}>1200</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="axis-pill-btn"
+                      style={{ flex: 1, fontSize: '14px' }}
+                      onClick={() => {
+                        onCommand({ type: 'XPDR_IDENT' });
+                        setModal(null);
+                      }}
+                    >
+                      IDENT
+                    </button>
+                  </div>
+                </div>
 
-            {modal.kind === 'XPDR' && (
-              <div style={{ display: 'flex', gap: '5px', marginTop: '8px' }}>
-                {(['STBY', 'ON', 'ALT', 'GND'] as TransponderMode[]).map((m) => (
+                <div class="axis-tune-right">
                   <button
-                    key={m}
                     type="button"
-                    class={`axis-pill-btn ${r.xpdrMode === m ? 'selected' : ''}`}
-                    style={{ flex: 1, padding: '6px 4px' }}
-                    onClick={() => onCommand({ type: 'XPDR_SET_MODE', mode: m })}
+                    class="axis-pill-btn axis-bksp-btn"
+                    onClick={() => setDigits((p) => p.slice(0, -1))}
+                    title="Backspace"
                   >
-                    {m}
+                    ⌫
                   </button>
-                ))}
-              </div>
-            )}
-
-            <div class="axis-keypad-grid">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  class="axis-keypad-btn"
-                  disabled={modal.kind === 'XPDR' && (d === '8' || d === '9')}
-                  style={{ opacity: modal.kind === 'XPDR' && (d === '8' || d === '9') ? 0.3 : 1 }}
-                  onClick={() => pushDigit(d)}
-                >
-                  {d}
-                </button>
-              ))}
-              <button
-                type="button"
-                class="axis-keypad-btn"
-                style={{ fontSize: '13px', color: '#ff8a80' }}
-                onClick={() => setDigits((p) => p.slice(0, -1))}
-              >
-                BKSP
-              </button>
-              <button type="button" class="axis-keypad-btn" onClick={() => pushDigit('0')}>
-                0
-              </button>
-              <button
-                type="button"
-                class="axis-keypad-btn"
-                style={{ fontSize: '13px', color: 'var(--axis-cyan)' }}
-                onClick={() => {
-                  if (modal.kind === 'XPDR') {
-                    onCommand({ type: 'XPDR_SET_CODE', code: 1200 });
-                    setModal(null);
-                  } else if (modal.kind === 'COM') {
-                    onCommand({ type: 'COM_SWAP', radio: modal.radio });
-                    setModal(null);
-                  } else {
-                    onCommand({ type: 'NAV_SWAP', radio: modal.radio });
-                    setModal(null);
-                  }
-                }}
-              >
-                {modal.kind === 'XPDR' ? 'VFR' : 'SWAP'}
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
-              {modal.kind === 'XPDR' ? (
-                <>
+                  <button type="button" class="axis-pill-btn" style={{ height: '42px', color: '#8e949c' }}>
+                    Flight ID
+                  </button>
                   <button
                     type="button"
                     class="axis-pill-btn"
-                    style={{ flex: 1 }}
+                    style={{ height: '46px', flexDirection: 'column', gap: '1px' }}
+                    onClick={cycleXpdrMode}
+                  >
+                    <span style={{ fontSize: '10px', color: 'var(--axis-muted)' }}>Mode</span>
+                    <span style={{ fontSize: '14px', color: 'var(--axis-cyan)' }}>{r.xpdrMode}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn cyan-outline"
+                    style={{ height: '48px', fontSize: '13px', color: '#ffffff' }}
+                    onClick={() => commitModal(false)}
+                  >
+                    ↵ Enter
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Exact 05_com_tune.png Decimal Layout */
+              <div class="axis-tune-body">
+                <div class="axis-tune-left">
+                  <div class="axis-cyan-readout">{currentModalDisplay}</div>
+                  <div class="axis-dec-grid">
+                    {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+                      <button key={d} type="button" class="axis-circle-key" onClick={() => pushDigit(d)}>
+                        {d}
+                      </button>
+                    ))}
+                    <div />
+                    <button type="button" class="axis-circle-key" onClick={() => pushDigit('0')}>
+                      0
+                    </button>
+                    <div />
+                  </div>
+                </div>
+
+                <div class="axis-tune-right">
+                  <button
+                    type="button"
+                    class="axis-pill-btn axis-bksp-btn"
+                    onClick={() => setDigits((p) => p.slice(0, -1))}
+                    title="Backspace"
+                  >
+                    ⌫
+                  </button>
+                  <button type="button" class="axis-pill-btn" style={{ height: '40px' }}>
+                    Find
+                  </button>
+                  <button type="button" class="axis-pill-btn" style={{ height: '40px' }}>
+                    Monitor
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ height: '42px' }}
                     onClick={() => {
-                      onCommand({ type: 'XPDR_IDENT' });
-                      setModal(null);
+                      if (digits.length > 0) {
+                        commitModal(true);
+                      } else if (modal.kind === 'COM') {
+                        onCommand({ type: 'COM_SWAP', radio: modal.radio });
+                        setModal(null);
+                      } else {
+                        onCommand({ type: 'NAV_SWAP', radio: modal.radio });
+                        setModal(null);
+                      }
                     }}
                   >
-                    IDENT
+                    ⇄ Transfer
                   </button>
                   <button
                     type="button"
-                    class="axis-pill-btn selected"
-                    style={{ flex: 1 }}
+                    class="axis-pill-btn cyan-outline"
+                    style={{ height: '46px', color: '#ffffff' }}
                     onClick={() => commitModal(false)}
                   >
-                    Enter
+                    ↵ Enter
                   </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    class="axis-pill-btn"
-                    style={{ flex: 1 }}
-                    onClick={() => commitModal(false)}
-                  >
-                    Enter STBY
-                  </button>
-                  <button
-                    type="button"
-                    class="axis-pill-btn selected"
-                    style={{ flex: 1 }}
-                    onClick={() => commitModal(true)}
-                  >
-                    XFER Active
-                  </button>
-                </>
-              )}
-            </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

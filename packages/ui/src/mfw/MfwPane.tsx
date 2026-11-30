@@ -508,36 +508,173 @@ export function MfwPane({ state, displayId, onCommand }: MfwPaneProps) {
         )}
       </div>
 
-      {/* Apps Grid Overlay (triggered by 3x3 button on right of App Dock) */}
+      {/* Authentic Garmin AXIS Tabbed Apps Window Modal (Exact 03_apps.png!) */}
       {appsGridOpen && (
+        <div class="axis-modal-backdrop" style={{ background: 'rgba(0,0,0,0.55)' }} onClick={() => setAppsGridOpen(false)}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '92%', maxWidth: '410px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={() => setAppsGridOpen(false)}>
+                <svg width="22" height="18" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Apps</span>
+              <span style={{ width: '24px' }} />
+            </div>
+
+            <div style={{ display: 'flex', gap: '0px', minHeight: '280px' }}>
+              {/* Royal-blue bordered inner Primary Apps Grid */}
+              <div
+                style={{
+                  flex: 1,
+                  background: '#050608',
+                  border: '2px solid #2361c7',
+                  borderRadius: '8px 0 8px 8px',
+                  padding: '12px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(3, 1fr)',
+                  gap: '10px',
+                  alignContent: 'start',
+                }}
+              >
+                {[
+                  { id: 'MAP' as MfwAppId, label: 'Map' },
+                  { id: 'FPL' as MfwAppId, label: 'Flight Plan' },
+                  { id: 'NEAREST' as MfwAppId, label: 'Nearest' },
+                  { id: 'ENGINE' as MfwAppId, label: 'Engine' },
+                  { id: 'AFCS' as MfwAppId, label: 'AFCS' },
+                  { id: 'SYSTEM' as MfwAppId, label: 'System' },
+                  { id: 'EMER' as MfwAppId, label: 'Emergency' },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    class={`axis-dock-btn ${disp.activeMfwApp === item.id ? 'active' : ''}`}
+                    style={{ height: '66px', padding: '6px 4px', gap: '4px' }}
+                    onClick={() => {
+                      onCommand({ type: 'DISPLAY_SET_APP', displayId, app: item.id });
+                      setAppsGridOpen(false);
+                    }}
+                  >
+                    <DockIcon app={item.id} />
+                    <span style={{ fontSize: '11px' }}>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Right-side vertical Category Tabs (Primary / Quick Actions / Settings & Tools) */}
+              <div style={{ width: '82px', display: 'flex', flexDirection: 'column', gap: '4px', marginLeft: '-2px' }}>
+                <button
+                  type="button"
+                  class="axis-pill-btn selected"
+                  style={{ borderRadius: '0 8px 8px 0', height: '52px', fontSize: '11px', padding: '4px' }}
+                >
+                  Primary
+                </button>
+                <button
+                  type="button"
+                  class="axis-pill-btn"
+                  style={{ borderRadius: '0 8px 8px 0', height: '52px', fontSize: '11px', padding: '4px' }}
+                  onClick={() => {
+                    onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'AFCS' });
+                    setAppsGridOpen(false);
+                  }}
+                >
+                  Quick Actions
+                </button>
+                <button
+                  type="button"
+                  class="axis-pill-btn"
+                  style={{ borderRadius: '0 8px 8px 0', height: '52px', fontSize: '11px', padding: '4px' }}
+                  onClick={() => {
+                    onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
+                    setAppsGridOpen(false);
+                  }}
+                >
+                  Settings &amp; Tools
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Authentic Garmin AXIS PFW Menu Overlay (Exact 10_menu.png, toggled by MENU bezel key!) */}
+      {disp.menuOpen && (
         <div
-          style={{
-            position: 'absolute',
-            inset: '0 0 54px 0',
-            background: 'rgba(0,0,0,0.92)',
-            padding: '14px',
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: '10px',
-            alignContent: 'start',
-            zIndex: 30,
-          }}
+          class="axis-modal-backdrop"
+          style={{ background: 'rgba(0,0,0,0.45)' }}
+          onClick={() => onCommand({ type: 'BEZEL_KEY', displayId, key: 'BACK' })}
         >
-          {[...DOCK_APPS, { id: 'EMER' as MfwAppId, label: 'Emergency' }].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              class={`axis-pill-btn ${disp.activeMfwApp === item.id ? 'selected' : ''}`}
-              style={{ flexDirection: 'column', height: '74px', fontSize: '12px' }}
-              onClick={() => {
-                onCommand({ type: 'DISPLAY_SET_APP', displayId, app: item.id });
-                setAppsGridOpen(false);
-              }}
-            >
-              <DockIcon app={item.id} />
-              <span>{item.label}</span>
-            </button>
-          ))}
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '86%', maxWidth: '340px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar">
+              <button
+                type="button"
+                class="axis-modal-back-btn"
+                onClick={() => onCommand({ type: 'BEZEL_KEY', displayId, key: 'BACK' })}
+              >
+                <svg width="22" height="18" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">PFW Menu</span>
+              <span style={{ width: '24px' }} />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                type="button"
+                class="axis-card active"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
+                onClick={() => onCommand({ type: 'CDI_CYCLE_SOURCE' })}
+              >
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>CDI</span>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-magenta)' }}>
+                  {state.cdiSource === 'GPS' ? 'FMS' : state.cdiSource}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="axis-card"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
+                onClick={() => onCommand({ type: 'DISPLAY_TOGGLE_HSI_MODE', displayId })}
+              >
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>HSI Format</span>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>{disp.hsiMode}°</span>
+              </button>
+
+              <button
+                type="button"
+                class="axis-card"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
+                onClick={() => onCommand({ type: 'BUG_TOGGLE_STD_BARO' })}
+              >
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>Baro Mode</span>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
+                  {state.bugs.baroStd ? 'STD' : `${state.bugs.baroInHg.toFixed(2)} IN`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="axis-card"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
+                onClick={() => onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' })}
+              >
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>PFW Settings</span>
+                <span style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>▸</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

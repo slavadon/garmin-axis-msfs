@@ -656,6 +656,71 @@ export function renderPfwCanvas(
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(t.windSpeedKt)}KT`, marginX + tapeW - 6, windBoxY + 15);
   }
+
+  // Exact Garmin AXIS Flaps + Elevator Trim + Aileron Trim Mini Widget (below Calm Wind)
+  const trimY = windBoxY + 38;
+  const trimH = Math.min(82, height - trimY - 12);
+  if (trimH >= 52) {
+    ctx.save();
+    // Flaps track (left)
+    const fx = marginX + 18;
+    ctx.strokeStyle = '#c8cdd4';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(fx, trimY + 10);
+    ctx.lineTo(fx, trimY + trimH - 16);
+    ctx.stroke();
+    ctx.fillStyle = '#d0d5dd';
+    ctx.font = `600 9px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('0', fx, trimY + 5);
+    ctx.fillText('30', fx, trimY + trimH - 8);
+    // White F pointer
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(fx - 12, trimY + 10, 10, 11);
+    ctx.fillStyle = '#000000';
+    ctx.font = `700 9px ${FONT}`;
+    ctx.fillText('F', fx - 7, trimY + 16);
+
+    // Elevator trim track (right) with green takeoff band
+    const ex = marginX + tapeW - 14;
+    const trackLen = trimH - 26;
+    ctx.strokeStyle = '#c8cdd4';
+    ctx.beginPath();
+    ctx.moveTo(ex, trimY + 10);
+    ctx.lineTo(ex, trimY + 10 + trackLen);
+    ctx.stroke();
+    ctx.fillStyle = '#00d400';
+    ctx.fillRect(ex - 3, trimY + 10 + trackLen * 0.36, 3, trackLen * 0.28);
+    ctx.fillStyle = '#d0d5dd';
+    ctx.font = `600 8.5px ${FONT}`;
+    ctx.fillText('DN', ex, trimY + 5);
+    ctx.fillText('UP', ex, trimY + trimH - 8);
+
+    const trimFrac = Math.max(0, Math.min(1, 0.5 + (t.controls.elevatorTrimPct / 100) * 0.45));
+    const ey = trimY + 10 + trimFrac * trackLen;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(ex - 13, ey - 5.5, 10, 11);
+    ctx.fillStyle = '#000000';
+    ctx.font = `700 9px ${FONT}`;
+    ctx.fillText('E', ex - 8, ey + 0.5);
+
+    // Aileron trim bar at bottom
+    const ay = trimY + trimH - 2;
+    ctx.strokeStyle = '#c8cdd4';
+    ctx.beginPath();
+    ctx.moveTo(marginX + 6, ay - 6);
+    ctx.lineTo(marginX + 6, ay);
+    ctx.lineTo(marginX + tapeW - 6, ay);
+    ctx.lineTo(marginX + tapeW - 6, ay - 6);
+    ctx.stroke();
+    const aMid = marginX + tapeW * 0.5;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(aMid - 5, ay - 11, 10, 10);
+    ctx.fillStyle = '#000000';
+    ctx.fillText('A', aMid, ay - 5.5);
+    ctx.restore();
+  }
   ctx.restore();
 
   // =========================================================================
@@ -863,6 +928,18 @@ export function renderPfwCanvas(
   ctx.textAlign = 'right';
   const dalt = Math.round(t.pressureAltFt + 120 * (t.oatC - (15 - 2 * (t.pressureAltFt / 1000))));
   ctx.fillText(String(dalt), altX + altW - 4, baroY + 41);
+
+  // Amber XPDR STBY CAS pill (exact 01_full_pfd.png positioning below DALT!)
+  if (t.radios.xpdrMode === 'STBY' || t.radios.xpdrMode === 'OFF') {
+    const casY = baroY + 58;
+    drawRoundedRect(ctx, altX, casY, altW + vsiW * 0.5, 20, 5);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fill();
+    ctx.fillStyle = '#ffbe00';
+    ctx.font = `700 11px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(`XPDR ${t.radios.xpdrMode}`, altX + (altW + vsiW * 0.5) * 0.5, casY + 10.5);
+  }
 
   // Chamfered VSI Tape docked on right edge of Altimeter (exact AXIS cutout shape!)
   const vsHalfH = tapeH * 0.44;
