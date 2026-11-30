@@ -212,10 +212,11 @@ export function renderSvtLayer(
   const nearestApt = world.navdata.airports.find((a) => (a.distanceNm ?? 99) < 1.5 && a.runways.length > 0);
   const aptBaseElev = nearestApt ? nearestApt.elevFt : groundUnderAc;
 
-  // Ensure realistic eye-height above the ground/runway (~12 ft in a C172/C182) even with baro mismatch
+  // Authentic cockpit eye height (~7.5 ft above runway pavement on ground; smooth AGL climb transition)
+  const aglEyeFt = telemetry.onGround ? 7.5 : Math.max(7.5, telemetry.radarAltFt + 3.5);
   const eyeAltFt = telemetry.onGround
-    ? Math.max(telemetry.indicatedAltFt + 8, groundUnderAc + 14, aptBaseElev + 14)
-    : Math.max(telemetry.indicatedAltFt, groundUnderAc + 12);
+    ? Math.max(groundUnderAc + 7.5, aptBaseElev + 7.5)
+    : Math.max(telemetry.indicatedAltFt, groundUnderAc + aglEyeFt);
 
   // =========================================================================
   // 1. SMOOTH PER-PIXEL VOXELSPACE HEIGHTFIELD TERRAIN (Zero Blocky Quads!)
@@ -333,7 +334,7 @@ export function renderSvtLayer(
   }
 
   // =========================================================================
-  // 2. TRUE 3D WORLD-SPACE RUNWAYS (With 3D Dashed Centerlines & Clean Ground Alignment!)
+  // 2. TRUE 3D WORLD-SPACE RUNWAYS (Survey-Grade FAA Centerlines, Piano Keys & Dashes!)
   // =========================================================================
   const airports = world.navdata.airports;
   const toRelEnu = (lat: number, lon: number, elevFt: number) => {
@@ -342,91 +343,130 @@ export function renderSvtLayer(
     return { eastFt, upFt: elevFt - eyeAltFt, northFt };
   };
 
+  interface RunwayRenderJob {
+    pLe: { eastFt: number; upFt: number; northFt: number };
+    pHe: { eastFt: number; upFt: number; northFt: number };
+    widthFt: number;
+    distToCenterlineFt: number;
+  }
+  const runwayJobs: RunwayRenderJob[] = [];
+
   for (const apt of airports) {
     if ((apt.distanceNm ?? 99) > 10 || apt.runways.length === 0) continue;
     const rawRwyElev = apt.elevFt || sampleBestElevFt(world, apt.lat, apt.lon);
-    // Keep runway surface strictly below eye height when on ground or very close
+    // On the ground at this airport, lock runway plane precisely 7.5 ft below cockpit eye!
+    const isLocalApt = (apt.distanceNm ?? 99) < 1.5;
     const rwyElev =
-      telemetry.onGround || (apt.distanceNm ?? 99) < 1.5
-        ? Math.min(rawRwyElev, eyeAltFt - 12)
-        : rawRwyElev;
+      telemetry.onGround && isLocalApt
+        ? eyeAltFt - 7.5
+        : isLocalApt
+          ? Math.min(rawRwyElev, eyeAltFt - aglEyeFt)
+          : rawRwyElev;
 
     for (const rwy of apt.runways) {
       const pLe = toRelEnu(rwy.leLat, rwy.leLon, rwyElev);
       const pHe = toRelEnu(rwy.heLat, rwy.heLon, rwyElev);
-
       const dx = pHe.eastFt - pLe.eastFt;
       const dz = pHe.northFt - pLe.northFt;
       const len = Math.hypot(dx, dz);
       if (len < 300) continue;
-      const halfW = Math.max(32, Math.min(110, rwy.widthFt * 0.5));
-      const perpE = (-dz / len) * halfW;
-      const perpN = (dx / len) * halfW;
+      // Compute distance from aircraft (0,0) to closest point on runway segment for clean painter's sort
+      const projT = Math.max(0, Math.min(1, (-pLe.eastFt * dx - pLe.northFt * dz) / (len * len)));
+      const distToCenterlineFt = Math.hypot(pLe.eastFt + dx * projT, pLe.northFt + dz * projT);
+      runwayJobs.push({ pLe, pHe, widthFt: rwy.widthFt, distToCenterlineFt });
+    }
+  }
 
-      const camCorners = [
-        toCameraSpace(pLe.eastFt + perpE, pLe.upFt, pLe.northFt + perpN, cosH, sinH, cosP, sinP, cosB, sinB),
-        toCameraSpace(pLe.eastFt - perpE, pLe.upFt, pLe.northFt - perpN, cosH, sinH, cosP, sinP, cosB, sinB),
-        toCameraSpace(pHe.eastFt - perpE, pHe.upFt, pHe.northFt - perpN, cosH, sinH, cosP, sinP, cosB, sinB),
-        toCameraSpace(pHe.eastFt + perpE, pHe.upFt, pHe.northFt + perpN, cosH, sinH, cosP, sinP, cosB, sinB),
-      ];
-      const clipped = clipPolyNearPlane(camCorners, 45);
-      if (clipped.length < 3) continue;
+  // Draw distant / crossing runways first, and the runway we're currently ON last (on top)!
+  runwayJobs.sort((a, b) => b.distToCenterlineFt - a.distToCenterlineFt);
 
-      ctx.save();
-      ctx.fillStyle = '#262b32';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (let i = 0; i < clipped.length; i++) {
-        const pt = clipped[i];
-        const sx = cx + (pt.x * focalPx) / pt.z;
-        const sy = adiCy - (pt.y * focalPx) / pt.z;
-        if (i === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+  const RWY_NEAR_Z = 8;
+  for (const job of runwayJobs) {
+    const { pLe, pHe } = job;
+    const dx = pHe.eastFt - pLe.eastFt;
+    const dz = pHe.northFt - pLe.northFt;
+    const len = Math.hypot(dx, dz);
+    const halfW = Math.max(28, Math.min(110, job.widthFt * 0.5));
+    const perpE = (-dz / len) * halfW;
+    const perpN = (dx / len) * halfW;
 
-      // True 3D world-space centerline dashes (120 ft white dash every 200 ft)
-      const stepCount = Math.min(30, Math.floor(len / 200));
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.lineWidth = 1.3;
-      for (let s = 1; s < stepCount; s++) {
-        const t0 = (s * 200) / len;
-        const t1 = Math.min(0.96, (s * 200 + 110) / len);
-        const aCam = toCameraSpace(
-          pLe.eastFt + dx * t0,
-          pLe.upFt,
-          pLe.northFt + dz * t0,
-          cosH,
-          sinH,
-          cosP,
-          sinP,
-          cosB,
-          sinB
+    const projectCam = (e: number, u: number, n: number) =>
+      toCameraSpace(e, u, n, cosH, sinH, cosP, sinP, cosB, sinB);
+
+    const camCorners = [
+      projectCam(pLe.eastFt + perpE, pLe.upFt, pLe.northFt + perpN),
+      projectCam(pLe.eastFt - perpE, pLe.upFt, pLe.northFt - perpN),
+      projectCam(pHe.eastFt - perpE, pHe.upFt, pHe.northFt - perpN),
+      projectCam(pHe.eastFt + perpE, pHe.upFt, pHe.northFt + perpN),
+    ];
+    const clipped = clipPolyNearPlane(camCorners, RWY_NEAR_Z);
+    if (clipped.length < 3) continue;
+
+    ctx.save();
+    ctx.fillStyle = '#252a30';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < clipped.length; i++) {
+      const pt = clipped[i];
+      const sx = cx + (pt.x * focalPx) / pt.z;
+      const sy = adiCy - (pt.y * focalPx) / pt.z;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Threshold white piano-key bars at both runway ends (when visible ahead)
+    const drawThresholdBars = (endPt: { eastFt: number; upFt: number; northFt: number }, dirSign: number) => {
+      const barStart = 20;
+      const barEnd = Math.min(140, len * 0.08);
+      for (const frac of [-0.72, -0.44, -0.18, 0.18, 0.44, 0.72]) {
+        const offE = perpE * frac;
+        const offN = perpN * frac;
+        const a = projectCam(
+          endPt.eastFt + offE + (dx / len) * dirSign * barStart,
+          endPt.upFt,
+          endPt.northFt + offN + (dz / len) * dirSign * barStart
         );
-        const bCam = toCameraSpace(
-          pLe.eastFt + dx * t1,
-          pLe.upFt,
-          pLe.northFt + dz * t1,
-          cosH,
-          sinH,
-          cosP,
-          sinP,
-          cosB,
-          sinB
+        const b = projectCam(
+          endPt.eastFt + offE + (dx / len) * dirSign * barEnd,
+          endPt.upFt,
+          endPt.northFt + offN + (dz / len) * dirSign * barEnd
         );
-        const seg = clipPolyNearPlane([aCam, bCam], 45);
+        const seg = clipPolyNearPlane([a, b], RWY_NEAR_Z);
         if (seg.length >= 2) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(cx + (seg[0].x * focalPx) / seg[0].z, adiCy - (seg[0].y * focalPx) / seg[0].z);
           ctx.lineTo(cx + (seg[1].x * focalPx) / seg[1].z, adiCy - (seg[1].y * focalPx) / seg[1].z);
           ctx.stroke();
         }
       }
-      ctx.restore();
+    };
+    drawThresholdBars(pLe, 1);
+    drawThresholdBars(pHe, -1);
+
+    // True 3D world-space centerline dashes (120 ft white dash every 200 ft)
+    const stepCount = Math.min(34, Math.floor(len / 200));
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 1.5;
+    for (let s = 1; s < stepCount; s++) {
+      const t0 = (s * 200) / len;
+      const t1 = Math.min(0.95, (s * 200 + 115) / len);
+      const aCam = projectCam(pLe.eastFt + dx * t0, pLe.upFt, pLe.northFt + dz * t0);
+      const bCam = projectCam(pLe.eastFt + dx * t1, pLe.upFt, pLe.northFt + dz * t1);
+      const seg = clipPolyNearPlane([aCam, bCam], RWY_NEAR_Z);
+      if (seg.length >= 2) {
+        ctx.beginPath();
+        ctx.moveTo(cx + (seg[0].x * focalPx) / seg[0].z, adiCy - (seg[0].y * focalPx) / seg[0].z);
+        ctx.lineTo(cx + (seg[1].x * focalPx) / seg[1].z, adiCy - (seg[1].y * focalPx) / seg[1].z);
+        ctx.stroke();
+      }
     }
+    ctx.restore();
   }
 
   // =========================================================================

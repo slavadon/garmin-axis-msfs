@@ -303,9 +303,27 @@ export class AxisBridgeServer {
       const base = this.navdata.queryNearby(lat, lon, radiusNm, maxAirports, maxNavaids);
       void this.airspaceFixes
         .queryNearby(lat, lon, Math.min(45, radiusNm))
-        .then(({ airspaces, fixes }) => {
+        .then(({ airspaces, fixes, runways: faaRunways }) => {
+          // Upgrade US airport runway thresholds with sub-foot survey-grade FAA ADDS coordinates
+          const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+          const upgradedAirports =
+            faaRunways.length > 0
+              ? base.airports.map((apt) => {
+                  if (apt.type === 'heliport') return apt;
+                  const matched = faaRunways.filter((fr) => {
+                    const dNm = Math.hypot((fr.centerLat - apt.lat) * 60, (fr.centerLon - apt.lon) * 60 * cosLat);
+                    return dNm < 0.85;
+                  });
+                  if (matched.length === 0) return apt;
+                  return {
+                    ...apt,
+                    runways: matched.map(({ centerLat: _la, centerLon: _lo, ...rwy }) => rwy),
+                  };
+                })
+              : base.airports;
+
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ...base, airspaces, fixes }));
+          res.end(JSON.stringify({ ...base, airports: upgradedAirports, airspaces, fixes }));
         })
         .catch(() => {
           res.writeHead(200, { 'Content-Type': 'application/json' });
