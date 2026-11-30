@@ -444,16 +444,16 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact overlay_split.png Alignment!)
+  // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact 02_split_pfd.png Alignment!)
   // =========================================================================
-  const marginX = Math.max(16, width * 0.044);
-  const tapeW = Math.max(88, Math.min(108, width * 0.184));
-  const tapeTop = Math.max(40, height * 0.072);
+  const marginX = Math.max(14, Math.min(20, width * 0.032));
+  const tapeW = Math.max(88, Math.min(106, width * 0.186));
+  const tapeTop = Math.max(38, height * 0.068);
   const headerH = 26;
-  const tapeH = Math.max(220, height * 0.515);
+  const tapeH = Math.max(210, height * 0.436);
   const tapeMidY = adiCy; // Align airspeed & altimeter centers EXACTLY with the horizon line!
   const iasBodyY = tapeTop + headerH;
-  const pxPerKt = tapeH / 62;
+  const pxPerKt = tapeH / 54;
 
   // Selected IAS rounded header (borderless satin dark pill)
   ctx.save();
@@ -633,117 +633,184 @@ export function renderPfwCanvas(
   ctx.restore();
   ctx.restore();
 
-  // TAS / GS dark footer under airspeed tape (borderless Garmin glass)
+  // TAS / GS dark footer under airspeed tape (Exact 02_split_pfd.png: height 42px)
   const iasFooterY = iasBodyY + tapeH;
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-  ctx.fillRect(marginX, iasFooterY, tapeW, 34);
-  ctx.font = `600 11.5px ${FONT}`;
+  const iasFooterH = 42;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.74)';
+  ctx.fillRect(marginX, iasFooterY, tapeW, iasFooterH);
+  ctx.font = `600 12.5px ${FONT}`;
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#c0c5cc';
+  ctx.fillStyle = '#cfd4dc';
   ctx.textAlign = 'left';
-  ctx.fillText('TAS', marginX + 5, iasFooterY + 10);
-  ctx.fillText('GS', marginX + 5, iasFooterY + 25);
+  ctx.fillText('TAS', marginX + 5, iasFooterY + 12);
+  ctx.fillText('GS', marginX + 5, iasFooterY + 31);
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'right';
-  ctx.font = `700 13px ${FONT}`;
-  ctx.fillText(String(Math.round(t.tasKt)), marginX + tapeW - 5, iasFooterY + 10);
-  ctx.fillText(String(Math.round(t.groundSpeedKt)), marginX + tapeW - 5, iasFooterY + 25);
+  ctx.font = `700 15.5px ${FONT}`;
+  ctx.fillText(String(Math.round(t.tasKt)), marginX + tapeW - 6, iasFooterY + 12);
+  ctx.fillText(String(Math.round(t.groundSpeedKt)), marginX + tapeW - 6, iasFooterY + 31);
 
-  // Wind Box directly below TAS/GS (borderless Garmin glass)
-  const windBoxY = iasFooterY + 38;
-  drawRoundedRect(ctx, marginX, windBoxY, tapeW, 32, 5);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
+  // METAR °M / Wind Box directly below TAS/GS (Exact 02_split_pfd.png: 83px wide x 72px tall!)
+  const windBoxY = iasFooterY + iasFooterH + 5;
+  const windBoxW = Math.round(tapeW * 0.80);
+  const windBoxH = 72;
+  drawRoundedRect(ctx, marginX, windBoxY, windBoxW, windBoxH, 5);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
   ctx.fill();
 
+  // Header strip ("METAR °M" on ground / "WIND" airborne) + crisp divider
+  ctx.fillStyle = '#d0d5dd';
+  ctx.font = `600 11px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(t.onGround ? 'METAR °M' : 'WIND', marginX + windBoxW * 0.5, windBoxY + 11);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.fillRect(marginX + 3, windBoxY + 21, windBoxW - 6, 1);
+
   if (t.windSpeedKt < 2) {
-    ctx.fillStyle = '#e4e8ee';
-    ctx.font = `600 11px ${FONT}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `600 15.5px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText('Calm Wind', marginX + tapeW * 0.5, windBoxY + 15);
+    ctx.fillText('Calm', marginX + windBoxW * 0.5, windBoxY + 39);
+    ctx.fillText('Wind', marginX + windBoxW * 0.5, windBoxY + 57);
   } else {
     const relWind = normalizeDeltaDeg(t.windDirTrueDeg + 180, t.headingTrueDeg);
     ctx.save();
-    ctx.translate(marginX + 18, windBoxY + 15);
+    ctx.translate(marginX + 20, windBoxY + 46);
     ctx.rotate(relWind * DEG2RAD);
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(0, 8);
-    ctx.lineTo(0, -8);
-    ctx.lineTo(-4, -3);
-    ctx.moveTo(0, -8);
-    ctx.lineTo(4, -3);
+    ctx.moveTo(0, 10);
+    ctx.lineTo(0, -10);
+    ctx.lineTo(-4.5, -4);
+    ctx.moveTo(0, -10);
+    ctx.lineTo(4.5, -4);
     ctx.stroke();
     ctx.restore();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = `700 13px ${FONT}`;
+    ctx.font = `700 15px ${FONT}`;
     ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(t.windSpeedKt)}KT`, marginX + tapeW - 6, windBoxY + 15);
+    ctx.fillText(`${Math.round(t.windSpeedKt)}KT`, marginX + windBoxW - 6, windBoxY + 46);
   }
 
-  // Exact Garmin AXIS Flaps + Elevator Trim + Aileron Trim Mini Widget (below Calm Wind)
-  const trimY = windBoxY + 38;
-  const trimH = Math.min(82, height - trimY - 12);
-  if (trimH >= 52) {
+  // Exact Garmin AXIS Flaps + Elevator Trim + Aileron Trim Bounding Box (Exact 02_split_pfd.png!)
+  // Tucked tight to left edge (x = marginX - 10, width = 67px, height = 143px) so it NEVER touches HSI!
+  const trimX = Math.max(4, marginX - 10);
+  const trimW = 68;
+  const trimY = windBoxY + windBoxH + 7;
+  const trimH = Math.min(144, height - trimY - 8);
+  if (trimH >= 96) {
     ctx.save();
-    // Flaps track (left)
-    const fx = marginX + 18;
-    ctx.strokeStyle = '#c8cdd4';
-    ctx.lineWidth = 1.5;
+    // Dark semi-transparent rounded bounding box (exact trainer backdrop!)
+    drawRoundedRect(ctx, trimX, trimY, trimW, trimH, 5);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.70)';
+    ctx.fill();
+
+    const railTop = trimY + 21;
+    const railBot = trimY + trimH - 42;
+    const railLen = Math.max(36, railBot - railTop);
+
+    // Helper: crisp white home-plate pentagon pointer pointing RIGHT (for F and E)
+    const drawRightPointer = (tipX: number, cyPtr: number, letter: string) => {
+      const pw = 14;
+      const ph = 14;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(tipX, cyPtr);
+      ctx.lineTo(tipX - 5, cyPtr - ph * 0.5);
+      ctx.lineTo(tipX - pw, cyPtr - ph * 0.5);
+      ctx.lineTo(tipX - pw, cyPtr + ph * 0.5);
+      ctx.lineTo(tipX - 5, cyPtr + ph * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#000000';
+      ctx.font = `800 10.5px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(letter, tipX - pw * 0.58, cyPtr + 0.5);
+    };
+
+    // 1. Flaps vertical rail (left)
+    const fx = trimX + 18;
+    ctx.strokeStyle = '#d4d8df';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(fx, trimY + 10);
-    ctx.lineTo(fx, trimY + trimH - 16);
+    ctx.moveTo(fx - 5, railTop);
+    ctx.lineTo(fx, railTop);
+    ctx.lineTo(fx, railBot);
+    ctx.lineTo(fx - 5, railBot);
     ctx.stroke();
-    ctx.fillStyle = '#d0d5dd';
-    ctx.font = `600 9px ${FONT}`;
+
+    ctx.fillStyle = '#e0e4eb';
+    ctx.font = `600 11px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText('0', fx, trimY + 5);
-    ctx.fillText('30', fx, trimY + trimH - 8);
-    // White F pointer
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(fx - 12, trimY + 10, 10, 11);
-    ctx.fillStyle = '#000000';
-    ctx.font = `700 9px ${FONT}`;
-    ctx.fillText('F', fx - 7, trimY + 16);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('0', fx - 2, trimY + 11);
+    ctx.fillText('30', fx - 2, railBot + 11);
+    drawRightPointer(fx - 1, railTop + 2, 'F');
 
-    // Elevator trim track (right) with green takeoff band
-    const ex = marginX + tapeW - 14;
-    const trackLen = trimH - 26;
-    ctx.strokeStyle = '#c8cdd4';
+    // 2. Elevator trim vertical rail (right) with bright green takeoff band
+    const ex = trimX + 52;
+    ctx.strokeStyle = '#d4d8df';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(ex, trimY + 10);
-    ctx.lineTo(ex, trimY + 10 + trackLen);
+    ctx.moveTo(ex - 9, railTop);
+    ctx.lineTo(ex, railTop);
+    ctx.lineTo(ex, railBot);
+    ctx.lineTo(ex - 9, railBot);
     ctx.stroke();
-    ctx.fillStyle = '#00d400';
-    ctx.fillRect(ex - 3, trimY + 10 + trackLen * 0.36, 3, trackLen * 0.28);
-    ctx.fillStyle = '#d0d5dd';
-    ctx.font = `600 8.5px ${FONT}`;
-    ctx.fillText('DN', ex, trimY + 5);
-    ctx.fillText('UP', ex, trimY + trimH - 8);
 
-    const trimFrac = Math.max(0, Math.min(1, 0.5 + (t.controls.elevatorTrimPct / 100) * 0.45));
-    const ey = trimY + 10 + trimFrac * trackLen;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(ex - 13, ey - 5.5, 10, 11);
-    ctx.fillStyle = '#000000';
-    ctx.font = `700 9px ${FONT}`;
-    ctx.fillText('E', ex - 8, ey + 0.5);
+    // Green takeoff trim band along left side of rail
+    ctx.fillStyle = '#00d800';
+    ctx.fillRect(ex - 5, railTop + railLen * 0.40, 4, railLen * 0.28);
 
-    // Aileron trim bar at bottom
-    const ay = trimY + trimH - 2;
-    ctx.strokeStyle = '#c8cdd4';
+    ctx.fillStyle = '#e0e4eb';
+    ctx.font = `600 10.5px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('DN', ex - 4, trimY + 11);
+    ctx.fillText('UP', ex - 4, railBot + 11);
+
+    const trimFrac = Math.max(0, Math.min(1, 0.54 + (t.controls.elevatorTrimPct / 100) * 0.44));
+    const ey = railTop + trimFrac * railLen;
+    drawRightPointer(ex - 1, ey, 'E');
+
+    // 3. Aileron trim horizontal U-bracket rail (bottom) + upward-pointing pentagon [A]
+    const ay = trimY + trimH - 7;
+    const axL = trimX + 5;
+    const axR = trimX + trimW - 5;
+    ctx.strokeStyle = '#d4d8df';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(marginX + 6, ay - 6);
-    ctx.lineTo(marginX + 6, ay);
-    ctx.lineTo(marginX + tapeW - 6, ay);
-    ctx.lineTo(marginX + tapeW - 6, ay - 6);
+    ctx.moveTo(axL, ay - 9);
+    ctx.lineTo(axL, ay);
+    ctx.lineTo(axR, ay);
+    ctx.lineTo(axR, ay - 9);
     ctx.stroke();
-    const aMid = marginX + tapeW * 0.5;
+
+    const aMid = (axL + axR) * 0.5;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(aMid - 5, ay - 11, 10, 10);
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(aMid, ay - 1);
+    ctx.lineTo(aMid - 6.5, ay - 6);
+    ctx.lineTo(aMid - 6.5, ay - 16);
+    ctx.lineTo(aMid + 6.5, ay - 16);
+    ctx.lineTo(aMid + 6.5, ay - 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#000000';
-    ctx.fillText('A', aMid, ay - 5.5);
+    ctx.font = `800 10px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('A', aMid, ay - 10);
     ctx.restore();
   }
   ctx.restore();
