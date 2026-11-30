@@ -277,6 +277,17 @@ export class AxisBridgeServer {
       return;
     }
 
+    if (reqUrl.pathname === '/api/navdata/search') {
+      const state = this.engine.getState();
+      const q = reqUrl.searchParams.get('q') ?? '';
+      const lat = parseFloat(reqUrl.searchParams.get('lat') ?? String(state.telemetry.latDeg));
+      const lon = parseFloat(reqUrl.searchParams.get('lon') ?? String(state.telemetry.lonDeg));
+      const results = this.navdata.search(q, lat, lon, 16);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ results }));
+      return;
+    }
+
     if (reqUrl.pathname === '/api/navdata/nearby') {
       const state = this.engine.getState();
       const lat = parseFloat(reqUrl.searchParams.get('lat') ?? String(state.telemetry.latDeg));

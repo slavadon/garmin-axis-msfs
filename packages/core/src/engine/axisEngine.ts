@@ -8,9 +8,11 @@ import {
   type SimTelemetry,
   type TransponderMode,
   createDefaultConfig,
+  createEmptyFlightPlan,
   createInitialTelemetry,
 } from '@axis/protocol';
 import { AIRFRAME_PROFILES, toAirframeSummary } from '../airframes/profiles.js';
+import { FlightPlanEngine } from '../fms/flightPlanEngine.js';
 
 export type SimWriteEvent =
   | { type: 'COM_SWAP'; radio: 1 | 2 }
@@ -88,6 +90,7 @@ function buildDisplayStates(config: AxisSystemConfig): Record<DisplayId, Display
  */
 export class AxisEngine {
   private state: AxisState;
+  private readonly fpl = new FlightPlanEngine();
   private readonly onSimWrite?: (event: SimWriteEvent) => void;
   private lastMenuPressMs: Record<DisplayId, number> = { GDU1: 0, GDU2: 0 };
 
@@ -124,6 +127,7 @@ export class AxisEngine {
         fdPitchDeg: 0,
         fdBankDeg: 0,
       },
+      flightPlan: createEmptyFlightPlan(),
       displays: buildDisplayStates(config),
       alerts: [],
     };
@@ -155,8 +159,27 @@ export class AxisEngine {
       this.state.bugs.baroInHg = Number(telemetry.baroInHg.toFixed(2));
     }
 
+    const prevLegIdx = this.state.flightPlan.activeLegIndex;
+    const prevDis = this.state.flightPlan.nav.disNm;
+    const prevDtk = this.state.flightPlan.nav.dtkDeg;
+    this.state.flightPlan = this.fpl.update(telemetry, this.state.serverTimeMs);
+
+    // Sync selectedCourseDeg to active GPS DTK when not in OBS mode
+    if (
+      this.state.cdiSource === 'GPS' &&
+      !this.state.flightPlan.obsActive &&
+      this.state.flightPlan.nav.dtkDeg !== null
+    ) {
+      this.state.bugs.selectedCourseDeg = this.state.flightPlan.nav.dtkDeg;
+    }
+
+    const fplChanged =
+      prevLegIdx !== this.state.flightPlan.activeLegIndex ||
+      prevDis !== this.state.flightPlan.nav.disNm ||
+      prevDtk !== this.state.flightPlan.nav.dtkDeg;
+
     const alertsChanged = this.evaluateAlerts(telemetry);
-    return prevConnected !== telemetry.simConnected || alertsChanged;
+    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged;
   }
 
   public applyCommand(command: DisplayCommand): AxisState {
@@ -241,7 +264,12 @@ export class AxisEngine {
               this.state.bugs.baroInHg = nextBaro;
               this.emitSimWrite({ type: 'BARO_SET_INHG', baroInHg: nextBaro });
             } else {
-              this.state.bugs.selectedCourseDeg = wrapHeading(this.state.bugs.selectedCourseDeg + steps);
+              const nextCrs = wrapHeading(this.state.bugs.selectedCourseDeg + steps);
+              this.state.bugs.selectedCourseDeg = nextCrs;
+              if (this.state.flightPlan.obsActive) {
+                this.fpl.setObsCourse(nextCrs);
+                this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+              }
             }
           }
         }
@@ -414,6 +442,93 @@ export class AxisEngine {
 
       case 'ALERT_ACK_ALL': {
         this.state.alerts = this.state.alerts.map((a) => ({ ...a, acknowledged: true }));
+        break;
+      }
+
+      case 'FPL_DIRECT_TO': {
+        this.fpl.directTo(
+          command.waypoint,
+          this.state.telemetry.latDeg,
+          this.state.telemetry.lonDeg,
+          command.inboundCourseDeg
+        );
+        this.state.cdiSource = 'GPS';
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (this.state.flightPlan.nav.dtkDeg !== null) {
+          this.state.bugs.selectedCourseDeg = this.state.flightPlan.nav.dtkDeg;
+        }
+        break;
+      }
+
+      case 'FPL_APPEND_WAYPOINT': {
+        this.fpl.appendWaypoint(command.waypoint, this.state.telemetry.latDeg, this.state.telemetry.lonDeg);
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_INSERT_WAYPOINT': {
+        this.fpl.insertWaypoint(
+          command.index,
+          command.waypoint,
+          this.state.telemetry.latDeg,
+          this.state.telemetry.lonDeg
+        );
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_DELETE_WAYPOINT': {
+        this.fpl.deleteWaypoint(command.uid);
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_ACTIVATE_LEG': {
+        this.fpl.activateLeg(command.index, this.state.telemetry.latDeg, this.state.telemetry.lonDeg);
+        this.state.cdiSource = 'GPS';
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_SET_ALT_CONSTRAINT': {
+        this.fpl.setAltitudeConstraint(command.uid, command.altitudeFt);
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_INVERT': {
+        this.fpl.invert();
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_CLEAR': {
+        this.fpl.clear();
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_TOGGLE_OBS': {
+        this.fpl.toggleObs(this.state.bugs.selectedCourseDeg);
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_TOGGLE_SUSP': {
+        this.fpl.toggleSusp();
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'FPL_LOAD_PROCEDURE': {
+        this.fpl.loadProcedure(
+          command.procedureName,
+          command.waypoints,
+          this.state.telemetry.latDeg,
+          this.state.telemetry.lonDeg,
+          command.activate
+        );
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
         break;
       }
 

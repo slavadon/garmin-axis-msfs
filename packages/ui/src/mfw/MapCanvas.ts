@@ -443,93 +443,51 @@ export function renderMovingMapCanvas(
   }
 
   // =========================================================================
-  // 4. REAL FAA 5-LETTER IFR WAYPOINTS / FIXES (Cyan Triangles + Labels!)
-  // =========================================================================
-  const fixes = world.navdata.fixes ?? [];
-  if (view.rangeNm <= 20) {
-    const maxFixes = view.rangeNm <= 5 ? 45 : 24;
-    let drawnFixes = 0;
-    for (const fix of fixes) {
-      if (drawnFixes >= maxFixes) break;
-      const p = mapLatLonToScreen(fix.lat, fix.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
-      if (p.x < 12 || p.x > width - 12 || p.y < 12 || p.y > height - 12) continue;
-      drawnFixes++;
+  // Screen-space collision box list so labels NEVER pile up on compact or wide-range maps
+  const isCompact = height < 260;
+  const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+  const tryPlaceBox = (x: number, y: number, w: number, h: number): boolean => {
+    const x1 = x - w * 0.5;
+    const y1 = y - h * 0.5;
+    const x2 = x + w * 0.5;
+    const y2 = y + h * 0.5;
+    for (const b of placedBoxes) {
+      if (x1 < b.x2 && x2 > b.x1 && y1 < b.y2 && y2 > b.y1) return false;
+    }
+    placedBoxes.push({ x1, y1, x2, y2 });
+    return true;
+  };
 
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.fillStyle = '#00e5ff';
-      ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(0, -4.5);
-      ctx.lineTo(4.2, 3.5);
-      ctx.lineTo(-4.2, 3.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.font = `700 9.5px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
-      ctx.lineWidth = 2.8;
-      ctx.strokeText(fix.ident, 0, -6);
-      ctx.fillStyle = '#d4f8ff';
-      ctx.fillText(fix.ident, 0, -6);
-      ctx.restore();
+  // Reserve active FPL waypoint screen boxes first so route labels ALWAYS win priority
+  const activeFplIdents = new Set<string>();
+  if (state.flightPlan && state.flightPlan.waypoints.length > 0) {
+    for (const wp of state.flightPlan.waypoints) {
+      activeFplIdents.add(wp.ident);
+      const p = mapLatLonToScreen(wp.lat, wp.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      if (p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height) {
+        placedBoxes.push({ x1: p.x - 24, y1: p.y - 22, x2: p.x + 24, y2: p.y + 8 });
+      }
     }
   }
 
   const features: RenderedMapFeature[] = [];
 
   // =========================================================================
-  // 5. VOR / VORTAC / NDB NAVAIDS
-  // =========================================================================
-  for (const nav of world.navdata.navaids) {
-    const p = mapLatLonToScreen(nav.lat, nav.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
-    if (p.x < -30 || p.x > width + 30 || p.y < -30 || p.y > height + 30) continue;
-
-    features.push({ kind: 'NAVAID', x: p.x, y: p.y, lat: nav.lat, lon: nav.lon, label: nav.ident, navaid: nav });
-
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.strokeStyle = '#00e5ff';
-    ctx.fillStyle = 'rgba(0, 40, 80, 0.85)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = i * 60 * DEG2RAD;
-      const hx = Math.cos(a) * 6.5;
-      const hy = Math.sin(a) * 6.5;
-      if (i === 0) ctx.moveTo(hx, hy);
-      else ctx.lineTo(hx, hy);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#00e5ff';
-    ctx.beginPath();
-    ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.font = `700 10.5px ${FONT}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
-    ctx.lineWidth = 3;
-    ctx.strokeText(nav.ident, 9, 0);
-    ctx.fillStyle = '#8ef4ff';
-    ctx.fillText(nav.ident, 9, 0);
-    ctx.restore();
-  }
-
-  // =========================================================================
-  // 6. AIRPORTS & CLOSE-ZOOM SCALED RUNWAYS
+  // 4. AIRPORTS & CLOSE-ZOOM SCALED RUNWAYS (Towered/Large prioritized!)
   // =========================================================================
   const showRunways = view.rangeNm <= 6;
+  const sortedAirports = [...world.navdata.airports].sort((a, b) => {
+    const score = (x: typeof a) =>
+      (activeFplIdents.has(x.ident) ? 100 : 0) +
+      (x.type === 'large' ? 40 : x.type === 'medium' ? 25 : x.towered ? 20 : x.type === 'heliport' ? -10 : 5);
+    return score(b) - score(a);
+  });
 
-  for (const apt of world.navdata.airports) {
-    if (apt.type === 'heliport' && view.rangeNm > 4) continue;
+  for (const apt of sortedAirports) {
+    if (apt.type === 'heliport' && (view.rangeNm > 4 || isCompact)) continue;
+    if (isCompact && view.rangeNm >= 10 && !apt.towered && apt.type === 'small' && !activeFplIdents.has(apt.ident)) {
+      continue;
+    }
 
     const p = mapLatLonToScreen(apt.lat, apt.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
     if (p.x < -40 || p.x > width + 40 || p.y < -40 || p.y > height + 40) continue;
@@ -580,10 +538,17 @@ export function renderMovingMapCanvas(
       }
     }
 
+    const r = apt.type === 'heliport' ? 5.5 : apt.type === 'large' ? 8.5 : 7;
+    const isRouteWpt = activeFplIdents.has(apt.ident);
+    const labelAllowed =
+      !isRouteWpt && (apt.type !== 'heliport' || view.rangeNm <= 2.5) && tryPlaceBox(p.x, p.y - r - 9, 44, 15);
+
+    // Skip drawing tiny unlabeled background airports if screen is already dense on compact view
+    if (!labelAllowed && !isRouteWpt && isCompact && !apt.towered) continue;
+
     ctx.save();
     ctx.translate(p.x, p.y);
     const col = apt.towered ? '#2986ff' : '#d633a8';
-    const r = apt.type === 'heliport' ? 5.5 : apt.type === 'large' ? 8.5 : 7;
 
     if (apt.type === 'heliport') {
       ctx.fillStyle = '#b8288f';
@@ -637,7 +602,7 @@ export function renderMovingMapCanvas(
       ctx.restore();
     }
 
-    if (apt.type !== 'heliport' || view.rangeNm <= 2.5) {
+    if (labelAllowed) {
       ctx.font = `700 11px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
@@ -646,6 +611,165 @@ export function renderMovingMapCanvas(
       ctx.strokeText(apt.ident, 0, -r - 4);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(apt.ident, 0, -r - 4);
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 5. VOR / VORTAC / NDB NAVAIDS
+  // =========================================================================
+  for (const nav of world.navdata.navaids) {
+    const p = mapLatLonToScreen(nav.lat, nav.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+    if (p.x < -30 || p.x > width + 30 || p.y < -30 || p.y > height + 30) continue;
+
+    features.push({ kind: 'NAVAID', x: p.x, y: p.y, lat: nav.lat, lon: nav.lon, label: nav.ident, navaid: nav });
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.strokeStyle = '#00e5ff';
+    ctx.fillStyle = 'rgba(0, 40, 80, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = i * 60 * DEG2RAD;
+      const hx = Math.cos(a) * 6.5;
+      const hy = Math.sin(a) * 6.5;
+      if (i === 0) ctx.moveTo(hx, hy);
+      else ctx.lineTo(hx, hy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#00e5ff';
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!activeFplIdents.has(nav.ident) && tryPlaceBox(p.x + 22, p.y, 34, 14)) {
+      ctx.font = `700 10.5px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(nav.ident, 9, 0);
+      ctx.fillStyle = '#8ef4ff';
+      ctx.fillText(nav.ident, 9, 0);
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 6. REAL FAA 5-LETTER IFR WAYPOINTS / FIXES (Collision-Decluttered!)
+  // =========================================================================
+  const fixes = world.navdata.fixes ?? [];
+  if (view.rangeNm <= (isCompact ? 8 : 20)) {
+    const maxFixes = isCompact ? 8 : view.rangeNm <= 5 ? 36 : 18;
+    let drawnFixes = 0;
+    for (const fix of fixes) {
+      if (drawnFixes >= maxFixes) break;
+      const p = mapLatLonToScreen(fix.lat, fix.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      if (p.x < 18 || p.x > width - 18 || p.y < 18 || p.y > height - 18) continue;
+      if (!tryPlaceBox(p.x, p.y - 9, 44, 16)) continue;
+      drawnFixes++;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = '#00e5ff';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, -4.5);
+      ctx.lineTo(4.2, 3.5);
+      ctx.lineTo(-4.2, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = `700 9.5px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+      ctx.lineWidth = 2.8;
+      ctx.strokeText(fix.ident, 0, -6);
+      ctx.fillStyle = '#d4f8ff';
+      ctx.fillText(fix.ident, 0, -6);
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // 6B. ACTIVE FLIGHT PLAN ROUTE & WAYPOINTS (Magenta Active Leg + White Legs!)
+  // =========================================================================
+  const fpl = state.flightPlan;
+  if (fpl && fpl.waypoints.length > 0 && fpl.activeLegIndex >= 0) {
+    ctx.save();
+    const wpts = fpl.waypoints;
+    const actIdx = fpl.activeLegIndex;
+
+    // Draw upcoming white legs first
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = Math.max(1, actIdx + 1); i < wpts.length; i++) {
+      const a = mapLatLonToScreen(wpts[i - 1].lat, wpts[i - 1].lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      const b = mapLatLonToScreen(wpts[i].lat, wpts[i].lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+
+    // Draw active leg in bold Garmin Magenta (#ff2df7) with dark outline
+    const toWp = wpts[actIdx];
+    const fromLL =
+      fpl.isDirectTo && fpl.directToOrigin
+        ? fpl.directToOrigin
+        : actIdx > 0
+          ? { lat: wpts[actIdx - 1].lat, lon: wpts[actIdx - 1].lon }
+          : { lat: t.latDeg, lon: t.lonDeg };
+    const pFrom = mapLatLonToScreen(fromLL.lat, fromLL.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+    const pTo = mapLatLonToScreen(toWp.lat, toWp.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(pFrom.x, pFrom.y);
+    ctx.lineTo(pTo.x, pTo.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ff2df7';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(pFrom.x, pFrom.y);
+    ctx.lineTo(pTo.x, pTo.y);
+    ctx.stroke();
+
+    // Draw flight plan waypoint markers + labels
+    for (let i = 0; i < wpts.length; i++) {
+      const w = wpts[i];
+      const p = mapLatLonToScreen(w.lat, w.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      const isAct = i === actIdx;
+      ctx.fillStyle = isAct ? '#ff2df7' : '#ffffff';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 6);
+      ctx.lineTo(p.x + 6, p.y);
+      ctx.lineTo(p.x, p.y + 6);
+      ctx.lineTo(p.x - 6, p.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = `700 11px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(0,0,0,0.92)';
+      ctx.lineWidth = 3.4;
+      ctx.strokeText(w.ident, p.x + 9, p.y);
+      ctx.fillStyle = isAct ? '#ff7aff' : '#ffffff';
+      ctx.fillText(w.ident, p.x + 9, p.y);
     }
     ctx.restore();
   }

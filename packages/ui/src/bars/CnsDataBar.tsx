@@ -202,8 +202,12 @@ export function CnsDataBar({
 
           <div class="axis-databar-cell">
             <span class="axis-databar-lbl">DTK to Next</span>
-            <span class="axis-databar-val">{padDeg(state.bugs.selectedCourseDeg)}°</span>
-            <span class="axis-databar-sub">{simTag}</span>
+            <span class="axis-databar-val">
+              {state.flightPlan.nav.dtkDeg !== null ? `${padDeg(state.flightPlan.nav.dtkDeg)}°` : '---°'}
+            </span>
+            <span class="axis-databar-sub">
+              {state.flightPlan.nav.activeIdent ?? simTag}
+            </span>
           </div>
 
           <div class="axis-databar-cell">

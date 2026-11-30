@@ -370,12 +370,53 @@ export function MovingMap({
               class="axis-pill-btn selected"
               style={{ padding: '5px 10px', fontSize: '11px' }}
               onClick={() => {
-                onCommand({ type: 'BUG_SET_CRS', courseDeg: selected.brgDeg });
-                onCommand({ type: 'CDI_CYCLE_SOURCE', source: 'GPS' });
+                onCommand({
+                  type: 'FPL_DIRECT_TO',
+                  waypoint: {
+                    ident: selected.airport?.ident ?? selected.navaid?.ident ?? 'USR',
+                    name: selected.airport?.name ?? selected.navaid?.name ?? selected.label,
+                    kind:
+                      selected.kind === 'AIRPORT'
+                        ? 'AIRPORT'
+                        : selected.kind === 'NAVAID'
+                          ? 'NAVAID'
+                          : 'USER',
+                    lat: selected.lat,
+                    lon: selected.lon,
+                    elevFt: selected.elevFt,
+                  },
+                });
                 setSelected(null);
               }}
             >
               D→ Direct-To
+            </button>
+
+            <button
+              type="button"
+              class="axis-pill-btn"
+              style={{ padding: '5px 10px', fontSize: '11px' }}
+              onClick={() => {
+                onCommand({
+                  type: 'FPL_APPEND_WAYPOINT',
+                  waypoint: {
+                    ident: selected.airport?.ident ?? selected.navaid?.ident ?? 'USR',
+                    name: selected.airport?.name ?? selected.navaid?.name ?? selected.label,
+                    kind:
+                      selected.kind === 'AIRPORT'
+                        ? 'AIRPORT'
+                        : selected.kind === 'NAVAID'
+                          ? 'NAVAID'
+                          : 'USER',
+                    lat: selected.lat,
+                    lon: selected.lon,
+                    elevFt: selected.elevFt,
+                  },
+                });
+                setSelected(null);
+              }}
+            >
+              + Add to FPL
             </button>
 
             {selected.airport && (selected.airport.towerMhz || selected.airport.ctafMhz) && (

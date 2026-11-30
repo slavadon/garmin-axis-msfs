@@ -771,6 +771,79 @@ export function renderPfwCanvas(
   ctx.fillStyle = 'rgba(0, 8, 22, 0.50)';
   ctx.fillRect(altX, altBodyY, altW, tapeH);
 
+  // VNAV / Glideslope Vertical Deviation Indicator (VDI) docked on LEFT edge of Altimeter tape!
+  const fplNav = state.flightPlan.nav;
+  if (fplNav.vdiDeflection !== null || (state.cdiSource === 'LOC1' && t.radios.nav1HasGs)) {
+    const vdiW = 16;
+    const vdiX = altX - vdiW - 2;
+    const vdiH = tapeH * 0.56;
+    const vdiTop = tapeMidY - vdiH * 0.5;
+    const isGs = state.cdiSource === 'LOC1' && t.radios.nav1HasGs;
+    const vdiDefl = isGs ? t.radios.nav1GsDeflection : fplNav.vdiDeflection ?? 0;
+    const vdiCol = isGs ? '#00ff00' : '#f265ff';
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 10, 26, 0.72)';
+    ctx.fillRect(vdiX, vdiTop, vdiW, vdiH);
+    // Top mode tag (V for VNAV, G for Glidepath/Glideslope)
+    ctx.fillStyle = vdiCol;
+    ctx.font = `700 11px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isGs ? 'G' : fplNav.cdiPhase === 'LPV' ? 'G' : 'V', vdiX + vdiW * 0.5, vdiTop - 9);
+
+    // 4 hollow white dots
+    for (const step of [-2, -1, 1, 2]) {
+      const dy = step * (vdiH * 0.21);
+      ctx.beginPath();
+      ctx.arc(vdiX + vdiW * 0.5, tapeMidY + dy, 3, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    // Center tick
+    ctx.strokeStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(vdiX + 3, tapeMidY);
+    ctx.lineTo(vdiX + vdiW - 3, tapeMidY);
+    ctx.stroke();
+
+    // Moving VDI chevron / diamond
+    const ptrY = tapeMidY - Math.max(-1, Math.min(1, vdiDefl)) * (vdiH * 0.42);
+    ctx.fillStyle = vdiCol;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(vdiX + 2, ptrY);
+    ctx.lineTo(vdiX + vdiW * 0.5, ptrY - 6);
+    ctx.lineTo(vdiX + vdiW - 2, ptrY);
+    ctx.lineTo(vdiX + vdiW * 0.5, ptrY + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Magenta VNAV Altitude Constraint Pill beside top Selected Altitude box (exact PFW_Navigation_Status!)
+  if (fplNav.nextConstraintAltFt !== null) {
+    const cText = `${Math.round(fplNav.nextConstraintAltFt)}FT`;
+    ctx.save();
+    ctx.font = `700 11px ${FONT}`;
+    const cw = ctx.measureText(cText).width + 10;
+    const cxBox = altX - cw - 4;
+    drawRoundedRect(ctx, cxBox, tapeTop + 3, cw, 20, 4);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = '#f265ff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#f265ff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cText, cxBox + cw * 0.5, tapeTop + 13);
+    ctx.restore();
+  }
+
   ctx.save();
   ctx.beginPath();
   ctx.rect(altX, altBodyY, altW, tapeH);
@@ -1174,17 +1247,28 @@ export function renderPfwCanvas(
   ctx.fill();
   ctx.stroke();
 
-  // TO/FROM triangle
-  ctx.beginPath();
-  ctx.moveTo(0, -drawR * 0.38);
-  ctx.lineTo(-7, -drawR * 0.25);
-  ctx.lineTo(7, -drawR * 0.25);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // TO/FROM triangle (points UP for TO, DOWN for FROM)
+  const nav = state.flightPlan.nav;
+  const toFromDir = state.cdiSource === 'GPS' ? (nav.toFrom === 'FROM' ? -1 : 1) : 1;
+  if (state.cdiSource !== 'GPS' || nav.toFrom !== 'NONE') {
+    ctx.beginPath();
+    ctx.moveTo(0, -toFromDir * drawR * 0.38);
+    ctx.lineTo(-7, -toFromDir * drawR * 0.25);
+    ctx.lineTo(7, -toFromDir * drawR * 0.25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
-  // Lateral Deviation Bar
-  const defl = state.cdiSource === 'GPS' ? 0 : t.radios.nav1CdiDeflection;
+  // Lateral Deviation Bar (driven by live FlightPlanEngine XTK / RNP in GPS mode!)
+  const defl =
+    state.cdiSource === 'GPS'
+      ? nav.activeIdent
+        ? nav.cdiDeflection
+        : 0
+      : state.cdiSource === 'VOR2'
+        ? t.radios.nav2CdiDeflection
+        : t.radios.nav1CdiDeflection;
   const barX = Math.max(-1, Math.min(1, defl)) * (drawR * 0.4);
   ctx.fillRect(barX - 2.5, -drawR * 0.42, 5, drawR * 0.84);
   ctx.strokeRect(barX - 2.5, -drawR * 0.42, 5, drawR * 0.84);
@@ -1219,24 +1303,43 @@ export function renderPfwCanvas(
 
   ctx.restore(); // end translate(cx, cardCy)
 
-  // Exact Garmin AXIS Lateral Deviation Bar ("o  NO DTK  o") cleanly above HSI heading box!
+  // Exact Garmin AXIS Lateral Deviation Bar ("o  NO DTK  o" or live CDI deflection!)
   const devBarW = 148;
   const devBarH = 18;
   ctx.save();
   drawRoundedRect(ctx, cx - devBarW * 0.5, latDevY - devBarH * 0.5, devBarW, devBarH, 4);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.60)';
   ctx.fill();
-  ctx.fillStyle = '#d4d8e0';
-  ctx.font = `600 10.5px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(state.cdiSource === 'GPS' ? 'NO DTK' : state.cdiSource, cx, latDevY + 0.5);
-  for (const dx of [-58, 58]) {
+  if (state.cdiSource === 'GPS' && !nav.activeIdent) {
+    ctx.fillStyle = '#d4d8e0';
+    ctx.font = `600 10.5px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('NO DTK', cx, latDevY + 0.5);
+    for (const dx of [-58, 58]) {
+      ctx.beginPath();
+      ctx.arc(cx + dx, latDevY, 3.2, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+  } else {
+    for (const step of [-2, -1, 1, 2]) {
+      ctx.beginPath();
+      ctx.arc(cx + step * 26, latDevY, 3, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    const latDefl = state.cdiSource === 'GPS' ? nav.cdiDeflection : t.radios.nav1CdiDeflection;
+    const dxPtr = Math.max(-1, Math.min(1, latDefl)) * 52;
+    ctx.fillStyle = cdiColor;
     ctx.beginPath();
-    ctx.arc(cx + dx, latDevY, 3.2, 0, Math.PI * 2);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
+    ctx.moveTo(cx + dxPtr, latDevY - 6);
+    ctx.lineTo(cx + dxPtr + 6, latDevY + 5);
+    ctx.lineTo(cx + dxPtr - 6, latDevY + 5);
+    ctx.closePath();
+    ctx.fill();
   }
   ctx.restore();
 
@@ -1292,33 +1395,82 @@ export function renderPfwCanvas(
   ctx.font = `700 17px ${FONT}`;
   ctx.fillText(`${padHeading(bugs.selectedCourseDeg)}°`, rightPillX + pillW * 0.5, pillY + 29);
 
-  // Bottom Navigation Source & Status Bar on HSI (Exact AXIS Style)
-  const navPillW = Math.min(230, hsiR * 1.9);
+  // Bottom Navigation Source, XTK & Active Leg Banner on HSI (Exact 07_fpl.png spacing!)
+  const navPillW = Math.min(266, Math.max(210, hsiR * 1.65));
   const navPillX = cx - navPillW * 0.5;
-  const navPillY = height - 24;
+  const navPillY = height - 22;
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
-  ctx.fillRect(navPillX, navPillY - 16, navPillW, 15);
+  // XTK pill tucked neatly above FMS bar when off-course >= 0.05 NM
+  if (state.cdiSource === 'GPS' && nav.activeIdent && Math.abs(nav.xtkNm) >= 0.05) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fillRect(cx - 56, navPillY - 36, 112, 16);
+    ctx.fillStyle = '#f265ff';
+    ctx.font = `700 10.5px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(`XTK  ${Math.abs(nav.xtkNm).toFixed(2)}NM`, cx, navPillY - 28);
+  }
+
+  // FMS / RNP / Active Leg bar
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.90)';
+  ctx.fillRect(navPillX, navPillY - 18, navPillW, 17);
   ctx.fillStyle = cdiColor;
   ctx.font = `700 11px ${FONT}`;
   ctx.textAlign = 'center';
+  const rnpTag = state.flightPlan.obsActive
+    ? 'FMS  OBS'
+    : state.flightPlan.suspended
+      ? 'FMS  SUSP'
+      : `FMS  RNP${nav.rnpNm.toFixed(2)}`;
+  const legLabel = nav.activeIdent
+    ? `  ·  ${state.flightPlan.isDirectTo ? 'D→ ' : `${nav.fromIdent ?? ''}→`}${nav.activeIdent}`
+    : '';
   ctx.fillText(
-    state.cdiSource === 'GPS' ? 'GPS1   RNP1.00' : `${state.cdiSource}   ACTIVE`,
+    state.cdiSource === 'GPS' ? `${rnpTag}${legLabel}` : `${state.cdiSource}   ACTIVE`,
     cx,
-    navPillY - 8
+    navPillY - 9.5
   );
 
+  // Clean single-line DIS / ETE / ETA footer matching 07_fpl.png
   ctx.fillStyle = '#000000';
-  ctx.fillRect(navPillX - 10, navPillY, navPillW + 20, 22);
-  ctx.strokeStyle = '#333333';
-  ctx.strokeRect(navPillX - 10, navPillY, navPillW + 20, 22);
-  ctx.font = `600 11px ${FONT}`;
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'left';
-  ctx.fillText(`OAT ${Math.round(t.oatC)}°C`, navPillX - 4, navPillY + 11);
-  ctx.fillStyle = cdiColor;
-  ctx.textAlign = 'right';
-  ctx.fillText(`TRK ${padHeading(t.trackTrueDeg)}°`, navPillX + navPillW + 4, navPillY + 11);
+  ctx.fillRect(navPillX - 16, navPillY, navPillW + 32, 22);
+  if (nav.activeIdent) {
+    const disStr = nav.disNm !== null ? `${nav.disNm.toFixed(1)}NM` : '----NM';
+    const eteStr =
+      nav.eteSec !== null
+        ? `${String(Math.floor(nav.eteSec / 60)).padStart(2, '0')}:${String(nav.eteSec % 60).padStart(2, '0')}`
+        : '--:--';
+    const etaStr =
+      nav.etaMs !== null
+        ? (() => {
+            const d = new Date(nav.etaMs);
+            return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}UTC`;
+          })()
+        : '--:--UTC';
+
+    ctx.font = `600 10.5px ${FONT}`;
+    ctx.fillStyle = '#d0d5dd';
+    ctx.textAlign = 'left';
+    ctx.fillText('DIS ', navPillX - 10, navPillY + 11);
+    ctx.fillStyle = '#f265ff';
+    ctx.fillText(disStr, navPillX + 14, navPillY + 11);
+
+    ctx.fillStyle = '#d0d5dd';
+    ctx.textAlign = 'center';
+    ctx.fillText(`ETE ${eteStr}`, cx, navPillY + 11);
+
+    ctx.fillStyle = '#f265ff';
+    ctx.textAlign = 'right';
+    ctx.fillText(`ETA ${etaStr}`, navPillX + navPillW + 12, navPillY + 11);
+  } else {
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.fillText(`DIS ----NM`, navPillX - 8, navPillY + 11);
+    ctx.textAlign = 'center';
+    ctx.fillText(`ETE --:--`, cx, navPillY + 11);
+    ctx.textAlign = 'right';
+    ctx.fillText(`ETA --:--UTC`, navPillX + navPillW + 8, navPillY + 11);
+  }
 
   ctx.restore(); // end HSI
   ctx.restore(); // end PFW frame

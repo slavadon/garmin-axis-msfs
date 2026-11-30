@@ -4,11 +4,13 @@ import {
   type DisplayCommand,
   type DisplayId,
   createDefaultConfig,
+  createEmptyFlightPlan,
   createInitialTelemetry,
 } from '@axis/protocol';
 import { CnsDataBar } from './bars/CnsDataBar.js';
 import { VirtualBezel } from './bezel/VirtualBezel.js';
 import { EisStrip } from './eis/EisStrip.js';
+import { DirectToModal } from './mfw/FplAndWptViews.js';
 import { MfwPane } from './mfw/MfwPane.js';
 import { renderPfwCanvas } from './pfw/PfwCanvas.js';
 import { AxisWsClient, type ConnectionStatus } from './transport/wsClient.js';
@@ -64,6 +66,7 @@ function createBootState(): AxisState {
       fdPitchDeg: 0,
       fdBankDeg: 0,
     },
+    flightPlan: createEmptyFlightPlan(),
     displays: {
       GDU1: {
         id: 'GDU1',
@@ -108,6 +111,7 @@ export function AxisDisplay({
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [svtEnabled, setSvtEnabled] = useState<boolean>(true);
   const [mapRangeNm, setMapRangeNm] = useState<number>(12);
+  const [directToOpen, setDirectToOpen] = useState<boolean>(false);
   const [world, setWorld] = useState<WorldSnapshot>({
     httpBase: '',
     terrain: null,
@@ -251,6 +255,10 @@ export function AxisDisplay({
   }, [displayId, latencyMs, status, onStats]);
 
   const sendCommand = (cmd: DisplayCommand) => {
+    if (cmd.type === 'BEZEL_KEY' && cmd.key === 'BACK' && !cmd.longPress && directToOpen) {
+      setDirectToOpen(false);
+      return;
+    }
     wsClientRef.current?.sendCommand(cmd);
   };
 
@@ -347,7 +355,21 @@ export function AxisDisplay({
       </div>
 
       {showVirtualBezel && (
-        <VirtualBezel state={state} displayId={displayId} onCommand={sendCommand} />
+        <VirtualBezel
+          state={state}
+          displayId={displayId}
+          onCommand={sendCommand}
+          onOpenDirectTo={() => setDirectToOpen(true)}
+        />
+      )}
+
+      {directToOpen && (
+        <DirectToModal
+          state={state}
+          world={world}
+          onClose={() => setDirectToOpen(false)}
+          onCommand={sendCommand}
+        />
       )}
     </div>
   );

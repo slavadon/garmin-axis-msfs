@@ -1,8 +1,10 @@
 import type { AxisSystemConfig, DisplayId, DisplayRole } from './config.js';
+import type { FlightPlanState } from './fpl.js';
 import type { SimTelemetry } from './telemetry.js';
 
 export type MfwAppId =
   | 'MAP'
+  | 'WPT'
   | 'FPL'
   | 'PROC'
   | 'ENGINE'
@@ -94,6 +96,7 @@ export interface AxisState {
   bugs: BugsState;
   cdiSource: CdiSource;
   afcs: AfcsFmaState;
+  flightPlan: FlightPlanState;
   displays: Record<DisplayId, DisplayRuntimeState>;
   alerts: AlertItem[];
 }

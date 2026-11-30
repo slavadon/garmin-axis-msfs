@@ -4,9 +4,10 @@ export interface VirtualBezelProps {
   state: AxisState;
   displayId: DisplayId;
   onCommand: (cmd: DisplayCommand) => void;
+  onOpenDirectTo?: () => void;
 }
 
-export function VirtualBezel({ state, displayId, onCommand }: VirtualBezelProps) {
+export function VirtualBezel({ state, displayId, onCommand, onOpenDirectTo }: VirtualBezelProps) {
   const disp = state.displays[displayId];
 
   const turn = (side: KnobSide, ring: KnobRing, delta: number) => {
@@ -102,7 +103,13 @@ export function VirtualBezel({ state, displayId, onCommand }: VirtualBezelProps)
         <button
           type="button"
           class="axis-phys-key"
-          onClick={() => onCommand({ type: 'BEZEL_KEY', displayId, key: 'DIRECT_TO' })}
+          onClick={() => {
+            if (onOpenDirectTo) {
+              onOpenDirectTo();
+            } else {
+              onCommand({ type: 'BEZEL_KEY', displayId, key: 'DIRECT_TO' });
+            }
+          }}
           title="Direct-To"
         >
           <svg width="22" height="14" viewBox="0 0 24 14">

@@ -111,6 +111,8 @@ export class NavdataService {
   private readonly cacheDir: string;
   private readonly airportCells = new Map<string, NavAirport[]>();
   private readonly navaidCells = new Map<string, NavNavaid[]>();
+  private readonly allAirports: NavAirport[] = [];
+  private readonly allNavaids: NavNavaid[] = [];
   private ready = false;
   private loadingPromise: Promise<void> | null = null;
 
@@ -203,6 +205,81 @@ export class NavdataService {
       airports: airports.slice(0, maxAirports),
       navaids: navaids.slice(0, maxNavaids),
     };
+  }
+
+  public search(
+    query: string,
+    refLat: number,
+    refLon: number,
+    limit = 16
+  ): Array<{
+    ident: string;
+    name: string;
+    kind: 'AIRPORT' | 'NAVAID';
+    lat: number;
+    lon: number;
+    elevFt?: number;
+    distanceNm: number;
+    bearingDeg: number;
+    airport?: NavAirport;
+    navaid?: NavNavaid;
+  }> {
+    const q = query.trim().toUpperCase();
+    if (!this.ready || q.length < 1) return [];
+
+    const exact: Array<{ score: number; dist: number; item: ReturnType<NavdataService['search']>[number] }> = [];
+    for (const apt of this.allAirports) {
+      const id = apt.ident.toUpperCase();
+      let score = -1;
+      if (id === q) score = 0;
+      else if (id.startsWith(q)) score = 1;
+      else if (q.length >= 3 && apt.name.toUpperCase().includes(q)) score = 3;
+      if (score < 0) continue;
+
+      const { distNm, brgDeg } = haversineNmAndBearing(refLat, refLon, apt.lat, apt.lon);
+      exact.push({
+        score,
+        dist: distNm,
+        item: {
+          ident: apt.ident,
+          name: apt.name,
+          kind: 'AIRPORT',
+          lat: apt.lat,
+          lon: apt.lon,
+          elevFt: apt.elevFt,
+          distanceNm: Number(distNm.toFixed(1)),
+          bearingDeg: Math.round(brgDeg),
+          airport: apt,
+        },
+      });
+    }
+
+    for (const nav of this.allNavaids) {
+      const id = nav.ident.toUpperCase();
+      let score = -1;
+      if (id === q) score = 0;
+      else if (id.startsWith(q)) score = 2;
+      if (score < 0) continue;
+
+      const { distNm, brgDeg } = haversineNmAndBearing(refLat, refLon, nav.lat, nav.lon);
+      exact.push({
+        score,
+        dist: distNm,
+        item: {
+          ident: nav.ident,
+          name: `${nav.name} (${nav.type})`,
+          kind: 'NAVAID',
+          lat: nav.lat,
+          lon: nav.lon,
+          distanceNm: Number(distNm.toFixed(1)),
+          bearingDeg: Math.round(brgDeg),
+          navaid: nav,
+        },
+      });
+    }
+
+    exact.sort((a, b) => (a.score !== b.score ? a.score - b.score : a.dist - b.dist));
+    return exact.slice(0, limit).map((e) => e.item);
   }
 
   private async fetchOrReadCsv(filename: string): Promise<string | null> {
@@ -352,7 +429,9 @@ export class NavdataService {
     }
 
     // Index airports by 1°×1° grid cell
+    this.allAirports.length = 0;
     for (const apt of byIdent.values()) {
+      this.allAirports.push(apt);
       const key = `${Math.floor(apt.lat)},${Math.floor(apt.lon)}`;
       let cell = this.airportCells.get(key);
       if (!cell) {
@@ -363,6 +442,7 @@ export class NavdataService {
     }
 
     // Load VOR/VORTAC/NDB navaids
+    this.allNavaids.length = 0;
     if (navsCsv) {
       const nLines = navsCsv.split(/\r?\n/);
       for (let i = 1; i < nLines.length; i++) {
@@ -391,14 +471,16 @@ export class NavdataService {
           cell = [];
           this.navaidCells.set(key, cell);
         }
-        cell.push({
+        const navObj: NavNavaid = {
           ident,
           name,
           type: rawType as NavNavaid['type'],
           lat,
           lon,
           freqKhz: Math.round(freqKhz),
-        });
+        };
+        cell.push(navObj);
+        this.allNavaids.push(navObj);
       }
     }
 

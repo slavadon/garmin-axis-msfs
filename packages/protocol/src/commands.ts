@@ -1,4 +1,5 @@
 import type { AirframeId, DisplayId, SystemTopology } from './config.js';
+import type { FplWaypointInput } from './fpl.js';
 import type { CdiSource, HsiMode, MfwAppId } from './state.js';
 import type { TransponderMode } from './telemetry.js';
 
@@ -31,4 +32,15 @@ export type DisplayCommand =
   | { type: 'AFCS_SELECT_LATERAL'; mode: 'ROL' | 'HDG' | 'GPS' }
   | { type: 'AFCS_SELECT_VERTICAL'; mode: 'PIT' | 'VS' | 'IAS' | 'ALT' }
   | { type: 'ALERT_ACK_ALL' }
+  | { type: 'FPL_DIRECT_TO'; waypoint: FplWaypointInput; inboundCourseDeg?: number }
+  | { type: 'FPL_APPEND_WAYPOINT'; waypoint: FplWaypointInput }
+  | { type: 'FPL_INSERT_WAYPOINT'; index: number; waypoint: FplWaypointInput }
+  | { type: 'FPL_DELETE_WAYPOINT'; uid: string }
+  | { type: 'FPL_ACTIVATE_LEG'; index: number }
+  | { type: 'FPL_SET_ALT_CONSTRAINT'; uid: string; altitudeFt: number | null }
+  | { type: 'FPL_INVERT' }
+  | { type: 'FPL_CLEAR' }
+  | { type: 'FPL_TOGGLE_OBS' }
+  | { type: 'FPL_TOGGLE_SUSP' }
+  | { type: 'FPL_LOAD_PROCEDURE'; procedureName: string; waypoints: FplWaypointInput[]; activate?: boolean }
   | { type: 'SYSTEM_SET_CONFIG'; topology?: SystemTopology; airframeId?: AirframeId };

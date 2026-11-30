@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, DisplayId, MfwAppId } from '@axis/protocol';
 import type { WorldSnapshot } from '../world/worldDataStore.js';
+import { FplAppView, WptInfoView } from './FplAndWptViews.js';
 import { MovingMap } from './MovingMap.js';
 
 export interface MfwPaneProps {
@@ -21,6 +22,17 @@ function DockIcon({ app }: { app: MfwAppId }) {
           <circle cx="12" cy="12" r="9" fill="#1b4d8a" stroke="#7ec8ff" stroke-width="1.5" />
           <path d="M5 10c3 1 5-2 7 0s3 4 7 2M8 17c2-2 5-1 7-4" fill="none" stroke="#62e362" stroke-width="2" />
           <polygon points="12,5 14,12 12,10.5 10,12" fill="#ffffff" />
+        </svg>
+      );
+    case 'WPT':
+      return (
+        <svg width="22" height="22" viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="6" fill="none" stroke="#ffffff" stroke-width="1.8" />
+          <path d="M11 2v3M11 17v3M2 11h3M17 11h3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+          <circle cx="17" cy="17" r="4.5" fill="#1e88e5" />
+          <text x="17" y="19.5" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="800">
+            i
+          </text>
         </svg>
       );
     case 'FPL':
@@ -73,11 +85,11 @@ function DockIcon({ app }: { app: MfwAppId }) {
 
 const DOCK_APPS: Array<{ id: MfwAppId; label: string }> = [
   { id: 'MAP', label: 'Map' },
+  { id: 'WPT', label: 'Waypoint' },
   { id: 'FPL', label: 'FPL' },
   { id: 'NEAREST', label: 'Nearest' },
   { id: 'ENGINE', label: 'Engine' },
   { id: 'AFCS', label: 'AFCS' },
-  { id: 'SYSTEM', label: 'System' },
 ];
 
 export function MfwPane({
@@ -271,33 +283,19 @@ export function MfwPane({
           </div>
         )}
 
-        {/* FPL / NEAREST / EMER / SYSTEM */}
+        {/* WAYPOINT INFO APP */}
+        {disp.activeMfwApp === 'WPT' && (
+          <WptInfoView state={state} world={world} onCommand={onCommand} />
+        )}
+
+        {/* FLIGHT PLAN & PROCEDURES APP (Exact 07_fpl.png + 09_procedures.png!) */}
         {disp.activeMfwApp === 'FPL' && (
-          <div class="axis-card active">
-            <div class="axis-card-header">
-              <span>ACTIVE FLIGHT PLAN</span>
-              <span style={{ color: 'var(--axis-cyan)' }}>{state.cdiSource}</span>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
-              <button
-                type="button"
-                class="axis-pill-btn cyan-outline"
-                onClick={() => onCommand({ type: 'CDI_CYCLE_SOURCE' })}
-              >
-                CDI Source: {state.cdiSource}
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                onClick={() => onCommand({ type: 'DISPLAY_TOGGLE_HSI_MODE', displayId })}
-              >
-                HSI Mode: {disp.hsiMode}
-              </button>
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>
-              Full ARINC 424 Flight Plan &amp; Navigraph procedures land in Milestones 3–4.
-            </div>
-          </div>
+          <FplAppView
+            state={state}
+            world={world}
+            onMapRangeChange={onMapRangeChange}
+            onCommand={onCommand}
+          />
         )}
 
         {disp.activeMfwApp === 'NEAREST' && (
