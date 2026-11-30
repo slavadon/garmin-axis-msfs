@@ -1019,9 +1019,37 @@ export function renderPfwCanvas(
   const dalt = Math.round(t.pressureAltFt + 120 * (t.oatC - (15 - 2 * (t.pressureAltFt / 1000))));
   ctx.fillText(String(dalt), altX + altW - 4, baroY + 41);
 
+  // Baro Minimums Bug & Readout Pill (Cyan above minimums, Amber when at/below!)
+  if (bugs.minimumsFt !== null) {
+    const belowMin = !t.onGround && t.indicatedAltFt <= bugs.minimumsFt;
+    const minCol = belowMin ? '#ffbe00' : '#00ffff';
+    const minY = tapeMidY - (bugs.minimumsFt - t.indicatedAltFt) * (tapeH / 640);
+    if (minY >= altBodyY + 4 && minY <= altBodyY + tapeH - 4) {
+      ctx.save();
+      ctx.strokeStyle = minCol;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(altX + 12, minY - 6);
+      ctx.lineTo(altX + 3, minY);
+      ctx.lineTo(altX + 12, minY + 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const minBoxY = baroY + 54;
+    ctx.fillStyle = 'rgba(0,0,0,0.78)';
+    ctx.fillRect(altX, minBoxY, altW, 18);
+    ctx.fillStyle = minCol;
+    ctx.font = `700 10px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('MIN', altX + 4, minBoxY + 9);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${bugs.minimumsFt}`, altX + altW - 4, minBoxY + 9);
+  }
+
   // Amber XPDR STBY CAS pill (exact 01_full_pfd.png positioning below DALT!)
   if (t.radios.xpdrMode === 'STBY' || t.radios.xpdrMode === 'OFF') {
-    const casY = baroY + 58;
+    const casY = bugs.minimumsFt !== null ? baroY + 76 : baroY + 58;
     drawRoundedRect(ctx, altX, casY, altW + vsiW * 0.5, 20, 5);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
     ctx.fill();
@@ -1148,11 +1176,72 @@ export function renderPfwCanvas(
   }
   ctx.restore();
 
-  // Inner white range ring
+  // Inner white range ring + HSI Map Inset (Exact 02_split_pfd.png 2.5NM mini-map!)
+  const innerR = drawR * 0.56;
+  if (state.pfwOptions?.hsiMapInset && world) {
+    const insetRangeNm = 2.5;
+    const insetPxPerNm = innerR / insetRangeNm;
+    const cosLat = Math.max(0.2, Math.cos(t.latDeg * DEG2RAD));
+    const hdgRad = -t.headingTrueDeg * DEG2RAD;
+    const projInset = (lat: number, lon: number) => {
+      const eNm = (lon - t.lonDeg) * 60 * cosLat;
+      const nNm = (lat - t.latDeg) * 60;
+      const rx = eNm * Math.cos(hdgRad) - nNm * Math.sin(hdgRad);
+      const ry = eNm * Math.sin(hdgRad) + nNm * Math.cos(hdgRad);
+      return { x: rx * insetPxPerNm, y: -ry * insetPxPerNm };
+    };
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Subtle dark-green/olive map tint inside HSI ring (matches 01_full_pfd.png!)
+    ctx.fillStyle = 'rgba(26, 48, 22, 0.42)';
+    ctx.fillRect(-innerR, -innerR, innerR * 2, innerR * 2);
+
+    // Draw nearby airports in HSI inset
+    for (const apt of world.navdata.airports.slice(0, 12)) {
+      if (apt.type === 'heliport') continue;
+      const p = projInset(apt.lat, apt.lon);
+      if (Math.hypot(p.x, p.y) > innerR + 10) continue;
+      ctx.fillStyle = apt.towered ? '#2986ff' : '#d633a8';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw ADS-B traffic targets inside HSI inset (matches 01_full_pfd.png +03 yellow TA!)
+    for (const tf of (world.traffic ?? []).slice(0, 8)) {
+      const p = projInset(tf.lat, tf.lon);
+      if (Math.hypot(p.x, p.y) > innerR + 6) continue;
+      const isTa = tf.threat === 'TA';
+      ctx.fillStyle = isTa ? '#ffd000' : '#00e5ff';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, isTa ? 4.5 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Cyan "2.5NM" range badge sitting on upper-left of inner ring (exact 02_split_pfd.png!)
+    ctx.save();
+    ctx.font = `700 10px ${FONT}`;
+    const bx = -innerR * 0.72;
+    const by = -innerR * 0.72;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+    ctx.fillRect(bx - 18, by - 7, 36, 14);
+    ctx.fillStyle = '#00ffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('2.5NM', bx, by + 0.5);
+    ctx.restore();
+  }
+
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
   ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.arc(0, 0, drawR * 0.56, 0, Math.PI * 2);
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2);
   ctx.stroke();
 
   // Rotating compass card
@@ -1184,6 +1273,57 @@ export function renderPfwCanvas(
       ctx.restore();
     }
   }
+
+  // Cyan Bearing Pointers 1 & 2 (Single-line & Double-line arrows on HSI!)
+  const drawBearingPointer = (src: 'OFF' | 'GPS' | 'NAV1' | 'NAV2' | undefined, isDouble: boolean) => {
+    if (!src || src === 'OFF') return;
+    let brg: number | null = null;
+    if (src === 'GPS') {
+      brg = nav.brgDeg;
+    } else if (src === 'NAV1') {
+      brg = t.radios.nav1ObsDeg;
+    } else if (src === 'NAV2') {
+      brg = t.radios.nav2ObsDeg;
+    }
+    if (brg === null) return;
+
+    ctx.save();
+    ctx.rotate(brg * DEG2RAD);
+    ctx.strokeStyle = '#00e5ff';
+    ctx.lineWidth = 1.8;
+    const rOut = drawR - 14;
+    const rIn = drawR * 0.56;
+    if (!isDouble) {
+      // Single-line cyan arrow (BRG 1)
+      ctx.beginPath();
+      ctx.moveTo(0, -rOut);
+      ctx.lineTo(0, -rIn);
+      ctx.moveTo(-6, -rOut + 10);
+      ctx.lineTo(0, -rOut);
+      ctx.lineTo(6, -rOut + 10);
+      ctx.moveTo(0, rIn);
+      ctx.lineTo(0, rOut);
+      ctx.stroke();
+    } else {
+      // Double-line cyan arrow (BRG 2)
+      ctx.beginPath();
+      ctx.moveTo(-3.5, -rOut + 7);
+      ctx.lineTo(-3.5, -rIn);
+      ctx.moveTo(3.5, -rOut + 7);
+      ctx.lineTo(3.5, -rIn);
+      ctx.moveTo(-7, -rOut + 11);
+      ctx.lineTo(0, -rOut);
+      ctx.lineTo(7, -rOut + 11);
+      ctx.moveTo(-3.5, rIn);
+      ctx.lineTo(-3.5, rOut);
+      ctx.moveTo(3.5, rIn);
+      ctx.lineTo(3.5, rOut);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  drawBearingPointer(state.pfwOptions?.bearing1Source, false);
+  drawBearingPointer(state.pfwOptions?.bearing2Source, true);
 
   // Cyan notched Heading Bug
   ctx.save();

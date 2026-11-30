@@ -1,14 +1,15 @@
 # Garmin AXIS (`190-03123-01`) Feature Coverage Matrix
 
-Mined from all **911 topics** of the official *Garmin AXIS Pilot's Guide for Certified Aircraft* (`docs/axis-manual-index.json`), prioritized by real-world pilot usage frequency.
+Mined from all **911 topics** of the official *Garmin AXIS Pilot's Guide for Certified Aircraft* (`docs/axis-manual-index.json`), prioritized by real-world pilot usage frequency and verified against 10 real **GDU 116NC PC Trainer** captures via 50/50 pixel overlays + automated unit/integration tests.
 
-| Wave | Subsystem | Pilot's Guide Topics | Status |
-| :--- | :--- | :---: | :--- |
-| **M0–M1** | Full-bleed PFW, ADI, Airspeed/Alt/VSI Rolling Drums, HSI, Top CNS Bar, Circular COM/NAV/XPDR Keypads, Bezel DCKs, Apps & PFW Menu | 188 | Done (Overlay Calibrated) |
-| **SVT+Map** | Per-Pixel VoxelSpace 2.5D SVT (Dual-Res DEM + 3D Runways + Airport Flags + FPM), Shaded Topo Moving Map, FAA Airspaces, FAA 5-Letter Fixes, Highways/Places, Radial Menu, Nearest Airports | 91 | Done (Overlay Verified) |
-| **Wave 1** | IFR/VFR Flight Plan (`FPL`), `Direct-To` (`D→`), Waypoint Info (`WPT`), Great-Circle Leg Sequencing, `OBS`/`SUSP`, HSI Active Leg & `XTK`/`DTK`/`ETE`/`ETA`, VNAV `TOD`/`VSR`/`VDEV` + PFW VDI | 154 | In Progress |
-| **Wave 2** | Procedures Modal (`Departure`/`Arrival`/`Approach`/`VTF`/`Missed Approach`), 3° Visual & ILS/RNAV Approaches, Vertical Situation Display (`VSD`) Terrain + Descent Profile | 99 | Queued |
-| **Wave 3** | Full EIS Engine & Lean Assist (`Monitor`/`Lean` Peak-Find First/Last/ΔEGT), Fuel Computer Tab (`GAL REM`/`USED`/`ENDUR`/`RNG`), CAS SAW Warning/Caution Banner | 50 | Queued |
-| **Wave 4** | GFC 500 AFCS Flight Director (`ROL`/`HDG`/`TRK`/`GPS`/`VOR`/`LOC`/`PIT`/`VS`/`IAS`/`ALT`/`ALTS`/`VNAV`/`GP`/`GS`/`LVL`/`ESP`/`USP`), GMC 507 Touch Panel, 50 Hz GSA 28 Servo PID (`axis_servos` & `msfs_ap_sync`) | 106 | Queued |
-| **Wave 5** | Live METAR/TAF Weather & NEXRAD Radar Overlay, Live MSFS ADS-B Traffic + TargetTrend + Traffic App, Emergency Smart Glide™ Engine, 4-Place Audio Panel | 193 | Queued |
-| **Wave 6** | Quick/User Timers, Baro/Radio Minimums, Bearing Pointers 1 & 2, HSI Map Inset, Configurable Data Bar Fields, Full Overlay Verification Pass | 109 | Queued |
+| Wave | Subsystem | Pilot's Guide Topics | Verification | Status |
+| :--- | :--- | :---: | :--- | :--- |
+| **M0–M1** | Full-bleed PFW, ADI, Airspeed/Alt/VSI Rolling Drums, HSI, Top CNS Bar, Circular COM/NAV/XPDR Keypads, Bezel DCKs, Apps & PFW Menu | 188 | `overlay_split.png`, `coherentSafety.test.ts`, `axisEngine.test.ts` | Done |
+| **SVT+Map** | Per-Pixel VoxelSpace 2.5D SVT (Dual-Res DEM + 3D Runways + Airport Flags + FPM), Shaded Topo Moving Map, FAA Airspaces, FAA 5-Letter Fixes, Watermark-Free Esri Roads/Places, Radial Menu, Nearest Airports | 91 | `overlay_final_split.png`, live KAWO MSFS verification | Done |
+| **Wave 1** | IFR/VFR Flight Plan (`FPL`), `Direct-To` (`D→`) Modal, Waypoint Info (`WPT`), Great-Circle Leg Sequencing, `OBS`/`SUSP`, HSI Active Leg & `XTK`/`DTK`/`ETE`/`ETA`, VNAV `TOD`/`VSR`/`VDEV` + PFW VDI | 154 | `flightPlanEngine.test.ts` (5 tests), `wave1_map.png`, `wave1_fpl.png` | Done |
+| **Wave 2** | Procedures (`Departure`/`Arrival`/`Approach`/`VTF`/`Missed Approach`), FAA AIM 5-3-8 Holding Patterns (Direct/Teardrop/Parallel + Racetrack Map), Vertical Situation Display (`VSD`) DEM Terrain + TAWS + Descent Profile | 99 | `flightPlanEngine.test.ts`, `wave2_vsd_hold.png` | Done |
+| **Wave 3** | Full EIS Engine (`Main` + `Fuel` Tabs), Lean Assist Peak-Find (`Monitor`/`Lean`, `First`/`Last` tags, `ΔEGT`), Fuel Computer (`GAL REM`/`USED`/`ENDUR`/`RNG`/`GAL AT DEST`), CAS SAW `[ Close | ALERT | Inhibit ]` Banner | 50 | `eisEngine.test.ts` (3 tests), `overlay_eis.png` pixel-calibrated vs `04_eis.png` | Done |
+| **Wave 4** | GFC 500 AFCS Flight Director (`ROL`/`HDG`/`TRK`/`GPS`/`VOR`/`LOC`/`PIT`/`VS`/`IAS`/`ALT`/`ALTS`/`VPTH`/`GP`/`GS`/`LVL`/`TO`/`GA`/`ESP`/`USP`), GMC 507 Touch Panel, 50 Hz GSA 28 Servo PID (`axis_servos` & `msfs_ap_sync`) | 106 | `gfc500Engine.test.ts` (3 tests), `wave4_afcs.png` vs `AFCS_Status_Box` | Done |
+| **Wave 5** | Live NOAA AWC METAR/TAF Weather + IEM NEXRAD Radar (`WX`), Live OpenSky ADS-B Traffic + TargetTrend (`TFC`) + 360° Traffic Scope, Emergency Smart Glide™ Engine, 4-Place Audio Panel Modal | 193 | `smartGlideEngine.test.ts`, live KAWO METAR (`wave6_weather_live.png`), `wave5_traffic.png`, `wave5_emer.png` | Done |
+| **Wave 6** | Live Quick/User Timers, Baro Minimums Bug & Pill, Bearing Pointers 1 & 2, HSI `2.5NM` Map Inset, Configurable Top Data Bar (`GS`/`DIS`/`ETE`/`FOB`/`TRK`/`XTK`/`ENDUR`), Full `10_menu.png` PFW Menu, Final 50/50 Overlay Audit | 109 | `overlay_final_split.png`, `wave6_final_split.png`, 20/20 tests green | Done |
+| **Deferred / Future** | Navigraph OAuth2/PKCE Geo-Referenced Approach Plates & Airport Diagrams (gated on user Navigraph credentials + `simConnected`), Certified Hardware Bluetooth Connext / SiriusXM Datalink (hardware-specific), Multi-Engine / Turboprop EIS Profiles | 21 | Set aside for later phase per user instructions | Deferred |

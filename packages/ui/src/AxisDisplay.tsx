@@ -96,6 +96,15 @@ function createBootState(): AxisState {
       ctafMhz: null,
       marginFt: null,
     },
+    pfwOptions: {
+      bearing1Source: 'OFF',
+      bearing2Source: 'OFF',
+      hsiMapInset: true,
+      timerRunning: false,
+      timerMode: 'UP',
+      timerElapsedSec: 0,
+      timerTargetSec: 300,
+    },
     displays: {
       GDU1: {
         id: 'GDU1',
@@ -432,7 +441,35 @@ export function AxisDisplay({
         </div>
 
         <div class="axis-status-center">
-          <span>Timer --:--:--</span>
+          <button
+            type="button"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: state.pfwOptions?.timerRunning ? '#00ffff' : '#cfd4dc',
+              fontSize: 'inherit',
+              fontWeight: state.pfwOptions?.timerRunning ? 700 : 500,
+              cursor: 'pointer',
+              padding: 0,
+            }}
+            onClick={() => sendCommand({ type: 'TIMER_ACTION', action: 'START_STOP' })}
+            onDblClick={() => sendCommand({ type: 'TIMER_ACTION', action: 'RESET' })}
+            title="Click to Start/Stop Timer · Double-click to Reset"
+          >
+            Timer{' '}
+            {(() => {
+              const pfw = state.pfwOptions;
+              if (!pfw || (pfw.timerElapsedSec === 0 && !pfw.timerRunning)) return '--:--:--';
+              const dispSec =
+                pfw.timerMode === 'DOWN'
+                  ? Math.max(0, Math.ceil(pfw.timerTargetSec - pfw.timerElapsedSec))
+                  : Math.floor(pfw.timerElapsedSec);
+              const hh = String(Math.floor(dispSec / 3600)).padStart(2, '0');
+              const mm = String(Math.floor((dispSec % 3600) / 60)).padStart(2, '0');
+              const ss = String(dispSec % 60).padStart(2, '0');
+              return `${hh}:${mm}:${ss}`;
+            })()}
+          </button>
           <span>
             {formatUtcSec(state.serverTimeMs)}
             <span style={{ fontSize: '9px', color: '#9ea5b0' }}>UTC</span>

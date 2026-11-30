@@ -116,6 +116,18 @@ export interface SmartGlideState {
   marginFt: number | null;
 }
 
+export type BearingSource = 'OFF' | 'GPS' | 'NAV1' | 'NAV2';
+
+export interface PfwOptionsState {
+  bearing1Source: BearingSource;
+  bearing2Source: BearingSource;
+  hsiMapInset: boolean;
+  timerRunning: boolean;
+  timerMode: 'UP' | 'DOWN';
+  timerElapsedSec: number;
+  timerTargetSec: number;
+}
+
 export interface AxisState {
   seq: number;
   serverTimeMs: number;
@@ -129,6 +141,7 @@ export interface AxisState {
   eis: EisComputerState;
   audio: AudioPanelState;
   smartGlide: SmartGlideState;
+  pfwOptions: PfwOptionsState;
   displays: Record<DisplayId, DisplayRuntimeState>;
   alerts: AlertItem[];
 }

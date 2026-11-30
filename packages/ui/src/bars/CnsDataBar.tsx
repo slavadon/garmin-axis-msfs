@@ -38,6 +38,8 @@ export function CnsDataBar({
 }: CnsDataBarProps) {
   const [modal, setModal] = useState<TuneModal>(null);
   const [digits, setDigits] = useState<string>('');
+  const [leftFieldIdx, setLeftFieldIdx] = useState<number>(0);
+  const [rightFieldIdx, setRightFieldIdx] = useState<number>(0);
 
   const r = state.telemetry.radios;
   const disp = state.displays[displayId];
@@ -190,14 +192,48 @@ export function CnsDataBar({
           <div class="axis-freq-big white">{formatNavMhz(r.nav1ActiveKhz)}</div>
         </button>
 
-        {/* 4. Center Configurable Data Bar (Pure Black, Magenta Values — GS / DTK to Next / TRK) */}
+        {/* 4. Center Configurable Data Bar (Tap left/right cells to cycle Pilot's Guide Table 2 fields!) */}
         <div class="axis-databar">
-          <div class="axis-databar-cell">
-            <span class="axis-databar-lbl">GS</span>
-            <span class="axis-databar-val">
-              {Math.round(state.telemetry.groundSpeedKt)}
-              <span class="unit">KT</span>
-            </span>
+          <div
+            class="axis-databar-cell"
+            style={{ cursor: 'pointer' }}
+            onClick={() => setLeftFieldIdx((i) => (i + 1) % 4)}
+            title="Tap to cycle Data Bar field (GS / DIS / ETE / FOB)"
+          >
+            {leftFieldIdx === 0 ? (
+              <>
+                <span class="axis-databar-lbl">GS</span>
+                <span class="axis-databar-val">
+                  {Math.round(state.telemetry.groundSpeedKt)}
+                  <span class="unit">KT</span>
+                </span>
+              </>
+            ) : leftFieldIdx === 1 ? (
+              <>
+                <span class="axis-databar-lbl">DIS</span>
+                <span class="axis-databar-val">
+                  {state.flightPlan.nav.disNm !== null ? state.flightPlan.nav.disNm.toFixed(1) : '--.-'}
+                  <span class="unit">NM</span>
+                </span>
+              </>
+            ) : leftFieldIdx === 2 ? (
+              <>
+                <span class="axis-databar-lbl">ETE</span>
+                <span class="axis-databar-val">
+                  {state.flightPlan.nav.eteSec !== null
+                    ? `${String(Math.floor(state.flightPlan.nav.eteSec / 60)).padStart(2, '0')}:${String(state.flightPlan.nav.eteSec % 60).padStart(2, '0')}`
+                    : '--:--'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span class="axis-databar-lbl">FOB</span>
+                <span class="axis-databar-val">
+                  {state.eis.fuel.fuelRemainingGal.toFixed(1)}
+                  <span class="unit">GAL</span>
+                </span>
+              </>
+            )}
           </div>
 
           <div class="axis-databar-cell">
@@ -210,9 +246,35 @@ export function CnsDataBar({
             </span>
           </div>
 
-          <div class="axis-databar-cell">
-            <span class="axis-databar-lbl">TRK</span>
-            <span class="axis-databar-val">{padDeg(state.telemetry.trackTrueDeg)}°</span>
+          <div
+            class="axis-databar-cell"
+            style={{ cursor: 'pointer' }}
+            onClick={() => setRightFieldIdx((i) => (i + 1) % 3)}
+            title="Tap to cycle Data Bar field (TRK / XTK / ENDUR)"
+          >
+            {rightFieldIdx === 0 ? (
+              <>
+                <span class="axis-databar-lbl">TRK</span>
+                <span class="axis-databar-val">{padDeg(state.telemetry.trackTrueDeg)}°</span>
+              </>
+            ) : rightFieldIdx === 1 ? (
+              <>
+                <span class="axis-databar-lbl">XTK</span>
+                <span class="axis-databar-val">
+                  {Math.abs(state.flightPlan.nav.xtkNm).toFixed(2)}
+                  <span class="unit">NM</span>
+                </span>
+              </>
+            ) : (
+              <>
+                <span class="axis-databar-lbl">ENDUR</span>
+                <span class="axis-databar-val">
+                  {state.eis.fuel.enduranceSec !== null
+                    ? `${String(Math.floor(state.eis.fuel.enduranceSec / 3600)).padStart(2, '0')}:${String(Math.floor((state.eis.fuel.enduranceSec % 3600) / 60)).padStart(2, '0')}`
+                    : '--:--'}
+                </span>
+              </>
+            )}
           </div>
         </div>
 

@@ -1,6 +1,6 @@
 import type { AirframeId, DisplayId, SystemTopology } from './config.js';
 import type { FplWaypointInput } from './fpl.js';
-import type { AudioPanelState, CdiSource, HsiMode, MfwAppId } from './state.js';
+import type { AudioPanelState, CdiSource, HsiMode, MfwAppId, PfwOptionsState } from './state.js';
 import type { TransponderMode } from './telemetry.js';
 
 export type KnobSide = 'LEFT' | 'RIGHT';
@@ -19,6 +19,9 @@ export type DisplayCommand =
   | { type: 'BUG_SET_CRS'; courseDeg: number }
   | { type: 'BUG_SET_BARO'; baroInHg: number }
   | { type: 'BUG_TOGGLE_STD_BARO' }
+  | { type: 'BUG_SET_MINIMUMS'; minimumsFt: number | null }
+  | { type: 'PFW_SET_OPTIONS'; patch: Partial<PfwOptionsState> }
+  | { type: 'TIMER_ACTION'; action: 'START_STOP' | 'RESET' | 'SET_DOWN'; targetSec?: number }
   | { type: 'CDI_CYCLE_SOURCE'; source?: CdiSource }
   | { type: 'COM_SWAP'; radio: 1 | 2 }
   | { type: 'COM_SET_STANDBY'; radio: 1 | 2; freqKhz: number }

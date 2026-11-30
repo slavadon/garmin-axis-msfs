@@ -521,21 +521,39 @@ export function MfwPane({
                 type="button"
                 class="axis-card"
                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={() => onCommand({ type: 'DISPLAY_TOGGLE_HSI_MODE', displayId })}
+                onClick={() => onCommand({ type: 'FPL_TOGGLE_OBS' })}
               >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>HSI Format</span>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>{disp.hsiMode}°</span>
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>OBS</span>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: state.flightPlan.obsActive ? '#f265ff' : 'var(--axis-muted)' }}>
+                  {state.flightPlan.obsActive ? 'ACTIVE' : 'OFF'}
+                </span>
               </button>
 
               <button
                 type="button"
                 class="axis-card"
                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={() => onCommand({ type: 'BUG_TOGGLE_STD_BARO' })}
+                onClick={() => onCommand({ type: 'TIMER_ACTION', action: 'START_STOP' })}
               >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>Baro Mode</span>
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>Timer</span>
                 <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                  {state.bugs.baroStd ? 'STD' : `${state.bugs.baroInHg.toFixed(2)} IN`}
+                  {state.pfwOptions?.timerRunning ? 'Running' : 'Start'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="axis-card"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
+                onClick={() => {
+                  const cur = state.bugs.minimumsFt;
+                  const next = cur === null ? Math.max(400, Math.round((t.indicatedAltFt + 200) / 100) * 100) : cur + 200 <= 5000 ? cur + 200 : null;
+                  onCommand({ type: 'BUG_SET_MINIMUMS', minimumsFt: next });
+                }}
+              >
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>Minimums (BARO)</span>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
+                  {state.bugs.minimumsFt !== null ? `${state.bugs.minimumsFt} FT` : 'OFF'}
                 </span>
               </button>
 
@@ -555,11 +573,53 @@ export function MfwPane({
                 type="button"
                 class="axis-card"
                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={() => onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' })}
+                onClick={() =>
+                  onCommand({
+                    type: 'PFW_SET_OPTIONS',
+                    patch: { hsiMapInset: !(state.pfwOptions?.hsiMapInset ?? true) },
+                  })
+                }
               >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>PFW Settings</span>
-                <span style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>▸</span>
+                <span style={{ fontSize: '14px', fontWeight: 600 }}>HSI Map Inset</span>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
+                  {state.pfwOptions?.hsiMapInset ? 'ON (2.5NM)' : 'OFF'}
+                </span>
               </button>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <button
+                  type="button"
+                  class="axis-card"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer', padding: '7px 10px' }}
+                  onClick={() => {
+                    const order = ['OFF', 'GPS', 'NAV1', 'NAV2'] as const;
+                    const cur = state.pfwOptions?.bearing1Source ?? 'OFF';
+                    const next = order[(order.indexOf(cur) + 1) % order.length];
+                    onCommand({ type: 'PFW_SET_OPTIONS', patch: { bearing1Source: next } });
+                  }}
+                >
+                  <span style={{ fontSize: '12px', fontWeight: 600 }}>BRG 1</span>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
+                    {state.pfwOptions?.bearing1Source ?? 'OFF'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-card"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer', padding: '7px 10px' }}
+                  onClick={() => {
+                    const order = ['OFF', 'GPS', 'NAV1', 'NAV2'] as const;
+                    const cur = state.pfwOptions?.bearing2Source ?? 'OFF';
+                    const next = order[(order.indexOf(cur) + 1) % order.length];
+                    onCommand({ type: 'PFW_SET_OPTIONS', patch: { bearing2Source: next } });
+                  }}
+                >
+                  <span style={{ fontSize: '12px', fontWeight: 600 }}>BRG 2</span>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
+                    {state.pfwOptions?.bearing2Source ?? 'OFF'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

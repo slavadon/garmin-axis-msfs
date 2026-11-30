@@ -152,6 +152,15 @@ export class AxisEngine {
         ctafMhz: null,
         marginFt: null,
       },
+      pfwOptions: {
+        bearing1Source: 'OFF',
+        bearing2Source: 'OFF',
+        hsiMapInset: true,
+        timerRunning: false,
+        timerMode: 'UP',
+        timerElapsedSec: 0,
+        timerTargetSec: 300,
+      },
       displays: buildDisplayStates(config),
       alerts: [],
     };
@@ -224,6 +233,23 @@ export class AxisEngine {
       this.lastTelemetryMs !== null ? Math.max(0.005, Math.min(0.1, (this.state.serverTimeMs - this.lastTelemetryMs) / 1000)) : 0.02;
     this.lastTelemetryMs = this.state.serverTimeMs;
 
+    // Advance PFW Quick/User Timer when running
+    let timerSecChanged = false;
+    if (this.state.pfwOptions.timerRunning) {
+      const prevWhole = Math.floor(this.state.pfwOptions.timerElapsedSec);
+      this.state.pfwOptions.timerElapsedSec += dtSec;
+      if (
+        this.state.pfwOptions.timerMode === 'DOWN' &&
+        this.state.pfwOptions.timerElapsedSec >= this.state.pfwOptions.timerTargetSec
+      ) {
+        this.state.pfwOptions.timerElapsedSec = this.state.pfwOptions.timerTargetSec;
+        this.state.pfwOptions.timerRunning = false;
+        timerSecChanged = true;
+      } else if (Math.floor(this.state.pfwOptions.timerElapsedSec) !== prevWhole) {
+        timerSecChanged = true;
+      }
+    }
+
     if (this.state.config.afcsMode === 'axis_servos' && this.state.afcs.apEngaged && !telemetry.onGround) {
       const servoOut = this.servos.step(this.state.afcs, telemetry, dtSec);
       if (servoOut) {
@@ -242,7 +268,7 @@ export class AxisEngine {
     const eisChanged = prevFirstPeak !== this.state.eis.firstPeakCyl || prevLastPeak !== this.state.eis.lastPeakCyl;
     const afcsChanged = prevFmaSig !== nextFmaSig;
 
-    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged || eisChanged || afcsChanged;
+    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged || eisChanged || afcsChanged || timerSecChanged;
   }
 
   public applyCommand(command: DisplayCommand): AxisState {
@@ -389,6 +415,32 @@ export class AxisEngine {
 
       case 'BUG_TOGGLE_STD_BARO': {
         this.toggleStdBaro();
+        break;
+      }
+
+      case 'BUG_SET_MINIMUMS': {
+        this.state.bugs.minimumsFt =
+          command.minimumsFt !== null ? clamp(Math.round(command.minimumsFt / 10) * 10, 0, 18000) : null;
+        break;
+      }
+
+      case 'PFW_SET_OPTIONS': {
+        this.state.pfwOptions = { ...this.state.pfwOptions, ...command.patch };
+        break;
+      }
+
+      case 'TIMER_ACTION': {
+        if (command.action === 'START_STOP') {
+          this.state.pfwOptions.timerRunning = !this.state.pfwOptions.timerRunning;
+        } else if (command.action === 'RESET') {
+          this.state.pfwOptions.timerRunning = false;
+          this.state.pfwOptions.timerElapsedSec = 0;
+        } else if (command.action === 'SET_DOWN') {
+          this.state.pfwOptions.timerMode = 'DOWN';
+          this.state.pfwOptions.timerTargetSec = Math.max(10, command.targetSec ?? 300);
+          this.state.pfwOptions.timerElapsedSec = 0;
+          this.state.pfwOptions.timerRunning = true;
+        }
         break;
       }
 
