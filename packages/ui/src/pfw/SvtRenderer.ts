@@ -301,11 +301,16 @@ export function renderSvtLayer(
 
   for (const apt of airports) {
     if ((apt.distanceNm ?? 99) > 10 || apt.runways.length === 0) continue;
-    const rwyElev = apt.elevFt || sampleTerrainElevFt(grid, apt.lat, apt.lon);
+    const rawRwyElev = apt.elevFt || sampleTerrainElevFt(grid, apt.lat, apt.lon);
+    // Guard against baro-vs-MSL offset placing a nearby runway above the camera eye into the sky
+    const rwyElev =
+      telemetry.onGround || (apt.distanceNm ?? 99) < 1.5
+        ? Math.min(rawRwyElev, eyeAltFt - 10)
+        : rawRwyElev;
 
     for (const rwy of apt.runways) {
-      const pLe = toRelEnu(rwy.leLat, rwy.leLon, rwyElev + 2);
-      const pHe = toRelEnu(rwy.heLat, rwy.heLon, rwyElev + 2);
+      const pLe = toRelEnu(rwy.leLat, rwy.leLon, rwyElev);
+      const pHe = toRelEnu(rwy.heLat, rwy.heLon, rwyElev);
 
       // Compute perpendicular runway half-width vector in ENU
       const dx = pHe.eastFt - pLe.eastFt;
