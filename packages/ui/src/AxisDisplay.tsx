@@ -5,6 +5,7 @@ import {
   type DisplayId,
   createDefaultConfig,
   createEmptyFlightPlan,
+  createInitialEisState,
   createInitialTelemetry,
 } from '@axis/protocol';
 import { CnsDataBar } from './bars/CnsDataBar.js';
@@ -67,6 +68,7 @@ function createBootState(): AxisState {
       fdBankDeg: 0,
     },
     flightPlan: createEmptyFlightPlan(),
+    eis: createInitialEisState(4, 53),
     displays: {
       GDU1: {
         id: 'GDU1',
@@ -295,8 +297,80 @@ export function AxisDisplay({
         {showEisStrip && <EisStrip state={state} />}
 
         {showPfw && (
-          <section class="axis-pfw-pane" aria-label="Primary Flight Window">
+          <section class="axis-pfw-pane" aria-label="Primary Flight Window" style={{ position: 'relative' }}>
             <canvas ref={canvasRef} class="axis-pfw-canvas" />
+            {/* Exact 01_full_pfd.png CAS System Alert Window (SAW): [ Close | ALERT | Inhibit ] */}
+            {(() => {
+              const activeAlert =
+                state.alerts.find((a) => !a.acknowledged && a.severity === 'WARNING') ??
+                state.alerts.find((a) => !a.acknowledged && a.severity === 'CAUTION');
+              if (!activeAlert) return null;
+              const isWarn = activeAlert.severity === 'WARNING';
+              return (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    bottom: '6px',
+                    transform: 'translateX(-50%)',
+                    display: 'flex',
+                    alignItems: 'stretch',
+                    borderRadius: '7px',
+                    overflow: 'hidden',
+                    boxShadow: '0 4px 16px rgba(0,0,0,0.85)',
+                    border: '1px solid #3c424b',
+                    zIndex: 15,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => sendCommand({ type: 'ALERT_ACK_ALL' })}
+                    style={{
+                      background: 'linear-gradient(180deg, #32363d 0%, #1c1e22 100%)',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '8px 14px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Close
+                  </button>
+                  <div
+                    style={{
+                      background: isWarn ? '#e52222' : '#ffe600',
+                      color: isWarn ? '#ffffff' : '#000000',
+                      padding: '8px 22px',
+                      fontSize: '15px',
+                      fontWeight: 900,
+                      letterSpacing: '0.03em',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      minWidth: '140px',
+                    }}
+                  >
+                    {activeAlert.message}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => sendCommand({ type: 'ALERT_INHIBIT', alertId: activeAlert.id })}
+                    style={{
+                      background: 'linear-gradient(180deg, #32363d 0%, #1c1e22 100%)',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '8px 14px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Inhibit
+                  </button>
+                </div>
+              );
+            })()}
           </section>
         )}
 

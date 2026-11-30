@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, DisplayId, MfwAppId } from '@axis/protocol';
 import type { WorldSnapshot } from '../world/worldDataStore.js';
+import { EngineAppView } from './EngineAppView.js';
 import { FplAppView, WptInfoView } from './FplAndWptViews.js';
 import { MovingMap } from './MovingMap.js';
 
@@ -101,20 +102,13 @@ export function MfwPane({
   onMapRangeChange,
   onCommand,
 }: MfwPaneProps) {
-  const [leanMode, setLeanMode] = useState<boolean>(false);
   const [appsGridOpen, setAppsGridOpen] = useState<boolean>(false);
   const [showGlideRange, setShowGlideRange] = useState<boolean>(false);
   const [selectedNearestIdent, setSelectedNearestIdent] = useState<string | null>(null);
 
   const disp = state.displays[displayId];
   const t = state.telemetry;
-  const e = t.engine;
   const a = state.airframe;
-
-  const hottestCht = e.chtF.length ? Math.max(...e.chtF) : 0;
-  const hottestChtIdx = e.chtF.indexOf(hottestCht);
-  const hottestEgt = e.egtF.length ? Math.max(...e.egtF) : 0;
-  const hottestEgtIdx = e.egtF.indexOf(hottestEgt);
 
   return (
     <section class="axis-mfw-pane" aria-label="Multi-Function Window">
@@ -131,108 +125,9 @@ export function MfwPane({
           />
         )}
 
-        {/* ENGINE / LEAN ASSIST APP (Exact Garmin AXIS Layout) */}
+        {/* ENGINE / LEAN ASSIST / FUEL COMPUTER APP (Exact 04_eis.png Match!) */}
         {disp.activeMfwApp === 'ENGINE' && (
-          <>
-            <div class="axis-subtabs">
-              <button type="button" class="axis-subtab active">
-                Main
-              </button>
-              <button
-                type="button"
-                class="axis-subtab"
-                onClick={() => onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' })}
-              >
-                Airframe ({a.cylinders} Cyl)
-              </button>
-            </div>
-
-            <div class="axis-eng-chart">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: '10px',
-                  gap: '8px',
-                }}
-              >
-                <button
-                  type="button"
-                  class={`axis-pill-btn ${leanMode ? 'cyan-outline' : ''}`}
-                  style={{ flexDirection: 'column', gap: '1px', minWidth: '88px' }}
-                  onClick={() => setLeanMode((v) => !v)}
-                >
-                  <span style={{ fontSize: '10px', color: 'var(--axis-muted)' }}>Mode</span>
-                  <span style={{ fontSize: '14px', color: 'var(--axis-cyan)' }}>
-                    {leanMode ? 'Lean' : 'Normal'}
-                  </span>
-                </button>
-
-                <div style={{ fontSize: '13px', lineHeight: 1.4 }}>
-                  <div>
-                    <span style={{ color: 'var(--axis-muted)' }}>CHT°F ({hottestChtIdx + 1}) </span>
-                    <strong style={{ color: '#25c200' }}>{Math.round(hottestCht)}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: 'var(--axis-muted)' }}>EGT°F ({hottestEgtIdx + 1}) </span>
-                    <strong style={{ color: '#4ae3ff' }}>{Math.round(hottestEgt)}</strong>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  class="axis-pill-btn cyan-outline"
-                  onClick={() => setLeanMode(false)}
-                >
-                  Reset
-                </button>
-              </div>
-
-              {/* Per-cylinder CHT readout row */}
-              <div style={{ display: 'flex', justifyContent: 'space-around', marginBottom: '4px', fontSize: '12px', fontWeight: 700 }}>
-                {e.chtF.map((val, i) => (
-                  <span
-                    key={i}
-                    style={{
-                      color: i === hottestChtIdx ? '#000000' : '#25c200',
-                      background: i === hottestChtIdx ? '#25c200' : 'transparent',
-                      padding: '1px 5px',
-                      borderRadius: '3px',
-                    }}
-                  >
-                    {Math.round(val)}
-                  </span>
-                ))}
-              </div>
-
-              {/* Paired Green CHT + Blue/Cyan EGT Cylinder Bars */}
-              <div class="axis-eng-cyl-grid">
-                {e.chtF.map((cht, i) => {
-                  const egt = e.egtF[i] ?? 0;
-                  const chtPct = Math.max(8, Math.min(100, ((cht - 100) / 400) * 100));
-                  const egtPct = Math.max(8, Math.min(100, ((egt - 900) / 800) * 100));
-                  return (
-                    <div class="axis-eng-cyl" key={i}>
-                      <div class="axis-eng-pair">
-                        <div class="axis-cht-bar" style={{ height: `${chtPct}%` }} />
-                        <div class="axis-egt-bar" style={{ height: `${egtPct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Bottom Cylinder Indices / Lean ΔEGT row */}
-              <div style={{ display: 'flex', justifyContent: 'space-around', marginTop: '5px', fontSize: '12px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                {e.egtF.map((val, i) => (
-                  <span key={i}>
-                    {leanMode ? `${Math.round(val - hottestEgt)}` : `CYL ${i + 1}`}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </>
+          <EngineAppView state={state} onCommand={onCommand} />
         )}
 
         {/* AFCS PAGE */}

@@ -9,9 +9,11 @@ import {
   type TransponderMode,
   createDefaultConfig,
   createEmptyFlightPlan,
+  createInitialEisState,
   createInitialTelemetry,
 } from '@axis/protocol';
 import { AIRFRAME_PROFILES, toAirframeSummary } from '../airframes/profiles.js';
+import { EisEngine } from '../eis/eisEngine.js';
 import { FlightPlanEngine } from '../fms/flightPlanEngine.js';
 
 export type SimWriteEvent =
@@ -91,6 +93,7 @@ function buildDisplayStates(config: AxisSystemConfig): Record<DisplayId, Display
 export class AxisEngine {
   private state: AxisState;
   private readonly fpl = new FlightPlanEngine();
+  private readonly eis: EisEngine;
   private readonly onSimWrite?: (event: SimWriteEvent) => void;
   private lastMenuPressMs: Record<DisplayId, number> = { GDU1: 0, GDU2: 0 };
 
@@ -98,6 +101,8 @@ export class AxisEngine {
     const config = options.config ?? createDefaultConfig('single_116nc', 'c172_g1000');
     const profile = AIRFRAME_PROFILES[config.airframeId];
     this.onSimWrite = options.onSimWrite;
+    const cylCount: 4 | 6 = profile.cylinders === 6 ? 6 : 4;
+    this.eis = new EisEngine(cylCount, profile.maxFuelPerTankGal * 2);
 
     this.state = {
       seq: 1,
@@ -128,6 +133,7 @@ export class AxisEngine {
         fdBankDeg: 0,
       },
       flightPlan: createEmptyFlightPlan(),
+      eis: createInitialEisState(cylCount, profile.maxFuelPerTankGal * 2),
       displays: buildDisplayStates(config),
       alerts: [],
     };
@@ -178,8 +184,18 @@ export class AxisEngine {
       prevDis !== this.state.flightPlan.nav.disNm ||
       prevDtk !== this.state.flightPlan.nav.dtkDeg;
 
-    const alertsChanged = this.evaluateAlerts(telemetry);
-    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged;
+    const prevAlertsSig = this.state.alerts.map((a) => `${a.id}:${a.acknowledged}`).join(',');
+    const prevFirstPeak = this.state.eis.firstPeakCyl;
+    const prevLastPeak = this.state.eis.lastPeakCyl;
+    const eisOut = this.eis.update(telemetry, this.state.airframe, this.state.flightPlan, this.state.serverTimeMs);
+    this.state.eis = eisOut.eis;
+    this.state.alerts = eisOut.alerts;
+
+    const nextAlertsSig = this.state.alerts.map((a) => `${a.id}:${a.acknowledged}`).join(',');
+    const alertsChanged = prevAlertsSig !== nextAlertsSig;
+    const eisChanged = prevFirstPeak !== this.state.eis.firstPeakCyl || prevLastPeak !== this.state.eis.lastPeakCyl;
+
+    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged || eisChanged;
   }
 
   public applyCommand(command: DisplayCommand): AxisState {
@@ -441,7 +457,34 @@ export class AxisEngine {
       }
 
       case 'ALERT_ACK_ALL': {
+        this.eis.acknowledgeAll();
         this.state.alerts = this.state.alerts.map((a) => ({ ...a, acknowledged: true }));
+        break;
+      }
+
+      case 'ALERT_INHIBIT': {
+        this.eis.inhibitAlert(command.alertId);
+        this.state.alerts = this.state.alerts.filter((a) => a.id !== command.alertId);
+        break;
+      }
+
+      case 'EIS_SET_LEAN_MODE': {
+        this.state.eis = this.eis.setLeanMode(command.mode);
+        break;
+      }
+
+      case 'EIS_RESET_LEAN': {
+        this.state.eis = this.eis.resetLean();
+        break;
+      }
+
+      case 'EIS_FUEL_SET': {
+        this.state.eis = this.eis.adjustFuel(
+          command.action,
+          this.state.telemetry,
+          this.state.airframe,
+          command.deltaGal ?? 0
+        );
         break;
       }
 
@@ -563,6 +606,10 @@ export class AxisEngine {
         const prevClients2 = this.state.displays.GDU2.connectedClients;
         this.state.config = nextConfig;
         this.state.airframe = toAirframeSummary(profile);
+        this.state.eis = this.eis.resetForAirframe(
+          profile.cylinders === 6 ? 6 : 4,
+          profile.maxFuelPerTankGal * 2
+        );
         this.state.displays = buildDisplayStates(nextConfig);
         this.state.displays.GDU1.connectedClients = prevClients1;
         this.state.displays.GDU2.connectedClients = prevClients2;
@@ -595,54 +642,6 @@ export class AxisEngine {
     if (gdu2Rev) {
       this.state.displays.GDU2.splitScreen = true;
     }
-  }
-
-  private evaluateAlerts(telemetry: SimTelemetry): boolean {
-    const profile = AIRFRAME_PROFILES[this.state.config.airframeId];
-    const nextIds = new Set<string>();
-    const desired: Array<{ id: string; severity: 'WARNING' | 'CAUTION'; message: string }> = [];
-
-    if (telemetry.simConnected && telemetry.engine.rpm > 400) {
-      if (telemetry.engine.oilPressPsi < profile.oilPressPsi.minRed) {
-        desired.push({ id: 'OIL_PRESS_LOW', severity: 'WARNING', message: 'OIL PRESS' });
-      }
-      if (telemetry.engine.rpm > profile.rpmRedline) {
-        desired.push({ id: 'RPM_HIGH', severity: 'WARNING', message: 'RPM HIGH' });
-      }
-      if (telemetry.engine.fuelLeftGal < 5 && telemetry.engine.fuelRightGal < 5) {
-        desired.push({ id: 'FUEL_LOW', severity: 'CAUTION', message: 'LOW FUEL' });
-      }
-      if (telemetry.engine.busVolts < 24.0) {
-        desired.push({ id: 'LOW_VOLTS', severity: 'CAUTION', message: 'LOW VOLTS' });
-      }
-    }
-
-    for (const d of desired) nextIds.add(d.id);
-
-    const existingMap = new Map(this.state.alerts.map((a) => [a.id, a]));
-    let changed = false;
-
-    const updated = desired.map((d) => {
-      const prev = existingMap.get(d.id);
-      if (prev) return prev;
-      changed = true;
-      return {
-        id: d.id,
-        severity: d.severity,
-        message: d.message,
-        acknowledged: false,
-        timestampMs: Date.now(),
-      };
-    });
-
-    if (updated.length !== this.state.alerts.length) {
-      changed = true;
-    }
-
-    if (changed) {
-      this.state.alerts = updated;
-    }
-    return changed;
   }
 
   private bumpSeq(): void {

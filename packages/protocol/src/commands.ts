@@ -32,6 +32,14 @@ export type DisplayCommand =
   | { type: 'AFCS_SELECT_LATERAL'; mode: 'ROL' | 'HDG' | 'GPS' }
   | { type: 'AFCS_SELECT_VERTICAL'; mode: 'PIT' | 'VS' | 'IAS' | 'ALT' }
   | { type: 'ALERT_ACK_ALL' }
+  | { type: 'ALERT_INHIBIT'; alertId: string }
+  | { type: 'EIS_SET_LEAN_MODE'; mode: 'MONITOR' | 'LEAN' }
+  | { type: 'EIS_RESET_LEAN' }
+  | {
+      type: 'EIS_FUEL_SET';
+      action: 'FULL' | 'TABS' | 'DELTA' | 'SYNC' | 'RESET_USED';
+      deltaGal?: number;
+    }
   | { type: 'FPL_DIRECT_TO'; waypoint: FplWaypointInput; inboundCourseDeg?: number }
   | { type: 'FPL_APPEND_WAYPOINT'; waypoint: FplWaypointInput }
   | { type: 'FPL_INSERT_WAYPOINT'; index: number; waypoint: FplWaypointInput }

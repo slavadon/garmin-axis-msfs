@@ -1,4 +1,5 @@
 import type { AxisSystemConfig, DisplayId, DisplayRole } from './config.js';
+import type { EisComputerState } from './eis.js';
 import type { FlightPlanState } from './fpl.js';
 import type { SimTelemetry } from './telemetry.js';
 
@@ -97,6 +98,7 @@ export interface AxisState {
   cdiSource: CdiSource;
   afcs: AfcsFmaState;
   flightPlan: FlightPlanState;
+  eis: EisComputerState;
   displays: Record<DisplayId, DisplayRuntimeState>;
   alerts: AlertItem[];
 }
