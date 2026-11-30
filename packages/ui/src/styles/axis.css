@@ -13,7 +13,7 @@
   --axis-green: #00ff00;
   --axis-amber: #ffbe00;
   --axis-red: #ff2b2b;
-  --axis-font: 'Roboto', 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;
+  --axis-font: 'Bahnschrift SemiCondensed', 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif;
 }
 
 .axis-root {
@@ -76,15 +76,17 @@
 }
 
 .axis-emer-key {
-  width: 70px;
-  min-width: 70px;
+  width: 72px;
+  min-width: 72px;
   gap: 2px;
+  padding-top: 5px;
 }
 
 .axis-emer-key span {
-  font-size: 11.5px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
+  line-height: 1;
 }
 
 /* Joined COM1 Active | Standby Pill */
@@ -95,7 +97,7 @@
   display: flex;
   align-items: stretch;
   overflow: hidden;
-  min-width: 214px;
+  min-width: 222px;
 }
 
 .axis-com1-half {
@@ -103,13 +105,13 @@
   background: transparent;
   border: none;
   color: #ffffff;
-  padding: 2px 8px;
+  padding: 2px 6px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  line-height: 1.05;
+  line-height: 1.02;
 }
 
 .axis-com1-half:hover {
@@ -127,23 +129,24 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: 13.5px;
   font-weight: 500;
-  color: var(--axis-muted);
+  color: #c6cbd2;
   white-space: nowrap;
+  line-height: 1;
 }
 
 .axis-key-flag {
   color: #ffffff;
   font-weight: 700;
-  font-size: 10px;
+  font-size: 13.5px;
 }
 
 .axis-freq-big {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.04;
 }
 
 .axis-freq-big.green {
@@ -159,7 +162,7 @@
 }
 
 .axis-key-station {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   color: #e4e6ea;
   letter-spacing: 0.01em;
@@ -170,7 +173,7 @@
 }
 
 .axis-nav-key {
-  min-width: 96px;
+  min-width: 112px;
 }
 
 /* Center Configurable Data Bar (Pure Black, No Pill Border) */
@@ -181,8 +184,8 @@
   display: flex;
   align-items: center;
   justify-content: space-around;
-  padding: 0 6px;
-  gap: 6px;
+  padding: 0 4px;
+  gap: 4px;
 }
 
 .axis-databar-cell {
@@ -190,32 +193,32 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  line-height: 1.08;
+  line-height: 1.04;
   min-width: 0;
 }
 
 .axis-databar-lbl {
-  font-size: 10px;
-  color: var(--axis-muted);
+  font-size: 13.5px;
+  color: #d4d8df;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .axis-databar-val {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 23px;
+  font-weight: 600;
   color: var(--axis-magenta);
   white-space: nowrap;
 }
 
 .axis-databar-val .unit {
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .axis-databar-sub {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   color: #ffffff;
   white-space: nowrap;
 }
@@ -228,31 +231,31 @@
   display: flex;
   align-items: stretch;
   overflow: hidden;
-  min-width: 196px;
+  min-width: 190px;
 }
 
 .axis-xpdr-main-btn {
-  flex: 1.5;
+  flex: 1.38;
   background: transparent;
   border: none;
   color: #ffffff;
-  padding: 2px 8px;
+  padding: 2px 6px 6px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   cursor: pointer;
 }
 
 .axis-ident-btn {
-  flex: 0.9;
+  flex: 0.96;
   background: transparent;
   border: none;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  padding: 0 8px;
+  padding: 0 6px;
 }
 
 .axis-ident-btn:hover {
@@ -264,35 +267,39 @@
   border-color: var(--axis-cyan) !important;
 }
 
-/* Bottom Status & Knob Hint Strip (Inside Glass, Above Bezel — Exact 01_full_pfd.png!) */
+/* Bottom Status & Knob Hint Strip (Inside Glass, Above Bezel — Exact 02_split_pfd.png!) */
 .axis-status-strip {
-  height: 22px;
-  min-height: 22px;
+  height: 24px;
+  min-height: 24px;
   background: #000000;
   border-top: 1px solid #1c1e22;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
-  font-size: 11px;
+  padding: 0 10px;
+  font-size: 14.5px;
   color: #e4e8ee;
 }
 
 .axis-status-center {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 18px;
 }
 
 .axis-system-chip {
-  background: #eceef2;
-  color: #000000;
+  background: transparent;
+  color: #e4e8ee;
   border: none;
   border-radius: 3px;
-  padding: 1px 14px;
-  font-size: 11px;
-  font-weight: 700;
+  padding: 0 6px;
+  font-size: 14.5px;
+  font-weight: 500;
   cursor: pointer;
+}
+
+.axis-system-chip:hover {
+  color: #00ffff;
 }
 
 .axis-dck-hint-inline {
@@ -437,38 +444,40 @@
 }
 
 .axis-xpdr-code {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: 26px;
+  font-weight: 500;
   color: var(--axis-green);
-  line-height: 1.05;
+  line-height: 1;
 }
 
 .axis-xpdr-mode {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 500;
   color: var(--axis-green);
 }
 
 .axis-audio-key {
-  width: 62px;
-  min-width: 62px;
+  width: 66px;
+  min-width: 66px;
   gap: 2px;
 }
 
 .axis-audio-key span {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .axis-split-key {
-  width: 58px;
-  min-width: 58px;
+  width: 68px;
+  min-width: 68px;
   gap: 2px;
+  padding-top: 4px;
 }
 
 .axis-split-key span {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 /* =========================================================
@@ -481,20 +490,20 @@
   position: relative;
   overflow: hidden;
   background: #000000;
-  gap: 6px;
+  gap: 4px;
   padding: 2px 3px 0;
 }
 
-/* Compact EIS Strip (Exact 140px = 10.9% of 1280px matching 02_split_pfd.png!) */
+/* Compact EIS Strip (Exact 138px matching 02_split_pfd.png!) */
 .axis-eis-strip {
-  width: 140px;
-  min-width: 140px;
+  width: 138px;
+  min-width: 138px;
   background: #000000;
   border-right: none;
-  padding: 2px 6px 4px;
+  padding: 1px 4px 3px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   overflow: hidden;
 }
 
@@ -765,16 +774,16 @@
   border-radius: 2px 2px 0 0;
 }
 
-/* MFW Bottom App Dock (Exact 50px height matching 02_split_pfd.png) */
+/* MFW Bottom App Dock (Exact 54px height & 15px condensed labels matching 02_split_pfd.png) */
 .axis-app-dock {
-  height: 50px;
-  min-height: 50px;
+  height: 54px;
+  min-height: 54px;
   background: #121315;
   border-top: 1px solid #26282c;
   display: flex;
   align-items: stretch;
   padding: 2px 4px;
-  gap: 3px;
+  gap: 2px;
 }
 
 .axis-dock-btn {
@@ -787,7 +796,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
   cursor: pointer;
   padding: 2px 2px;
   min-width: 0;
@@ -804,8 +813,9 @@
 }
 
 .axis-dock-btn span {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.05;
   white-space: nowrap;
 }
 
@@ -816,9 +826,9 @@
 }
 
 .axis-dock-grid-btn {
-  width: 46px;
-  min-width: 46px;
-  flex: 0 0 46px;
+  width: 52px;
+  min-width: 52px;
+  flex: 0 0 52px;
 }
 
 /* =========================================================

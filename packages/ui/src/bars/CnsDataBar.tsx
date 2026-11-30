@@ -131,7 +131,7 @@ export function CnsDataBar({
           onClick={() => onCommand({ type: 'BEZEL_KEY', displayId, key: 'EMER' })}
           title="Emergency / Smart Glide"
         >
-          <svg width="22" height="20" viewBox="0 0 28 24">
+          <svg width="30" height="27" viewBox="0 0 28 24">
             <defs>
               <linearGradient id="axisEmerGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="#38d4ff" />
@@ -312,7 +312,7 @@ export function CnsDataBar({
         </div>
 
         {/* 6. COM 2 Active | Standby Joined Pill */}
-        <div class="axis-com1-pair" style={{ minWidth: '188px' }}>
+        <div class="axis-com1-pair" style={{ minWidth: '216px' }}>
           <button
             type="button"
             class="axis-com1-half"
@@ -349,22 +349,22 @@ export function CnsDataBar({
           title="Toggle Split / Full Screen"
         >
           {disp.splitScreen ? (
-            <svg width="20" height="18" viewBox="0 0 24 22">
-              <rect x="2" y="2" width="20" height="18" rx="2" fill="none" stroke="#ffffff" stroke-width="1.8" />
+            <svg width="30" height="27" viewBox="0 0 24 22">
+              <rect x="1.5" y="1.5" width="21" height="19" rx="2" fill="none" stroke="#ffffff" stroke-width="1.9" />
               <path
-                d="M7 15 L17 7 M12 7 H17 V12 M12 15 H7 V10"
+                d="M6.5 15.5 L17.5 6.5 M12 6.5 H17.5 V12 M12 15.5 H6.5 V10"
                 fill="none"
                 stroke="#00d8ff"
-                stroke-width="2"
+                stroke-width="2.1"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
             </svg>
           ) : (
-            <svg width="20" height="18" viewBox="0 0 24 22">
-              <rect x="2" y="2" width="20" height="18" rx="2" fill="none" stroke="#ffffff" stroke-width="1.8" />
+            <svg width="30" height="27" viewBox="0 0 24 22">
+              <rect x="1.5" y="1.5" width="21" height="19" rx="2" fill="none" stroke="#ffffff" stroke-width="1.9" />
               <rect x="3.5" y="3.5" width="8.5" height="15" rx="1" fill="#1b6ec2" />
-              <line x1="12" y1="2" x2="12" y2="20" stroke="#ffffff" stroke-width="1.6" />
+              <line x1="12" y1="1.5" x2="12" y2="20.5" stroke="#ffffff" stroke-width="1.6" />
             </svg>
           )}
           <span>{disp.splitScreen ? 'Full' : 'Split'}</span>

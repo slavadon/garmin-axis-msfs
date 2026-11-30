@@ -21,63 +21,73 @@ function DockIcon({ app }: { app: MfwAppId }) {
   switch (app) {
     case 'MAP':
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="9" fill="#1b4d8a" stroke="#7ec8ff" stroke-width="1.5" />
-          <path d="M5 10c3 1 5-2 7 0s3 4 7 2M8 17c2-2 5-1 7-4" fill="none" stroke="#62e362" stroke-width="2" />
-          <polygon points="12,5 14,12 12,10.5 10,12" fill="#ffffff" />
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9.5" fill="#185199" stroke="#8ad4ff" stroke-width="1.5" />
+          <path d="M4.5 10.5c3 1 5-2 7 0s3 4 7.5 1.8M7.5 17.5c2-2 5-1 7.5-4" fill="none" stroke="#5ae65a" stroke-width="2.2" />
+          <polygon points="12,4.5 14.5,12.5 12,10.8 9.5,12.5" fill="#ffffff" />
         </svg>
       );
     case 'WPT':
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24">
-          <circle cx="11" cy="11" r="6" fill="none" stroke="#ffffff" stroke-width="1.8" />
-          <path d="M11 2v3M11 17v3M2 11h3M17 11h3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
-          <circle cx="17" cy="17" r="4.5" fill="#1e88e5" />
-          <text x="17" y="19.5" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="800">
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="6.5" fill="none" stroke="#ffffff" stroke-width="2.1" />
+          <path d="M11 1.5v3.5M11 17v3.5M1.5 11h3.5M17 11h3.5" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" />
+          <circle cx="17" cy="17" r="5" fill="#1e88e5" />
+          <text x="17" y="19.8" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="800">
             i
           </text>
         </svg>
       );
     case 'FPL':
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24">
-          <path d="M4 19 L11 12 L19 5" stroke="#f265ff" stroke-width="2" stroke-dasharray="2 2" fill="none" />
-          <path d="M12 4 L14 10 L20 12 L14 14 L12 20 L10 14 L4 12 L10 10 Z" fill="#ffffff" />
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <path d="M4 20 L20 4" stroke="#f265ff" stroke-width="2" fill="none" />
+          <circle cx="4.5" cy="19.5" r="2.2" fill="#f265ff" />
+          <circle cx="19.5" cy="4.5" r="2.2" fill="#f265ff" />
+          <g transform="translate(12,12) rotate(45)">
+            <path d="M0,-7 L1.8,-1.5 L7,0.5 L7,2.2 L1.8,1.2 L1.4,5 L3.6,6.4 L3.6,7.6 L0,6.6 L-3.6,7.6 L-3.6,6.4 L-1.4,5 L-1.8,1.2 L-7,2.2 L-7,0.5 L-1.8,-1.5 Z" fill="#ffffff" />
+          </g>
         </svg>
       );
     case 'ENGINE':
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24">
-          <rect x="4" y="7" width="16" height="10" rx="2" fill="none" stroke="#d8dee9" stroke-width="1.8" />
-          <rect x="7" y="4" width="3" height="16" rx="1" fill="#82cfff" />
-          <rect x="14" y="4" width="3" height="16" rx="1" fill="#82cfff" />
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <rect x="9.5" y="4" width="5" height="16" rx="1.2" fill="#d8dee9" />
+          <rect x="3" y="6" width="5.5" height="3.2" rx="0.8" fill="#ffffff" />
+          <rect x="3" y="10.4" width="5.5" height="3.2" rx="0.8" fill="#ffffff" />
+          <rect x="3" y="14.8" width="5.5" height="3.2" rx="0.8" fill="#ffffff" />
+          <rect x="15.5" y="6" width="5.5" height="3.2" rx="0.8" fill="#ffffff" />
+          <rect x="15.5" y="10.4" width="5.5" height="3.2" rx="0.8" fill="#ffffff" />
+          <rect x="15.5" y="14.8" width="5.5" height="3.2" rx="0.8" fill="#ffffff" />
         </svg>
       );
     case 'NEAREST':
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24">
-          <path d="M5 19 L14 10" stroke="#ffffff" stroke-width="2" />
-          <polygon points="18,4 19,12 15,9 12,10" fill="#4aa8ff" />
-          <circle cx="8" cy="16" r="2.5" fill="#ffffff" />
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <path d="M5 19 L17 7" stroke="#3aa0ff" stroke-width="2.2" />
+          <polygon points="20.5,3.5 18.5,11 16,8 13,5.5" fill="#3aa0ff" />
+          <g transform="translate(9.5,14.5) rotate(45)">
+            <path d="M0,-6 L1.5,-1 L6,0.6 L6,2 L1.5,1 L1.2,4.5 L3,5.6 L3,6.6 L0,5.8 L-3,6.6 L-3,5.6 L-1.2,4.5 L-1.5,1 L-6,2 L-6,0.6 L-1.5,-1 Z" fill="#ffffff" />
+          </g>
         </svg>
       );
     case 'AFCS':
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="8.5" fill="none" stroke="#cfd6e0" stroke-width="1.7" />
-          <path d="M7 14 L12 8 L17 14" fill="none" stroke="#00ff00" stroke-width="2.2" />
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="#cfd6e0" stroke-width="1.9" />
+          <path d="M6.5 14.5 L12 8 L17.5 14.5" fill="none" stroke="#00ff00" stroke-width="2.4" stroke-linejoin="round" />
         </svg>
       );
     case 'SYSTEM':
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="4" fill="none" stroke="#cfd6e0" stroke-width="2" />
-          <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" stroke="#cfd6e0" stroke-width="2" stroke-linecap="round" />
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4.5" fill="none" stroke="#cfd6e0" stroke-width="2.1" />
+          <path d="M12 2.5v3.2M12 18.3v3.2M2.5 12h3.2M18.3 12h3.2M5.3 5.3l2.2 2.2M16.5 16.5l2.2 2.2M18.7 5.3l-2.2 2.2M7.5 16.5l-2.2 2.2" stroke="#cfd6e0" stroke-width="2.1" stroke-linecap="round" />
         </svg>
       );
     default:
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24">
+        <svg width="29" height="29" viewBox="0 0 24 24">
           <polygon points="12,3 22,20 2,20" fill="#ff3b30" />
           <rect x="11" y="9" width="2" height="6" fill="#ffffff" />
           <circle cx="12" cy="17.5" r="1.2" fill="#ffffff" />
@@ -650,10 +660,18 @@ export function MfwPane({
           onClick={() => setAppsGridOpen((v) => !v)}
           title="Apps Window"
         >
-          <svg width="24" height="24" viewBox="0 0 24 24">
-            {[4, 10, 16].map((y) =>
-              [4, 10, 16].map((x) => (
-                <rect key={`${x}-${y}`} x={x} y={y} width="4" height="4" rx="0.8" fill="#ffffff" />
+          <svg width="32" height="32" viewBox="0 0 26 26">
+            {[2, 10, 18].map((y, yi) =>
+              [2, 10, 18].map((x, xi) => (
+                <rect
+                  key={`${x}-${y}`}
+                  x={x}
+                  y={y}
+                  width="6"
+                  height="6"
+                  rx="1"
+                  fill={xi === 1 && yi === 1 ? '#2986ff' : '#ffffff'}
+                />
               ))
             )}
           </svg>

@@ -485,7 +485,7 @@ export function AxisDisplay({
           <button
             type="button"
             class="axis-system-chip"
-            style={{ background: audioOpen ? '#00ffff' : '#2b3038', color: audioOpen ? '#000000' : '#ffffff' }}
+            style={{ color: audioOpen ? '#00ffff' : '#cfd4dc' }}
             onClick={() => setAudioOpen(true)}
           >
             Audio
