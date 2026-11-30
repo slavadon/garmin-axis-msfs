@@ -93,6 +93,29 @@ export interface AlertItem {
   timestampMs: number;
 }
 
+export interface AudioPanelState {
+  com1Mic: boolean;
+  com2Mic: boolean;
+  com1Mon: boolean;
+  com2Mon: boolean;
+  nav1Mon: boolean;
+  nav2Mon: boolean;
+  mkrMute: boolean;
+  splitCom: boolean;
+  icsIsolate: 'ALL' | 'PILOT' | 'CREW';
+}
+
+export interface SmartGlideState {
+  active: boolean;
+  targetIdent: string | null;
+  targetName: string | null;
+  distNm: number | null;
+  brgDeg: number | null;
+  bestGlideKt: number;
+  ctafMhz: number | null;
+  marginFt: number | null;
+}
+
 export interface AxisState {
   seq: number;
   serverTimeMs: number;
@@ -104,6 +127,8 @@ export interface AxisState {
   afcs: AfcsFmaState;
   flightPlan: FlightPlanState;
   eis: EisComputerState;
+  audio: AudioPanelState;
+  smartGlide: SmartGlideState;
   displays: Record<DisplayId, DisplayRuntimeState>;
   alerts: AlertItem[];
 }

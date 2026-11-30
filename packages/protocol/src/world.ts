@@ -73,6 +73,36 @@ export interface WorldAirspace {
   rings: Array<Array<[number, number]>>;
 }
 
+export interface MetarReport {
+  icao: string;
+  rawOb: string;
+  flightCategory: 'VFR' | 'MVFR' | 'IFR' | 'LIFR' | 'UNK';
+  tempC: number | null;
+  dewpC: number | null;
+  windDirDeg: number | null;
+  windSpdKt: number | null;
+  windGustKt: number | null;
+  visibSm: string | null;
+  altimInHg: number | null;
+  obsTime: string | null;
+  tafRaw?: string | null;
+}
+
+export interface TrafficTarget {
+  id: string;
+  callsign: string;
+  lat: number;
+  lon: number;
+  altFt: number;
+  relAltHundreds: number; // e.g., +3 means +03 (300 ft above ownship)
+  trackDeg: number;
+  gsKt: number;
+  vsFpm: number;
+  threat: 'OTHER' | 'PROXIMITY' | 'TA';
+  distNm: number;
+  brgDeg: number;
+}
+
 export interface NearbyWorldNavdata {
   ready: boolean;
   airports: WorldAirport[];

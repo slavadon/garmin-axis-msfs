@@ -1,6 +1,6 @@
 import type { AirframeId, DisplayId, SystemTopology } from './config.js';
 import type { FplWaypointInput } from './fpl.js';
-import type { CdiSource, HsiMode, MfwAppId } from './state.js';
+import type { AudioPanelState, CdiSource, HsiMode, MfwAppId } from './state.js';
 import type { TransponderMode } from './telemetry.js';
 
 export type KnobSide = 'LEFT' | 'RIGHT';
@@ -66,4 +66,20 @@ export type DisplayCommand =
       legDistNm?: number;
     }
   | { type: 'FPL_EXIT_HOLD' }
+  | { type: 'AUDIO_SET'; patch: Partial<AudioPanelState> }
+  | {
+      type: 'SMART_GLIDE_ACTIVATE';
+      airport: {
+        ident: string;
+        name: string;
+        lat: number;
+        lon: number;
+        elevFt: number;
+        ctafMhz: number | null;
+        distNm: number;
+        brgDeg: number;
+        marginFt: number;
+      };
+    }
+  | { type: 'SMART_GLIDE_DEACTIVATE' }
   | { type: 'SYSTEM_SET_CONFIG'; topology?: SystemTopology; airframeId?: AirframeId };

@@ -12,6 +12,8 @@ export interface MapViewParams {
   panOffsetLat: number;
   panOffsetLon: number;
   showGlideRange: boolean;
+  showNexrad?: boolean;
+  showTraffic?: boolean;
   selectedTarget?: {
     kind: 'AIRPORT' | 'NAVAID' | 'POINT';
     lat: number;
@@ -56,7 +58,7 @@ function mercTileToLatLon(tx: number, ty: number, z: number): { lat: number; lon
 
 function requestOverlayTile(
   httpBase: string,
-  kind: 'roads' | 'labels',
+  kind: 'roads' | 'labels' | 'nexrad',
   z: number,
   x: number,
   y: number,
@@ -208,7 +210,7 @@ function drawMercatorOverlayLayer(
   width: number,
   height: number,
   httpBase: string,
-  kind: 'roads' | 'labels',
+  kind: 'roads' | 'labels' | 'nexrad',
   centerLat: number,
   centerLon: number,
   pxPerNm: number,
@@ -355,6 +357,23 @@ export function renderMovingMapCanvas(
       0.85,
       onTileLoaded
     );
+    if (view.showNexrad) {
+      drawMercatorOverlayLayer(
+        ctx,
+        width,
+        height,
+        world.httpBase,
+        'nexrad',
+        centerLat,
+        centerLon,
+        pxPerNm,
+        rotationDeg,
+        cx,
+        cy,
+        0.72,
+        onTileLoaded
+      );
+    }
   }
 
   // =========================================================================
@@ -842,6 +861,74 @@ export function renderMovingMapCanvas(
       ctx.fillText(holdTxt, fixPt.x + 10, fixPt.y + 8);
     }
 
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 6D. LIVE ADS-B TRAFFIC & TARGETTREND VELOCITY VECTORS
+  // =========================================================================
+  if (view.showTraffic && world.traffic && world.traffic.length > 0) {
+    ctx.save();
+    for (const tf of world.traffic) {
+      const p = mapLatLonToScreen(tf.lat, tf.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+      if (p.x < 10 || p.x > width - 10 || p.y < 10 || p.y > height - 10) continue;
+
+      const isTa = tf.threat === 'TA';
+      const isProx = tf.threat === 'PROXIMITY';
+      const col = isTa ? '#ffd000' : '#00e5ff';
+
+      // 60-second TargetTrend projection line
+      const dist1MinNm = Math.max(0.2, tf.gsKt / 60);
+      const vecLenPx = Math.min(48, Math.max(10, dist1MinNm * pxPerNm));
+      const trkRad = (tf.trackDeg - rotationDeg) * DEG2RAD;
+      ctx.strokeStyle = isTa ? 'rgba(255, 208, 0, 0.85)' : 'rgba(0, 229, 255, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + Math.sin(trkRad) * vecLenPx, p.y - Math.cos(trkRad) * vecLenPx);
+      ctx.stroke();
+
+      // Directional ADS-B chevron / TA circle
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      if (isTa) {
+        ctx.fillStyle = '#ffd000';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.rotate(trkRad);
+        ctx.fillStyle = isProx ? '#00e5ff' : 'rgba(0, 24, 42, 0.85)';
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, -7);
+        ctx.lineTo(5.5, 5.5);
+        ctx.lineTo(0, 2.5);
+        ctx.lineTo(-5.5, 5.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Relative altitude tag (+05 ↓ / -03 ↑)
+      const sign = tf.relAltHundreds >= 0 ? '+' : '-';
+      const absH = String(Math.abs(tf.relAltHundreds)).padStart(2, '0');
+      const arrow = tf.vsFpm > 250 ? '↑' : tf.vsFpm < -250 ? '↓' : '';
+      const altTxt = `${sign}${absH}${arrow}`;
+      ctx.font = `700 9.5px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.strokeStyle = 'rgba(0,0,0,0.92)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(altTxt, p.x, p.y - 9);
+      ctx.fillStyle = col;
+      ctx.fillText(altTxt, p.x, p.y - 9);
+    }
     ctx.restore();
   }
 

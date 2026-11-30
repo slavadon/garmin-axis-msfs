@@ -72,6 +72,8 @@ export function MovingMap({
   const [panOffset, setPanOffset] = useState<{ lat: number; lon: number }>({ lat: 0, lon: 0 });
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
   const [tileTick, setTileTick] = useState<number>(0);
+  const [showNexrad, setShowNexrad] = useState<boolean>(false);
+  const [showTraffic, setShowTraffic] = useState<boolean>(true);
   const [vsdOpen, setVsdOpen] = useState<boolean>(() => {
     if (compact) return false;
     try {
@@ -123,12 +125,14 @@ export function MovingMap({
         panOffsetLat: panOffset.lat,
         panOffsetLon: panOffset.lon,
         showGlideRange,
+        showNexrad,
+        showTraffic,
         selectedTarget: selected,
       },
       () => setTileTick((n) => n + 1)
     );
     ctx.restore();
-  }, [state, world, topoCanvas, rangeNm, orientation, panOffset, showGlideRange, selected, tileTick, vsdOpen]);
+  }, [state, world, topoCanvas, rangeNm, orientation, panOffset, showGlideRange, showNexrad, showTraffic, selected, tileTick, vsdOpen]);
 
   // Render Vertical Situation Display (VSD) when split drawer is open
   useEffect(() => {
@@ -354,15 +358,35 @@ export function MovingMap({
         </div>
 
         {!compact && (
-          <button
-            type="button"
-            class={`axis-pill-btn ${vsdOpen ? 'selected' : ''}`}
-            style={{ padding: '4px 7px', fontSize: '10px', fontWeight: 700 }}
-            onClick={() => setVsdOpen((v) => !v)}
-            title="Toggle Vertical Situation Display (VSD)"
-          >
-            VSD
-          </button>
+          <>
+            <button
+              type="button"
+              class={`axis-pill-btn ${vsdOpen ? 'selected' : ''}`}
+              style={{ padding: '4px 7px', fontSize: '10px', fontWeight: 700 }}
+              onClick={() => setVsdOpen((v) => !v)}
+              title="Toggle Vertical Situation Display (VSD)"
+            >
+              VSD
+            </button>
+            <button
+              type="button"
+              class={`axis-pill-btn ${showNexrad ? 'selected' : ''}`}
+              style={{ padding: '4px 7px', fontSize: '10px', fontWeight: 700 }}
+              onClick={() => setShowNexrad((v) => !v)}
+              title="Toggle Live NOAA NEXRAD Weather Radar"
+            >
+              WX
+            </button>
+            <button
+              type="button"
+              class={`axis-pill-btn ${showTraffic ? 'selected' : ''}`}
+              style={{ padding: '4px 7px', fontSize: '10px', fontWeight: 700 }}
+              onClick={() => setShowTraffic((v) => !v)}
+              title="Toggle Live ADS-B Traffic & TargetTrend"
+            >
+              TFC
+            </button>
+          </>
         )}
 
         {isPanned && (

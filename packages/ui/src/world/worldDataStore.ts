@@ -1,4 +1,4 @@
-import type { NearbyWorldNavdata, TerrainGridData } from '@axis/protocol';
+import type { MetarReport, NearbyWorldNavdata, TerrainGridData, TrafficTarget } from '@axis/protocol';
 
 const DEG2RAD = Math.PI / 180;
 
@@ -68,6 +68,8 @@ export interface WorldSnapshot {
   terrain: TerrainGridData | null;
   nearTerrain: TerrainGridData | null;
   navdata: NearbyWorldNavdata;
+  weather: MetarReport[];
+  traffic: TrafficTarget[];
   version: number;
 }
 
@@ -84,6 +86,12 @@ export class WorldDataClient {
   private terrainFetching = false;
   private nearFetching = false;
   private navFetching = false;
+  private weatherFetching = false;
+  private trafficFetching = false;
+  private lastWeatherMs = 0;
+  private lastWeatherKey = '';
+  private lastTrafficMs = 0;
+  private lastTrafficPos: { lat: number; lon: number } | null = null;
   private navRetryTimer: number | null = null;
   private listeners = new Set<(snap: WorldSnapshot) => void>();
 
@@ -94,6 +102,8 @@ export class WorldDataClient {
       terrain: null,
       nearTerrain: null,
       navdata: { ready: false, airports: [], navaids: [], fixes: [], airspaces: [] },
+      weather: [],
+      traffic: [],
       version: 0,
     };
   }
@@ -117,7 +127,7 @@ export class WorldDataClient {
     this.listeners.clear();
   }
 
-  public ensureFresh(lat: number, lon: number, mapRadiusNm = 15): void {
+  public ensureFresh(lat: number, lon: number, mapRadiusNm = 15, altFt = 1000): void {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
     const reqRadius = Math.max(22, Math.min(70, mapRadiusNm * 1.45));
 
@@ -209,6 +219,7 @@ export class WorldDataClient {
               version: this.snapshot.version + 1,
             };
             this.emit();
+            this.maybeFetchWeather();
           }
         })
         .catch(() => {})
@@ -216,6 +227,59 @@ export class WorldDataClient {
           this.navFetching = false;
         });
     }
+
+    // 4. Live NOAA METAR / TAF Weather for nearby ICAO stations
+    this.maybeFetchWeather();
+
+    // 5. Live ADS-B Traffic (6s refresh or immediate if aircraft moved > 2 NM)
+    const now = Date.now();
+    const movedFar =
+      !this.lastTrafficPos || approxDistNm(lat, lon, this.lastTrafficPos.lat, this.lastTrafficPos.lon) > 2.0;
+    if (!this.trafficFetching && (movedFar || now - this.lastTrafficMs > 6_000)) {
+      this.trafficFetching = true;
+      this.lastTrafficMs = now;
+      this.lastTrafficPos = { lat, lon };
+      fetch(`${this.httpBase}/api/traffic?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&alt=${Math.round(altFt)}`)
+        .then((r) => (r.ok ? (r.json() as Promise<{ targets?: TrafficTarget[] }>) : null))
+        .then((d) => {
+          if (d?.targets) {
+            this.snapshot = { ...this.snapshot, traffic: d.targets, version: this.snapshot.version + 1 };
+            this.emit();
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.trafficFetching = false;
+        });
+    }
+  }
+
+  private maybeFetchWeather(): void {
+    const now = Date.now();
+    if (this.weatherFetching || this.snapshot.navdata.airports.length === 0) return;
+    const icaos = this.snapshot.navdata.airports
+      .filter((a) => /^[A-Z]{4}$/.test(a.ident))
+      .slice(0, 8)
+      .map((a) => a.ident);
+    const wxKey = icaos.join(',');
+    if (icaos.length === 0) return;
+    if (wxKey === this.lastWeatherKey && now - this.lastWeatherMs <= 60_000) return;
+
+    this.weatherFetching = true;
+    this.lastWeatherMs = now;
+    this.lastWeatherKey = wxKey;
+    fetch(`${this.httpBase}/api/weather?ids=${encodeURIComponent(wxKey)}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ reports?: MetarReport[] }>) : null))
+      .then((d) => {
+        if (d?.reports && d.reports.length > 0) {
+          this.snapshot = { ...this.snapshot, weather: d.reports, version: this.snapshot.version + 1 };
+          this.emit();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.weatherFetching = false;
+      });
   }
 
   private emit(): void {

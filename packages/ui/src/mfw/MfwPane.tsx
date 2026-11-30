@@ -5,6 +5,7 @@ import { AfcsPanelView } from './AfcsPanelView.js';
 import { EngineAppView } from './EngineAppView.js';
 import { FplAppView, WptInfoView } from './FplAndWptViews.js';
 import { MovingMap } from './MovingMap.js';
+import { EmerSmartGlideView, TrafficAppView, WeatherAppView } from './WeatherTrafficEmerViews.js';
 
 export interface MfwPaneProps {
   state: AxisState;
@@ -284,29 +285,12 @@ export function MfwPane({
           </div>
         )}
 
+        {disp.activeMfwApp === 'WEATHER' && <WeatherAppView state={state} world={world} />}
+
+        {disp.activeMfwApp === 'TRAFFIC' && <TrafficAppView state={state} world={world} />}
+
         {disp.activeMfwApp === 'EMER' && (
-          <div class="axis-card" style={{ borderColor: 'var(--axis-red)' }}>
-            <div class="axis-card-header">
-              <span style={{ color: '#ff6b6b' }}>EMERGENCY / SMART GLIDE™</span>
-              <span style={{ color: 'var(--axis-cyan)' }}>Vg {a.vSpeeds.vg} KT</span>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                class="axis-pill-btn danger"
-                onClick={() => onCommand({ type: 'XPDR_SET_CODE', code: 7700 })}
-              >
-                Squawk 7700
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn cyan-outline"
-                onClick={() => onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: 121500 })}
-              >
-                Load 121.500 STBY
-              </button>
-            </div>
-          </div>
+          <EmerSmartGlideView state={state} world={world} onCommand={onCommand} />
         )}
 
         {disp.activeMfwApp === 'SYSTEM' && (

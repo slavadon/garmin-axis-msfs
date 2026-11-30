@@ -13,6 +13,7 @@ import { VirtualBezel } from './bezel/VirtualBezel.js';
 import { EisStrip } from './eis/EisStrip.js';
 import { DirectToModal } from './mfw/FplAndWptViews.js';
 import { MfwPane } from './mfw/MfwPane.js';
+import { AudioPanelModal } from './mfw/WeatherTrafficEmerViews.js';
 import { renderPfwCanvas } from './pfw/PfwCanvas.js';
 import { AxisWsClient, type ConnectionStatus } from './transport/wsClient.js';
 import { WorldDataClient, type WorldSnapshot } from './world/worldDataStore.js';
@@ -74,6 +75,27 @@ function createBootState(): AxisState {
     },
     flightPlan: createEmptyFlightPlan(),
     eis: createInitialEisState(4, 53),
+    audio: {
+      com1Mic: true,
+      com2Mic: false,
+      com1Mon: true,
+      com2Mon: false,
+      nav1Mon: false,
+      nav2Mon: false,
+      mkrMute: false,
+      splitCom: false,
+      icsIsolate: 'ALL',
+    },
+    smartGlide: {
+      active: false,
+      targetIdent: null,
+      targetName: null,
+      distNm: null,
+      brgDeg: null,
+      bestGlideKt: 68,
+      ctafMhz: null,
+      marginFt: null,
+    },
     displays: {
       GDU1: {
         id: 'GDU1',
@@ -119,11 +141,14 @@ export function AxisDisplay({
   const [svtEnabled, setSvtEnabled] = useState<boolean>(true);
   const [mapRangeNm, setMapRangeNm] = useState<number>(12);
   const [directToOpen, setDirectToOpen] = useState<boolean>(false);
+  const [audioOpen, setAudioOpen] = useState<boolean>(false);
   const [world, setWorld] = useState<WorldSnapshot>({
     httpBase: '',
     terrain: null,
     nearTerrain: null,
     navdata: { ready: false, airports: [], navaids: [], fixes: [], airspaces: [] },
+    weather: [],
+    traffic: [],
     version: 0,
   });
 
@@ -154,14 +179,15 @@ export function AxisDisplay({
     };
   }, [wsUrl]);
 
-  // Trigger terrain/navdata refresh whenever aircraft moves or map range changes
+  // Trigger terrain/navdata/weather/traffic refresh whenever aircraft moves or map range changes
   useEffect(() => {
     worldClientRef.current?.ensureFresh(
       state.telemetry.latDeg,
       state.telemetry.lonDeg,
-      mapRangeNm
+      mapRangeNm,
+      state.telemetry.indicatedAltFt
     );
-  }, [state.telemetry.latDeg, state.telemetry.lonDeg, mapRangeNm]);
+  }, [state.telemetry.latDeg, state.telemetry.lonDeg, state.telemetry.indicatedAltFt, mapRangeNm]);
 
   // Coherent GT-safe singleton WebSocket lifecycle
   useEffect(() => {
@@ -419,6 +445,14 @@ export function AxisDisplay({
           >
             System
           </button>
+          <button
+            type="button"
+            class="axis-system-chip"
+            style={{ background: audioOpen ? '#00ffff' : '#2b3038', color: audioOpen ? '#000000' : '#ffffff' }}
+            onClick={() => setAudioOpen(true)}
+          >
+            Audio
+          </button>
         </div>
 
         <div class="axis-dck-hint-inline">
@@ -447,6 +481,14 @@ export function AxisDisplay({
           state={state}
           world={world}
           onClose={() => setDirectToOpen(false)}
+          onCommand={sendCommand}
+        />
+      )}
+
+      {audioOpen && (
+        <AudioPanelModal
+          state={state}
+          onClose={() => setAudioOpen(false)}
           onCommand={sendCommand}
         />
       )}

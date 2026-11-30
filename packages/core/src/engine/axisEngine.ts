@@ -131,6 +131,27 @@ export class AxisEngine {
       afcs: createInitialAfcsState(),
       flightPlan: createEmptyFlightPlan(),
       eis: createInitialEisState(cylCount, profile.maxFuelPerTankGal * 2),
+      audio: {
+        com1Mic: true,
+        com2Mic: false,
+        com1Mon: true,
+        com2Mon: false,
+        nav1Mon: false,
+        nav2Mon: false,
+        mkrMute: false,
+        splitCom: false,
+        icsIsolate: 'ALL',
+      },
+      smartGlide: {
+        active: false,
+        targetIdent: null,
+        targetName: null,
+        distNm: null,
+        brgDeg: null,
+        bestGlideKt: profile.vSpeeds.vg,
+        ctafMhz: null,
+        marginFt: null,
+      },
       displays: buildDisplayStates(config),
       alerts: [],
     };
@@ -724,6 +745,81 @@ export class AxisEngine {
       case 'FPL_EXIT_HOLD': {
         this.fpl.exitHold();
         this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        break;
+      }
+
+      case 'AUDIO_SET': {
+        const next = { ...this.state.audio, ...command.patch };
+        if (command.patch.com1Mic) {
+          next.com2Mic = false;
+          next.com1Mon = true;
+        } else if (command.patch.com2Mic) {
+          next.com1Mic = false;
+          next.com2Mon = true;
+        }
+        this.state.audio = next;
+        break;
+      }
+
+      case 'SMART_GLIDE_ACTIVATE': {
+        const apt = command.airport;
+        const vg = this.state.airframe.vSpeeds.vg;
+        this.state.smartGlide = {
+          active: true,
+          targetIdent: apt.ident,
+          targetName: apt.name,
+          distNm: apt.distNm,
+          brgDeg: apt.brgDeg,
+          bestGlideKt: vg,
+          ctafMhz: apt.ctafMhz,
+          marginFt: apt.marginFt,
+        };
+        // 1. Direct-To optimal reachable airport
+        this.fpl.directTo(
+          { ident: apt.ident, name: apt.name, kind: 'AIRPORT', lat: apt.lat, lon: apt.lon, elevFt: apt.elevFt },
+          this.state.telemetry.latDeg,
+          this.state.telemetry.lonDeg
+        );
+        this.state.cdiSource = 'GPS';
+        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (this.state.flightPlan.nav.dtkDeg !== null) {
+          this.state.bugs.selectedCourseDeg = this.state.flightPlan.nav.dtkDeg;
+        }
+        // 2. Load CTAF/Tower into COM1 Standby
+        if (apt.ctafMhz !== null) {
+          const khz = Math.round(apt.ctafMhz * 1000);
+          this.state.telemetry.radios.com1StandbyKhz = khz;
+          this.emitSimWrite({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: khz });
+        }
+        // 3. Couple GFC 500 AFCS to GPS + IAS @ Vg (Best Glide!)
+        this.state.bugs.selectedIasKt = vg;
+        if (!this.state.afcs.apEngaged) {
+          this.afcs.toggleAp(this.state.telemetry);
+        }
+        this.afcs.selectLateral('GPS', 'GPS', this.state.flightPlan, this.state.telemetry);
+        this.afcs.selectVertical('IAS', this.state.telemetry, this.state.bugs);
+        this.state.bugs.selectedIasKt = vg;
+        this.state.afcs = this.afcs.update(
+          this.state.telemetry,
+          this.state.bugs,
+          this.state.cdiSource,
+          this.state.flightPlan,
+          this.state.airframe
+        );
+        break;
+      }
+
+      case 'SMART_GLIDE_DEACTIVATE': {
+        this.state.smartGlide = {
+          ...this.state.smartGlide,
+          active: false,
+          targetIdent: null,
+          targetName: null,
+          distNm: null,
+          brgDeg: null,
+          ctafMhz: null,
+          marginFt: null,
+        };
         break;
       }
 

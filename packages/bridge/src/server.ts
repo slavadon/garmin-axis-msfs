@@ -19,6 +19,8 @@ import { TerrainService } from './terrain/terrainService.js';
 import { NavdataService } from './navdata/navdataService.js';
 import { AirspaceFixesService } from './navdata/airspaceFixesService.js';
 import { TileProxyService } from './map/tileProxyService.js';
+import { TrafficService } from './traffic/trafficService.js';
+import { WeatherService } from './weather/weatherService.js';
 
 export interface AxisBridgeServerOptions {
   port?: number;
@@ -70,6 +72,8 @@ export class AxisBridgeServer {
   private readonly navdata = new NavdataService();
   private readonly airspaceFixes = new AirspaceFixesService();
   private readonly tileProxy = new TileProxyService();
+  private readonly weather = new WeatherService();
+  private readonly traffic = new TrafficService();
   private readonly clients = new Set<ClientMeta>();
   private httpServer: http.Server | null = null;
   private wss: WebSocketServer | null = null;
@@ -310,9 +314,43 @@ export class AxisBridgeServer {
       return;
     }
 
-    const tileMatch = /^\/api\/tiles\/(roads|labels)\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(reqUrl.pathname);
+    if (reqUrl.pathname === '/api/weather') {
+      const idsParam = reqUrl.searchParams.get('ids') ?? '';
+      const ids = idsParam.split(',').filter(Boolean);
+      void this.weather
+        .getWeather(ids)
+        .then((reports) => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ reports }));
+        })
+        .catch(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ reports: [] }));
+        });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/traffic') {
+      const state = this.engine.getState();
+      const lat = parseFloat(reqUrl.searchParams.get('lat') ?? String(state.telemetry.latDeg));
+      const lon = parseFloat(reqUrl.searchParams.get('lon') ?? String(state.telemetry.lonDeg));
+      const alt = parseFloat(reqUrl.searchParams.get('alt') ?? String(state.telemetry.indicatedAltFt));
+      void this.traffic
+        .getNearbyTraffic(lat, lon, alt)
+        .then((targets) => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ targets }));
+        })
+        .catch(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ targets: [] }));
+        });
+      return;
+    }
+
+    const tileMatch = /^\/api\/tiles\/(roads|labels|nexrad)\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(reqUrl.pathname);
     if (tileMatch) {
-      const kind = tileMatch[1] as 'roads' | 'labels';
+      const kind = tileMatch[1] as 'roads' | 'labels' | 'nexrad';
       const z = parseInt(tileMatch[2], 10);
       const x = parseInt(tileMatch[3], 10);
       const y = parseInt(tileMatch[4], 10);
