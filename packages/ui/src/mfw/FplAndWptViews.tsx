@@ -349,7 +349,17 @@ export function FplAppView({
         setSearchQuery((q) => q.slice(0, -1));
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (fastFindMatch) commitAddWaypoint(fastFindMatch);
+        if (fastFindMatch) {
+          commitAddWaypoint(fastFindMatch);
+        } else if (searchQuery.trim().length >= 2) {
+          commitAddWaypoint({
+            ident: searchQuery.trim().toUpperCase(),
+            name: searchQuery.trim().toUpperCase(),
+            kind: 'FIX',
+            lat: t.latDeg,
+            lon: t.lonDeg,
+          });
+        }
       } else if (/^[a-zA-Z0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setSearchQuery((q) => (q.length < 7 ? q + e.key.toUpperCase() : q));
@@ -420,21 +430,22 @@ export function FplAppView({
         />
       )}
 
-      {/* Exact 07_fpl.png / Procedures__...png Column Header (242px | 96px | 104px | 1fr) */}
+      {/* Exact 07_fpl.png / Procedures__...png Column Header (Responsive, ZERO horizontal overflow!) */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: '242px 96px 104px 1fr',
-          gap: '8px',
+          gridTemplateColumns: '16px minmax(0, 2.35fr) minmax(66px, 0.90fr) minmax(74px, 0.96fr) minmax(62px, 0.82fr)',
+          gap: '6px',
           fontSize: '14.5px',
           fontWeight: 500,
           color: '#cfd4dc',
-          padding: '8px 10px 6px',
+          padding: '8px 10px 6px 4px',
           borderBottom: '1.5px solid #484c54',
           flexShrink: 0,
         }}
       >
-        <span style={{ color: '#e2e6ed' }}>
+        <span />
+        <span style={{ color: '#e2e6ed', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {originIdent} / {destIdent}
         </span>
         <span style={{ textAlign: 'center' }}>ALT</span>
@@ -495,20 +506,24 @@ export function FplAppView({
         </div>
       )}
 
-      {/* Scrollable Waypoint List (Exact 07_fpl.png + Procedures__GUID-9AB7F172...png 4-column floating pills!) */}
+      {/* Scrollable Waypoint List (Exact 07_fpl.png + Garmin Left Magenta Active-Leg Bracket + ZERO horizontal scroll!) */}
       <div
         style={{
           flex: 1,
           minHeight: 0,
           overflowY: 'auto',
+          overflowX: 'hidden',
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',
-          padding: '10px 10px 12px',
+          padding: '10px 10px 12px 4px',
         }}
       >
         {fpl.waypoints.map((wp, idx) => {
           const isActive = idx === fpl.activeLegIndex;
+          const isFromLeg = !fpl.isDirectTo && fpl.activeLegIndex > 0 && idx === fpl.activeLegIndex - 1;
+          const isDirectToTarget = isActive && (fpl.isDirectTo || fpl.activeLegIndex === 0);
+          const isLinkedActiveTo = isActive && !fpl.isDirectTo && fpl.activeLegIndex > 0;
           const isFocused = selectedUid ? selectedUid === wp.uid : idx === 0;
           const showLegNumbers = idx > 0 || fpl.waypoints.length > 1;
           return (
@@ -516,16 +531,83 @@ export function FplAppView({
               key={wp.uid}
               style={{
                 display: 'grid',
-                gridTemplateColumns: '242px 96px 104px 1fr',
-                gap: '8px',
+                gridTemplateColumns: '16px minmax(0, 2.35fr) minmax(66px, 0.90fr) minmax(74px, 0.96fr) minmax(62px, 0.82fr)',
+                gap: '6px',
                 alignItems: 'center',
               }}
             >
-              {/* Col 1: Exact 242x70px Trainer Waypoint Pill Button */}
+              {/* Col 0: Garmin Active-Leg Magenta Connector Line along Left Rail */}
+              <div style={{ position: 'relative', width: '16px', height: '70px', overflow: 'visible' }}>
+                {isFromLeg && (
+                  <>
+                    {/* Horizontal stub from FROM waypoint left edge out to rail */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: '5px',
+                        top: '33.5px',
+                        width: '17px',
+                        height: '3px',
+                        background: '#f265ff',
+                      }}
+                    />
+                    {/* Vertical magenta line bridging straight down through the 12px row gap into TO waypoint */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: '5px',
+                        top: '33.5px',
+                        width: '3px',
+                        height: '49px',
+                        background: '#f265ff',
+                      }}
+                    />
+                  </>
+                )}
+                {isLinkedActiveTo && (
+                  <>
+                    {/* Vertical magenta line entering from top down to TO waypoint center */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: '5px',
+                        top: '0px',
+                        width: '3px',
+                        height: '36.5px',
+                        background: '#f265ff',
+                      }}
+                    />
+                    {/* Horizontal arrow shaft + crisp magenta arrowhead pointing right into active TO waypoint */}
+                    <svg
+                      width="22"
+                      height="16"
+                      viewBox="0 0 22 16"
+                      style={{ position: 'absolute', left: '5px', top: '27px', overflow: 'visible', pointerEvents: 'none' }}
+                    >
+                      <line x1="0" y1="8" x2="13" y2="8" stroke="#f265ff" stroke-width="3" />
+                      <polygon points="10,2 19,8 10,14" fill="#f265ff" />
+                    </svg>
+                  </>
+                )}
+                {isDirectToTarget && (
+                  <svg
+                    width="22"
+                    height="16"
+                    viewBox="0 0 22 16"
+                    style={{ position: 'absolute', left: '3px', top: '27px', overflow: 'visible', pointerEvents: 'none' }}
+                  >
+                    <line x1="0" y1="8" x2="14" y2="8" stroke="#f265ff" stroke-width="3" />
+                    <polygon points="11,2 20,8 11,14" fill="#f265ff" />
+                  </svg>
+                )}
+              </div>
+
+              {/* Col 1: Exact Responsive Trainer Waypoint Pill Button */}
               <button
                 type="button"
                 style={{
-                  width: '242px',
+                  width: '100%',
+                  minWidth: 0,
                   minHeight: '70px',
                   padding: '8px 12px',
                   borderRadius: '10px',
@@ -557,12 +639,15 @@ export function FplAppView({
                         fontWeight: 500,
                         lineHeight: 1.05,
                         color: isActive ? '#ff75ff' : '#ffffff',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       {wp.ident}
                     </span>
                     {wp.legRole !== 'ENROUTE' && (
-                      <span style={{ fontSize: '14px', color: '#aeb4be', textTransform: 'lowercase' }}>
+                      <span style={{ fontSize: '14px', color: '#aeb4be', textTransform: 'lowercase', flexShrink: 0 }}>
                         {wp.legRole}
                       </span>
                     )}
@@ -583,11 +668,12 @@ export function FplAppView({
                 </div>
               </button>
 
-              {/* Col 2: Standalone Floating 96x70px ALT Button Pill (exact Procedures__GUID-9AB7F172; clean empty slot when unset like 07_fpl.png!) */}
+              {/* Col 2: Standalone Floating ALT Button Pill (exact Procedures__GUID-9AB7F172; clean empty slot when unset like 07_fpl.png!) */}
               <button
                 type="button"
                 style={{
-                  width: '96px',
+                  width: '100%',
+                  minWidth: 0,
                   height: '70px',
                   borderRadius: '10px',
                   background:
@@ -596,7 +682,7 @@ export function FplAppView({
                       : 'transparent',
                   border: wp.altitudeConstraintFt !== null ? '1px solid #353940' : '1px solid transparent',
                   color: wp.altitudeConstraintFt !== null ? (isActive ? '#f265ff' : '#00ffff') : 'transparent',
-                  fontSize: '20px',
+                  fontSize: '19px',
                   fontWeight: 500,
                   fontFamily: 'var(--axis-font)',
                   textDecoration: wp.altitudeConstraintFt !== null ? 'underline' : 'none',
@@ -620,7 +706,7 @@ export function FplAppView({
                 {wp.altitudeConstraintFt !== null ? (
                   <span>
                     {wp.altitudeConstraintFt}
-                    <span style={{ fontSize: '13px' }}>FT</span>
+                    <span style={{ fontSize: '12px' }}>FT</span>
                   </span>
                 ) : (
                   ''
@@ -633,18 +719,19 @@ export function FplAppView({
                   textAlign: 'center',
                   lineHeight: 1.15,
                   color: isActive ? '#ff75ff' : '#ffffff',
+                  minWidth: 0,
                 }}
               >
                 {showLegNumbers && wp.dtkDeg !== null ? (
                   <>
-                    <div style={{ fontSize: '20px', fontWeight: 500 }}>
+                    <div style={{ fontSize: '19px', fontWeight: 500 }}>
                       {String(wp.dtkDeg).padStart(3, '0')}°
                     </div>
-                    <div style={{ fontSize: '18px', fontWeight: 500, color: isActive ? '#ff75ff' : '#e6eaf0' }}>
+                    <div style={{ fontSize: '17px', fontWeight: 500, color: isActive ? '#ff75ff' : '#e6eaf0' }}>
                       {wp.legDistNm !== null ? (
                         <>
                           {wp.legDistNm.toFixed(1)}
-                          <span style={{ fontSize: '13px' }}>NM</span>
+                          <span style={{ fontSize: '12px' }}>NM</span>
                         </>
                       ) : (
                         ''
@@ -658,16 +745,17 @@ export function FplAppView({
               <div
                 style={{
                   textAlign: 'right',
-                  fontSize: '20px',
+                  fontSize: '19px',
                   fontWeight: 500,
                   color: isActive ? '#ff75ff' : '#ffffff',
                   whiteSpace: 'nowrap',
+                  minWidth: 0,
                 }}
               >
                 {showLegNumbers && wp.cumDistNm !== null && (idx > 0 || wp.cumDistNm > 0) ? (
                   <>
                     {wp.cumDistNm >= 100 ? Math.round(wp.cumDistNm) : wp.cumDistNm.toFixed(1)}
-                    <span style={{ fontSize: '13px' }}>NM</span>
+                    <span style={{ fontSize: '12px' }}>NM</span>
                   </>
                 ) : null}
               </div>
@@ -675,11 +763,12 @@ export function FplAppView({
           );
         })}
 
-        {/* Exact 07_fpl.png Measured "+ Add Waypoint" Button (W=337px, H=66px, left-aligned!) */}
+        {/* Exact 07_fpl.png Measured "+ Add Waypoint" Button (W=337px, H=66px, aligned with waypoint pills!) */}
         <button
           type="button"
           style={{
-            width: '337px',
+            marginLeft: '22px',
+            width: 'min(337px, calc(100% - 28px))',
             height: '66px',
             minHeight: '66px',
             borderRadius: '10px',
@@ -1246,18 +1335,28 @@ export function FplAppView({
                   <button
                     type="button"
                     class="axis-pill-btn cyan-outline"
-                    disabled={!fastFindMatch}
+                    disabled={!fastFindMatch && searchQuery.trim().length < 2}
                     style={{
                       height: '54px',
                       fontSize: '19px',
                       fontWeight: 500,
                       borderRadius: '9px',
                       color: '#ffffff',
-                      opacity: fastFindMatch ? 1 : 0.45,
+                      opacity: fastFindMatch || searchQuery.trim().length >= 2 ? 1 : 0.45,
                       background: 'linear-gradient(180deg, #2a2f38 0%, #171a20 100%)',
                     }}
                     onClick={() => {
-                      if (fastFindMatch) commitAddWaypoint(fastFindMatch);
+                      if (fastFindMatch) {
+                        commitAddWaypoint(fastFindMatch);
+                      } else if (searchQuery.trim().length >= 2) {
+                        commitAddWaypoint({
+                          ident: searchQuery.trim().toUpperCase(),
+                          name: searchQuery.trim().toUpperCase(),
+                          kind: 'FIX',
+                          lat: t.latDeg,
+                          lon: t.lonDeg,
+                        });
+                      }
                     }}
                   >
                     <span>Enter</span>

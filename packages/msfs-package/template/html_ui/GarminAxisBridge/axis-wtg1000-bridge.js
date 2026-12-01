@@ -666,11 +666,8 @@
       const clean = String(ident).trim().toUpperCase();
       if (!clean) return null;
 
-      try {
-        const searchType = airportsOnly
-          ? (sdk.FacilitySearchType ? sdk.FacilitySearchType.Airport : 1)
-          : (sdk.FacilitySearchType ? sdk.FacilitySearchType.All : 0);
-        const icaos = await fms.facLoader.searchByIdent(searchType, clean, 12);
+      const searchOnce = async (typeEnum) => {
+        const icaos = await fms.facLoader.searchByIdent(typeEnum, clean, 16);
         if (!Array.isArray(icaos) || icaos.length === 0) return null;
 
         let bestFac = null;
@@ -680,7 +677,7 @@
 
         for (let i = 0; i < icaos.length; i++) {
           const ic = icaos[i];
-          if (safeIdentFromIcao(ic).toUpperCase() !== clean) continue;
+          if (safeIdentFromIcao(ic).trim().toUpperCase() !== clean) continue;
           try {
             const facType = sdk.ICAO.getFacilityType(ic);
             const fac = await fms.facLoader.getFacility(facType, ic);
@@ -693,6 +690,16 @@
           } catch (e) {}
         }
         return bestFac;
+      };
+
+      try {
+        const allType = sdk.FacilitySearchType ? sdk.FacilitySearchType.All : 0;
+        const aptType = sdk.FacilitySearchType ? sdk.FacilitySearchType.Airport : 2;
+        if (airportsOnly) {
+          const aptFac = await searchOnce(aptType);
+          if (aptFac) return aptFac;
+        }
+        return await searchOnce(allType);
       } catch (e) {
         return null;
       }
@@ -893,17 +900,62 @@
             if (!fac) break;
 
             const plan = fms.getPrimaryFlightPlan();
-            if (plan && !plan.originAirport && wp.kind === 'AIRPORT' && typeof fms.setOrigin === 'function') {
-              fms.setOrigin(fac);
-            } else if (plan && !plan.destinationAirport && wp.kind === 'AIRPORT' && plan.length >= 1 && typeof fms.setDestination === 'function') {
-              fms.setDestination(fac);
-            } else if (plan) {
-              let enrSeg = plan.segmentsOfType(sdk.FlightPlanSegmentType.Enroute).next().value;
-              if (!enrSeg && typeof fms.planInsertSegment === 'function') {
-                enrSeg = fms.planInsertSegment(1, sdk.FlightPlanSegmentType.Enroute);
+            if (!plan) break;
+
+            const isApt =
+              wp.kind === 'AIRPORT' ||
+              (fac.icao && sdk.ICAO && typeof sdk.ICAO.getFacilityType === 'function' && sdk.ICAO.getFacilityType(fac.icao) === sdk.FacilityType.Airport);
+
+            // Helper to guarantee a valid Enroute segment exists and return the last one
+            const ensureEnrouteSegment = () => {
+              const enrSegs = [];
+              if (typeof plan.segmentsOfType === 'function') {
+                const iter = plan.segmentsOfType(sdk.FlightPlanSegmentType.Enroute);
+                let step = iter.next();
+                while (!step.done) {
+                  enrSegs.push(step.value);
+                  step = iter.next();
+                }
               }
+              if (enrSegs.length > 0) return enrSegs[enrSegs.length - 1];
+              if (typeof plan.insertSegment === 'function') {
+                return plan.insertSegment(1, sdk.FlightPlanSegmentType.Enroute);
+              }
+              return null;
+            };
+
+            if (cmd.type === 'FPL_APPEND_WAYPOINT') {
+              if (!plan.originAirport && isApt && typeof fms.setOrigin === 'function') {
+                fms.setOrigin(fac);
+              } else if (!plan.destinationAirport && isApt && plan.length >= 1 && typeof fms.setDestination === 'function') {
+                fms.setDestination(fac);
+              } else if (plan.destinationAirport && isApt && typeof fms.setDestination === 'function') {
+                // Promote previous destination airport to end of Enroute, then set newly appended airport as Destination
+                // so appending KSEA to KAWO -> KPAE produces KAWO -> KPAE -> KSEA!
+                if (typeof fms.moveCurrentDestinationLegToEnroute === 'function') {
+                  fms.moveCurrentDestinationLegToEnroute();
+                } else {
+                  const prevDestFac = await this._findFacility(fms, safeIdentFromIcao(plan.destinationAirport), undefined, undefined, true);
+                  const enrSeg = ensureEnrouteSegment();
+                  if (prevDestFac && enrSeg && typeof fms.insertWaypoint === 'function') {
+                    fms.insertWaypoint(enrSeg.segmentIndex, prevDestFac);
+                  }
+                }
+                fms.setDestination(fac);
+              } else {
+                // Appending a VOR / NDB / FIX (or airport when origin/dest already handled)
+                const enrSeg = ensureEnrouteSegment();
+                if (enrSeg && typeof fms.insertWaypoint === 'function') {
+                  fms.insertWaypoint(enrSeg.segmentIndex, fac);
+                }
+              }
+            } else {
+              // FPL_INSERT_WAYPOINT (Insert Before / Insert After)
+              const enrSeg = ensureEnrouteSegment();
               if (enrSeg && typeof fms.insertWaypoint === 'function') {
-                fms.insertWaypoint(enrSeg.segmentIndex, fac, cmd.type === 'FPL_INSERT_WAYPOINT' ? cmd.index : undefined);
+                const rawIdx = typeof cmd.index === 'number' ? cmd.index : enrSeg.offset + enrSeg.legs.length;
+                const localIdx = Math.max(0, Math.min(enrSeg.legs.length, rawIdx - enrSeg.offset));
+                fms.insertWaypoint(enrSeg.segmentIndex, fac, localIdx);
               }
             }
             break;
