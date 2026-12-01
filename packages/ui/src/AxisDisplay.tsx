@@ -238,6 +238,12 @@ function applyAuditOverrides(
         windDirTrueDeg: 190,
         windSpeedKt: 7,
         onGround: false,
+        controls: {
+          ...next.telemetry.controls,
+          flapsPct: 66,
+          elevatorTrimPct: 18,
+          aileronTrimPct: 0,
+        },
         radios: {
           ...next.telemetry.radios,
           nav1ActiveKhz: 109300,

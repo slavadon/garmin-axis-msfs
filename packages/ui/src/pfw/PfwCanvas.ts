@@ -952,7 +952,9 @@ export function renderPfwCanvas(
     ctx.textBaseline = 'middle';
     ctx.fillText('0', fx - 2, trimY + 11);
     ctx.fillText('30', fx - 2, railBot + 11);
-    drawRightPointer(fx - 1, railTop + 2, 'F');
+    const flapFrac = Math.max(0, Math.min(1, (t.controls.flapsPct ?? 0) / 100));
+    const fy = railTop + 2 + flapFrac * Math.max(0, railLen - 4);
+    drawRightPointer(fx - 1, fy, 'F');
 
     // 2. Elevator trim vertical rail (right) with bright green takeoff band
     const ex = trimX + 52;
@@ -993,7 +995,8 @@ export function renderPfwCanvas(
     ctx.lineTo(axR, ay - 9);
     ctx.stroke();
 
-    const aMid = (axL + axR) * 0.5;
+    const aFrac = Math.max(-1, Math.min(1, (t.controls.aileronTrimPct ?? 0) / 100));
+    const aMid = (axL + axR) * 0.5 + aFrac * ((axR - axL) * 0.36);
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = 1;

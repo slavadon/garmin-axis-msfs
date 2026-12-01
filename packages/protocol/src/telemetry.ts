@@ -46,6 +46,8 @@ export interface ControlInputsTelemetry {
   aileronInput: number; // -1..+1
   elevatorInput: number; // -1..+1
   elevatorTrimPct: number; // -100..+100
+  aileronTrimPct?: number; // -100..+100
+  flapsPct?: number; // 0..100
 }
 
 /**
@@ -190,6 +192,8 @@ export function createInitialTelemetry(airframeId: 'c172_g1000' | 'c182t_g1000' 
       aileronInput: 0,
       elevatorInput: 0,
       elevatorTrimPct: 0,
+      aileronTrimPct: 0,
+      flapsPct: 0,
     },
   };
 }

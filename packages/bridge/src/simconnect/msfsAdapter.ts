@@ -1,6 +1,7 @@
 import {
   open,
   Protocol,
+  RawBuffer,
   SimConnectDataType,
   SimConnectPeriod,
   SimConnectConstants,
@@ -16,6 +17,7 @@ import type { SimWriteEvent } from '@axis/core';
 import type { SimAdapter } from './simAdapter.js';
 
 const DATA_DEF_TELEMETRY = 1;
+const DATA_DEF_XPDR_STATE = 2;
 const DATA_REQ_TELEMETRY = 1;
 
 const EVT_COM1_SWAP = 101;
@@ -69,6 +71,21 @@ function mapXpdrState(state: number): TransponderMode {
       return 'GND';
     default:
       return 'ALT';
+  }
+}
+
+function toMsfsXpdrEnum(mode: TransponderMode): number {
+  switch (mode) {
+    case 'OFF':
+      return 0;
+    case 'STBY':
+      return 1;
+    case 'ON':
+      return 3;
+    case 'ALT':
+      return 4;
+    case 'GND':
+      return 5;
   }
 }
 
@@ -172,6 +189,16 @@ export class MsfsSimConnectAdapter implements SimAdapter {
         case 'XPDR_SET_CODE':
           this.handle.transmitClientEvent(objId, EVT_XPDR_SET, encodeBcd16(event.code), group, 0);
           break;
+        case 'XPDR_SET_MODE': {
+          const rb = new RawBuffer(8);
+          rb.writeFloat64(toMsfsXpdrEnum(event.mode));
+          this.handle.setDataOnSimObject(DATA_DEF_XPDR_STATE, objId, {
+            buffer: rb,
+            arrayCount: 1,
+            tagged: false,
+          });
+          break;
+        }
         case 'XPDR_IDENT':
           this.handle.transmitClientEvent(objId, EVT_XPDR_IDENT, 1, group, 0);
           break;
@@ -360,6 +387,8 @@ export class MsfsSimConnectAdapter implements SimAdapter {
         const aileronInput = d.readFloat64();
         const elevatorInput = d.readFloat64();
         const elevatorTrimPct = d.readFloat64();
+        const aileronTrimPct = d.readFloat64();
+        const flapsPct = d.readFloat64();
 
         // Live MSFS Autopilot & CDI SimVars (single source of truth for WT G1000 NXi GFC 700!)
         const apMaster = d.readFloat64() > 0.5;
@@ -459,6 +488,8 @@ export class MsfsSimConnectAdapter implements SimAdapter {
             aileronInput,
             elevatorInput,
             elevatorTrimPct,
+            aileronTrimPct,
+            flapsPct,
           },
           simAp: {
             apMaster,
@@ -548,6 +579,8 @@ export class MsfsSimConnectAdapter implements SimAdapter {
       ['YOKE X POSITION', 'position'],
       ['YOKE Y POSITION', 'position'],
       ['ELEVATOR TRIM PCT', 'percent'],
+      ['AILERON TRIM PCT', 'percent'],
+      ['TRAILING EDGE FLAPS LEFT PERCENT', 'percent'],
       ['AUTOPILOT MASTER', 'bool'],
       ['AUTOPILOT FLIGHT DIRECTOR ACTIVE', 'bool'],
       ['AUTOPILOT YAW DAMPER', 'bool'],
@@ -571,6 +604,7 @@ export class MsfsSimConnectAdapter implements SimAdapter {
     for (const [datum, units] of vars) {
       handle.addToDataDefinition(DATA_DEF_TELEMETRY, datum, units, SimConnectDataType.FLOAT64);
     }
+    handle.addToDataDefinition(DATA_DEF_XPDR_STATE, 'TRANSPONDER STATE:1', 'enum', SimConnectDataType.FLOAT64);
 
     handle.mapClientEventToSimEvent(EVT_COM1_SWAP, 'COM_STBY_RADIO_SWAP');
     handle.mapClientEventToSimEvent(EVT_COM2_SWAP, 'COM2_RADIO_SWAP');
