@@ -79,19 +79,20 @@ export function hitTestPfw(x: number, y: number, width: number, height: number):
   if (width <= 0 || height <= 0) return null;
   const cx = width * 0.5;
   const adiCy = height * 0.3388;
-  const pfdClusterW = Math.min(width, 574);
+  const centerClusterW = Math.min(width, 574);
+  const pfdClusterW = width > 720 ? Math.min(width, 650) : centerClusterW;
   const pfdLeft = cx - pfdClusterW * 0.5;
   const pfdRight = cx + pfdClusterW * 0.5;
 
   // 1. AFCS FMA Scoreboard (top center)
-  const fmaW = Math.min(340, pfdClusterW * 0.56);
+  const fmaW = Math.min(340, centerClusterW * 0.56);
   const fmaH = 38;
   const fmaX = cx - fmaW * 0.5;
   if (x >= fmaX && x <= fmaX + fmaW && y >= 0 && y <= fmaH + 4) return 'AFCS_FMA';
 
   // 2. IAS / ALT Tape geometry
   const marginX = Math.round(pfdLeft + pfdClusterW * 0.048);
-  const tapeW = Math.max(94, Math.min(108, Math.round(pfdClusterW * 0.184)));
+  const tapeW = Math.max(94, Math.min(108, Math.round(centerClusterW * 0.184)));
   const tapeTop = Math.max(40, Math.round(height * 0.072));
   const headerH = 30;
   const iasBodyY = tapeTop + headerH;
@@ -102,7 +103,7 @@ export function hitTestPfw(x: number, y: number, width: number, height: number):
   }
 
   const vsiW = 28;
-  const altW = Math.max(94, Math.min(106, Math.round(pfdClusterW * 0.177)));
+  const altW = Math.max(94, Math.min(106, Math.round(centerClusterW * 0.177)));
   const altX = Math.round(pfdRight - 4 - vsiW - altW);
   if (x >= altX && x <= altX + altW && y >= tapeTop && y <= tapeTop + headerH + 4) {
     return 'ALT_BUG';
@@ -114,7 +115,7 @@ export function hitTestPfw(x: number, y: number, width: number, height: number):
   }
 
   // 3. HDG & DTK/CRS Pills flanking HSI Heading Box
-  const hsiR = Math.min(pfdClusterW * 0.271, height * 0.239);
+  const hsiR = Math.min(centerClusterW * 0.271, height * 0.239);
   const hsiCy = height * 0.795;
   const hdgBoxW = 78;
   const hdgBoxTop = hsiCy - hsiR - 36;
@@ -217,18 +218,20 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // 1B. TRUE PER-PIXEL VOXELSPACE 2.5D SYNTHETIC VISION
-  if (svtEnabled && world) {
+  // Declutter SVT runway/airport markers during Unusual Attitude recovery (>+30° / <-20° pitch or >65° bank!)
+  const isUnusualAttitude = t.pitchDeg > 30 || t.pitchDeg < -20 || Math.abs(t.bankDeg) > 65;
+  if (svtEnabled && world && !isUnusualAttitude) {
     renderSvtLayer(ctx, width, height, cx, adiCy, pxPerDegPitch, t, world);
   }
 
-  // Exact 1:1 Trainer calibration measured from 11_map.png (566x640 Split PFD) & 01_full_pfd.png (Full PFD):
-  // In Full PFD mode, instruments stay centered in a 574px band around cx while SVT fills the full width!
-  const pfdClusterW = Math.min(width, 574);
+  // Exact 1:1 Trainer calibration measured from 11_map.png (566px Split PFD) & 01_full_pfd.png (650px Full PFD spread!):
+  const centerClusterW = Math.min(width, 574);
+  const pfdClusterW = width > 720 ? Math.min(width, 650) : centerClusterW;
   const pfdLeft = cx - pfdClusterW * 0.5;
   const pfdRight = cx + pfdClusterW * 0.5;
 
-  const rollRadius = Math.min(pfdClusterW * 0.252, height * 0.2225); // 142.4px -> roll arc top at 74.4px!
-  const hsiR = Math.min(pfdClusterW * 0.271, height * 0.239); // 153px exact outer compass ring!
+  const rollRadius = Math.min(centerClusterW * 0.252, height * 0.2225); // 142.4px -> roll arc top at 74.4px!
+  const hsiR = Math.min(centerClusterW * 0.271, height * 0.239); // 153px exact outer compass ring!
   const hsiCy = height * 0.795; // 509px exact HSI center (0px delta on 346° box, outer ring, inner circle & dots!)
   const hdgBoxW = 78;
   const hdgBoxH = 34;
@@ -258,20 +261,21 @@ export function renderPfwCanvas(
     if (Math.abs(y + pitchOffset) > height * 0.65) continue;
 
     // Exact Garmin AXIS Unusual-Attitude Red Recovery Chevrons (SVT_Unusual_Attitudes__GUID-17AA6E04!)
-    if ((deg >= 30 || deg <= -20) && deg % 10 === 0) {
+    const isExtremePitch = deg >= 30 || deg <= -20;
+    if (isExtremePitch && deg % 10 === 0) {
       const pointDir = deg > 0 ? 1 : -1; // +1 points DOWN toward horizon (nose high), -1 points UP (nose low)
-      const tipY = y + pointDir * 4;
-      const baseY = y - pointDir * 42;
+      const tipY = y + pointDir * 6;
+      const baseY = y - pointDir * 36;
       ctx.fillStyle = '#ff0000';
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(0, tipY);
-      ctx.lineTo(-42, baseY);
-      ctx.lineTo(-24, baseY);
-      ctx.lineTo(0, tipY - pointDir * 16);
-      ctx.lineTo(24, baseY);
-      ctx.lineTo(42, baseY);
+      ctx.lineTo(-34, baseY);
+      ctx.lineTo(-19, baseY);
+      ctx.lineTo(0, tipY - pointDir * 14);
+      ctx.lineTo(19, baseY);
+      ctx.lineTo(34, baseY);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -279,6 +283,8 @@ export function renderPfwCanvas(
 
     const isTen = deg % 10 === 0;
     const isFive = deg % 5 === 0 && !isTen;
+    // Skip intermediate 5-deg bars on extreme pitch so red recovery chevrons remain 100% uncluttered!
+    if (isExtremePitch && !isTen) continue;
     const halfLen = isTen ? 44 : isFive ? 28 : 13;
     const endTick = deg > 0 ? 5 : -5; // inward ticks pointing toward horizon (exact AXIS style!)
 
@@ -512,7 +518,7 @@ export function renderPfwCanvas(
   // 4. FLOATING TRANSLUCENT NAVY AFCS STATUS BOX (Exact AFCS_Status_Box & 01_full_pfd Match!)
   //    Empty dark-navy divided bar when FD & AP are both OFF; bright green active modes when ON!
   // =========================================================================
-  const fmaW = Math.min(340, pfdClusterW * 0.56);
+  const fmaW = Math.min(340, centerClusterW * 0.56);
   const fmaH = 38;
   const fmaX = cx - fmaW * 0.5;
   const afcsVisible = afcs.fdActive || afcs.apEngaged || afcs.uspActive || afcs.espActive;
@@ -580,7 +586,7 @@ export function renderPfwCanvas(
   // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact 11_map.png & 01_full_pfd.png 1:1 Alignment!)
   // =========================================================================
   const marginX = Math.round(pfdLeft + pfdClusterW * 0.048); // 27px on 566px Split PFD; centered in Full PFD!
-  const tapeW = Math.max(94, Math.min(108, Math.round(pfdClusterW * 0.184))); // 104px exact!
+  const tapeW = Math.max(94, Math.min(108, Math.round(centerClusterW * 0.184))); // 104px exact!
   const tapeTop = Math.max(40, Math.round(height * 0.072)); // 46px on 640px PFD
   const headerH = 30;
   const iasBodyY = tapeTop + headerH;
@@ -796,24 +802,24 @@ export function renderPfwCanvas(
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(drumLeft + 1, tapeMidY - 35, drumW - 2, 70);
+    ctx.rect(drumLeft + 1, tapeMidY - 33, drumW - 2, 66);
     ctx.clip();
     ctx.textAlign = 'center';
-    ctx.font = `500 28px ${FONT}`;
+    ctx.font = `500 26px ${FONT}`;
     const onesCx = drumLeft + drumW * 0.5;
     for (let off = -1; off <= 1; off++) {
       const digit = (((spdInt + off) % 10) + 10) % 10;
-      const dy = (spdFrac - off) * 26;
+      const dy = (spdFrac - off) * 23;
       ctx.fillStyle = '#ffffff';
       ctx.fillText(String(digit), onesCx, tapeMidY + dy + 1);
     }
-    const spdFade = ctx.createLinearGradient(0, tapeMidY - 35, 0, tapeMidY + 35);
+    const spdFade = ctx.createLinearGradient(0, tapeMidY - 33, 0, tapeMidY + 33);
     spdFade.addColorStop(0, 'rgba(0,0,0,0.88)');
     spdFade.addColorStop(0.26, 'rgba(0,0,0,0)');
     spdFade.addColorStop(0.74, 'rgba(0,0,0,0)');
     spdFade.addColorStop(1, 'rgba(0,0,0,0.88)');
     ctx.fillStyle = spdFade;
-    ctx.fillRect(drumLeft + 1, tapeMidY - 35, drumW - 2, 70);
+    ctx.fillRect(drumLeft + 1, tapeMidY - 33, drumW - 2, 66);
     ctx.restore();
   }
   ctx.restore();
@@ -1004,7 +1010,7 @@ export function renderPfwCanvas(
   // 6. FLOATING BORDERLESS ALTIMETER + CHAMFERED VSI TAPE (RIGHT — Exact 11_map.png & 01_full_pfd.png 1:1 Match!)
   // =========================================================================
   const vsiW = 28;
-  const altW = Math.max(94, Math.min(106, Math.round(pfdClusterW * 0.177))); // 100px exact!
+  const altW = Math.max(94, Math.min(106, Math.round(centerClusterW * 0.177))); // 100px exact!
   const altX = Math.round(pfdRight - 4 - vsiW - altW); // 434px on 566px Split PFD; centered in Full PFD!
   const vsiX = altX + altW; // 534px -> rightEnd=562px (exact match to 561.3!)
   const altBodyY = tapeTop + headerH;
@@ -1276,7 +1282,7 @@ export function renderPfwCanvas(
   ctx.fillText(String(aHund), aDrumLeft - 4, tapeMidY + 1);
   if (aThou > 0 || signAlt) {
     ctx.font = `500 30px ${FONT}`;
-    ctx.fillText(`${signAlt}${aThou}`, aDrumLeft - 19, tapeMidY + 1);
+    ctx.fillText(`${signAlt}${aThou}`, aDrumLeft - 17, tapeMidY + 1);
   }
 
   // Rolling 20-ft wheel with smooth top/bottom drum shadow vignette (20 / 00 / 80 clearly visible!)
@@ -1454,23 +1460,28 @@ export function renderPfwCanvas(
     ctx.fill();
     ctx.stroke();
   } else {
+    const fpmDisp = Math.round(Math.abs(t.verticalSpeedFpm) / 50) * 50;
+    const flagText = String(fpmDisp);
+    const flagW = flagText.length >= 4 ? 36 : 31;
+    const flagRight = Math.min(width - 2, vsiX + vsiW + 1);
+    const flagLeft = flagRight - flagW;
     ctx.fillStyle = '#000000';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(vsiX + 2, vsY);
-    ctx.lineTo(vsiX + 11, vsY - 10);
-    ctx.lineTo(vsiX + vsiW + 1, vsY - 10);
-    ctx.lineTo(vsiX + vsiW + 1, vsY + 10);
-    ctx.lineTo(vsiX + 11, vsY + 10);
+    ctx.moveTo(flagLeft - 7, vsY);
+    ctx.lineTo(flagLeft, vsY - 10);
+    ctx.lineTo(flagRight, vsY - 10);
+    ctx.lineTo(flagRight, vsY + 10);
+    ctx.lineTo(flagLeft, vsY + 10);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = `600 10.5px ${FONT}`;
+    ctx.font = `600 12px ${FONT}`;
     ctx.textAlign = 'right';
-    ctx.fillText(String(Math.round(Math.abs(t.verticalSpeedFpm) / 50) * 50), vsiX + vsiW - 1, vsY + 0.5);
+    ctx.fillText(flagText, flagRight - 3, vsY + 0.5);
   }
   ctx.restore();
   ctx.restore();

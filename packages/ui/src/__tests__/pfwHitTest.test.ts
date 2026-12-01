@@ -16,11 +16,11 @@ describe('PfwCanvas direct-touch hitTestPfw', () => {
   it('maps Full-Screen PFD (1132x640) centered instrument cluster accurately', () => {
     const cx = 566;
     expect(hitTestPfw(cx, 18, 1132, 640)).toBe('AFCS_FMA');
-    // IAS header is left of centered 574px band (cx - 287 + 28 = 307)
-    expect(hitTestPfw(355, 60, 1132, 640)).toBe('IAS_BUG');
-    // ALT header & BARO are right of centered 574px band (cx + 287 - 4 - 28 - 102 = 719..821)
-    expect(hitTestPfw(770, 60, 1132, 640)).toBe('ALT_BUG');
-    expect(hitTestPfw(770, 376, 1132, 640)).toBe('BARO');
+    // IAS header is left of centered 650px band (cx - 325 + 31 = 272..376)
+    expect(hitTestPfw(320, 60, 1132, 640)).toBe('IAS_BUG');
+    // ALT header & BARO are right of centered 650px band (cx + 325 - 4 - 28 - 102 = 757..859)
+    expect(hitTestPfw(805, 60, 1132, 640)).toBe('ALT_BUG');
+    expect(hitTestPfw(805, 376, 1132, 640)).toBe('BARO');
     expect(hitTestPfw(cx - 85, 342, 1132, 640)).toBe('HDG_PILL');
     expect(hitTestPfw(cx + 85, 342, 1132, 640)).toBe('DTK_PILL');
     expect(hitTestPfw(cx, 509, 1132, 640)).toBe('HSI_CENTER');

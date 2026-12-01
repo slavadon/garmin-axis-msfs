@@ -177,26 +177,6 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                   </span>
                 </button>
 
-                {isLean && (
-                  <button
-                    type="button"
-                    class="axis-pill-btn cyan-outline"
-                    style={{
-                      height: '62px',
-                      minWidth: '94px',
-                      padding: '0 18px',
-                      fontSize: '19px',
-                      fontWeight: 500,
-                      marginLeft: 'auto',
-                      borderRadius: '10px',
-                      border: '2px solid #00ffff',
-                    }}
-                    onClick={() => onCommand({ type: 'EIS_RESET_LEAN' })}
-                  >
-                    Reset
-                  </button>
-                )}
-
                 {!isLean && (
                   <div
                     style={{
@@ -217,26 +197,46 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                 )}
 
                 {isLean && (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'auto 58px',
-                      rowGap: '4px',
-                      columnGap: '16px',
-                      fontSize: '15.5px',
-                      fontWeight: 500,
-                      marginLeft: '10px',
-                    }}
-                  >
-                    <span style={{ color: '#cfd4dc' }}>CHT°F ({eis.hottestChtCyl})</span>
-                    <span style={{ color: '#27db27', textAlign: 'right', fontWeight: 600 }}>
-                      {eis.cylinders[eis.hottestChtCyl - 1]?.chtF ?? 0}
-                    </span>
-                    <span style={{ color: '#cfd4dc' }}>EGT°F ({eis.hottestEgtCyl})</span>
-                    <span style={{ color: '#38ccff', textAlign: 'right', fontWeight: 600 }}>
-                      {eis.cylinders[eis.hottestEgtCyl - 1]?.egtF ?? 0}
-                    </span>
-                  </div>
+                  <>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'auto 58px',
+                        rowGap: '4px',
+                        columnGap: '16px',
+                        fontSize: '15.5px',
+                        fontWeight: 500,
+                        marginLeft: '14px',
+                      }}
+                    >
+                      <span style={{ color: '#cfd4dc' }}>CHT°F ({eis.hottestChtCyl})</span>
+                      <span style={{ color: '#27db27', textAlign: 'right', fontWeight: 600 }}>
+                        {eis.cylinders[eis.hottestChtCyl - 1]?.chtF ?? 0}
+                      </span>
+                      <span style={{ color: '#cfd4dc' }}>EGT°F ({eis.hottestEgtCyl})</span>
+                      <span style={{ color: '#38ccff', textAlign: 'right', fontWeight: 600 }}>
+                        {eis.cylinders[eis.hottestEgtCyl - 1]?.egtF ?? 0}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      class="axis-pill-btn cyan-outline"
+                      style={{
+                        height: '62px',
+                        minWidth: '94px',
+                        padding: '0 18px',
+                        fontSize: '19px',
+                        fontWeight: 500,
+                        marginLeft: 'auto',
+                        borderRadius: '10px',
+                        border: '2px solid #00ffff',
+                      }}
+                      onClick={() => onCommand({ type: 'EIS_RESET_LEAN' })}
+                    >
+                      Reset
+                    </button>
+                  </>
                 )}
               </div>
 

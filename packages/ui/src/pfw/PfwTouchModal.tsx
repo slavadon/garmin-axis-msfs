@@ -104,8 +104,8 @@ export function PfwTouchModal({ target, state, onClose, onCommand }: PfwTouchMod
       <div
         class="axis-trainer-modal"
         style={{
-          width: target === 'AFCS_FMA' ? '456px' : '444px',
-          minHeight: target === 'AFCS_FMA' ? '340px' : '492px',
+          width: target === 'AFCS_FMA' ? '456px' : '436px',
+          minHeight: target === 'AFCS_FMA' ? '340px' : '432px',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
@@ -293,11 +293,18 @@ export function PfwTouchModal({ target, state, onClose, onCommand }: PfwTouchMod
             )}
 
             <div class="axis-tune-body" style={{ gridTemplateColumns: '1fr 132px', flex: 1 }}>
-              <div class="axis-tune-left" style={{ justifyContent: 'space-between' }}>
-                <div class="axis-cyan-readout" style={{ marginBottom: '10px', fontSize: '28px' }}>
+              <div class="axis-tune-left" style={{ justifyContent: 'flex-start', gap: '16px' }}>
+                <div class="axis-cyan-readout" style={{ marginBottom: '2px', fontSize: '28px' }}>
                   {displayText}
                 </div>
-                <div class="axis-numpad-grid">
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 66px)',
+                    justifyContent: 'center',
+                    gap: '12px 18px',
+                  }}
+                >
                   {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
                     <button key={d} type="button" class="axis-circle-key" onClick={() => pushDigit(d)}>
                       {d}
