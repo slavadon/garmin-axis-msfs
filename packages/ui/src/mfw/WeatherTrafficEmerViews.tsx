@@ -1340,10 +1340,17 @@ export function EmerSmartGlideView({
                 <text x="94" y="159" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="600">
                   {Math.max(250, Math.round(aglFt / 50) * 50)}FT
                 </text>
+              </svg>
 
-                {/* Top-Left North Arrow */}
-                <polygon points="22,8 33,34 22,28 11,34" fill="#ffffff" stroke="#000000" stroke-width="2" />
-                <text x="22" y="25" text-anchor="middle" fill="#000000" font-size="11" font-weight="800">
+              {/* Top-Left North Arrow (absolute overlay so aspect slicing NEVER clips it!) */}
+              <svg
+                width="24"
+                height="28"
+                viewBox="0 0 26 30"
+                style={{ position: 'absolute', top: '8px', left: '10px', pointerEvents: 'none' }}
+              >
+                <polygon points="13,2 24,27 13,21 2,27" fill="#ffffff" stroke="#000000" stroke-width="2" />
+                <text x="13" y="19" text-anchor="middle" fill="#000000" font-size="11" font-weight="800">
                   N
                 </text>
               </svg>
@@ -1370,14 +1377,16 @@ export function EmerSmartGlideView({
               </div>
             </div>
 
-            {/* Current Position + AGL Row */}
+            {/* Current Position + AGL Row (Exact 24_emer_screen.png: "6.4NM S of W16"!) */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', lineHeight: 1.18 }}>
               <div>
                 <div style={{ fontSize: '12px', color: '#cfd4dc' }}>Current Position</div>
                 <div style={{ fontSize: '16px', color: '#ffffff', fontWeight: 500 }}>
                   {bestCandidate ? `${bestCandidate.distNm.toFixed(1)}` : '--.-'}
-                  <span style={{ fontSize: '11px', color: '#cfd4dc' }}>NM</span> from{' '}
-                  {bestCandidate?.apt.ident ?? '----'}
+                  <span style={{ fontSize: '11px', color: '#cfd4dc' }}>NM</span>{' '}
+                  {bestCandidate
+                    ? `${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((bestCandidate.brgDeg + 180) % 360) / 45) % 8]} of ${bestCandidate.apt.ident}`
+                    : 'from ----'}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>

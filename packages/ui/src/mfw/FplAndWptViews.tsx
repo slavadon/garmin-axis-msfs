@@ -2427,7 +2427,9 @@ export function WptInfoView({
 
           {subTab === 'FREQ' && activeApt && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto' }}>
-              <div style={{ fontSize: '13px', color: '#9ea5b0' }}>Tap any frequency to load COM 1 Standby</div>
+              <div style={{ fontSize: '13px', color: '#9ea5b0' }}>
+                Tap COM 1 or COM 2 to load Standby ({activeApt.ident})
+              </div>
               {[
                 { label: 'Tower', mhz: activeApt.towerMhz },
                 { label: 'CTAF / Unicom', mhz: activeApt.ctafMhz },
@@ -2435,51 +2437,102 @@ export function WptInfoView({
               ]
                 .filter((f) => f.mhz !== null)
                 .map((f) => (
-                  <button
+                  <div
                     key={f.label}
-                    type="button"
                     class="axis-card"
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
-                      cursor: 'pointer',
-                      padding: '10px 12px',
+                      gap: '8px',
+                      padding: '8px 10px',
                       color: '#ffffff',
                     }}
-                    onClick={() =>
-                      onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(f.mhz! * 1000) })
-                    }
                   >
-                    <span style={{ fontSize: '16px', fontWeight: 500 }}>{f.label}</span>
-                    <span style={{ fontSize: '19px', fontWeight: 500, color: 'var(--axis-cyan)' }}>
-                      {f.mhz!.toFixed(3)}
-                    </span>
-                  </button>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '14.5px', fontWeight: 500 }}>{f.label}</div>
+                      <div style={{ fontSize: '19px', fontWeight: 600, color: 'var(--axis-cyan)' }}>
+                        {f.mhz!.toFixed(3)}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        class="axis-pill-btn cyan-outline"
+                        style={{ height: '38px', padding: '0 10px', fontSize: '12.5px', fontWeight: 600 }}
+                        onClick={() =>
+                          onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(f.mhz! * 1000) })
+                        }
+                      >
+                        COM 1
+                      </button>
+                      <button
+                        type="button"
+                        class="axis-pill-btn"
+                        style={{ height: '38px', padding: '0 10px', fontSize: '12.5px', fontWeight: 600 }}
+                        onClick={() =>
+                          onCommand({ type: 'COM_SET_STANDBY', radio: 2, freqKhz: Math.round(f.mhz! * 1000) })
+                        }
+                      >
+                        COM 2
+                      </button>
+                    </div>
+                  </div>
                 ))}
             </div>
           )}
 
           {subTab === 'RWY' && activeApt && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', overflowY: 'auto' }}>
-              <div style={{ fontSize: '13px', color: '#9ea5b0' }}>
-                Runways ({activeApt.runways.length}) · Elev {activeApt.elevFt} FT
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: '#9ea5b0' }}>
+                <span>
+                  Runways ({activeApt.runways.length}) · Elev {activeApt.elevFt} FT
+                </span>
+                <span style={{ color: '#00ffff' }}>
+                  Wind {t.windSpeedKt >= 2 ? `${String(Math.round(t.windDirTrueDeg)).padStart(3, '0')}°/${Math.round(t.windSpeedKt)}KT` : 'Calm'}
+                </span>
               </div>
-              {activeApt.runways.map((rwy, i) => (
-                <div
-                  key={i}
-                  class="axis-card"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px' }}
-                >
-                  <span style={{ fontSize: '17px', fontWeight: 500, color: 'var(--axis-cyan)' }}>
-                    {rwy.leIdent} / {rwy.heIdent}
-                  </span>
-                  <span style={{ fontSize: '15px', color: '#ffffff' }}>
-                    {rwy.lengthFt} × {rwy.widthFt} FT
-                  </span>
-                  <span style={{ fontSize: '13px', color: '#9ea5b0' }}>{rwy.surface}</span>
-                </div>
-              ))}
+              {activeApt.runways.map((rwy, i) => {
+                // Live Garmin AXIS Headwind / Crosswind Component Calculator for both runway ends!
+                const rwyHdg = rwy.leHeadingDeg || (Number(rwy.leIdent.replace(/\D/g, '')) || 36) * 10;
+                const diffRad = ((t.windDirTrueDeg - rwyHdg) * Math.PI) / 180;
+                const hwLe = Math.round(t.windSpeedKt * Math.cos(diffRad));
+                const xwLe = Math.round(t.windSpeedKt * Math.sin(diffRad));
+                const bestIdent = hwLe >= 0 ? rwy.leIdent : rwy.heIdent;
+                const bestHw = Math.abs(hwLe);
+                const bestXw = Math.abs(xwLe);
+                const xwSide = (hwLe >= 0 ? xwLe : -xwLe) >= 0 ? 'R' : 'L';
+                return (
+                  <div
+                    key={i}
+                    class="axis-card"
+                    style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '9px 12px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '17px', fontWeight: 600, color: 'var(--axis-cyan)' }}>
+                        {rwy.leIdent} / {rwy.heIdent}
+                      </span>
+                      <span style={{ fontSize: '15px', color: '#ffffff' }}>
+                        {rwy.lengthFt} × {rwy.widthFt} FT
+                      </span>
+                      <span style={{ fontSize: '13px', color: '#9ea5b0' }}>{rwy.surface}</span>
+                    </div>
+                    {t.windSpeedKt >= 2 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#cfd4dc' }}>
+                        <span>
+                          Favored: <strong style={{ color: '#24e05a' }}>RWY {bestIdent}</strong>
+                        </span>
+                        <span>
+                          HW <strong style={{ color: '#ffffff' }}>{bestHw}KT</strong> · XW{' '}
+                          <strong style={{ color: bestXw >= 12 ? '#ffd000' : '#ffffff' }}>
+                            {bestXw}KT {xwSide}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -2810,10 +2863,10 @@ export function DirectToModal({
   const showList = pickerOpen || tab !== 'WPT';
 
   return (
-    <div class="axis-right-modal-backdrop top-aligned" onClick={onClose}>
+    <div class="axis-right-modal-backdrop top-aligned" style={{ paddingTop: '108px' }} onClick={onClose}>
       <div
         class="axis-trainer-modal"
-        style={{ width: '468px', height: '559px', display: 'flex', flexDirection: 'column', padding: '10px 14px 14px' }}
+        style={{ width: '468px', height: '546px', display: 'flex', flexDirection: 'column', padding: '10px 14px 12px' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div class="axis-modal-topbar" style={{ marginBottom: '6px' }}>
@@ -2827,7 +2880,7 @@ export function DirectToModal({
         </div>
 
         {/* Exact 19_direct_to.png 4 connected folder tabs */}
-        <div class="axis-htab-row">
+        <div class="axis-htab-row" style={{ maxWidth: '372px' }}>
           {(
             [
               ['WPT', 'Waypoint'],

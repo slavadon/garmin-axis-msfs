@@ -647,10 +647,10 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
             </div>
           </>
         ) : (
-          /* FUEL COMPUTER TAB (Totalizer, Endurance, Range, GAL at Dest, Full/Tabs/±5/Sync) */
+          /* FUEL COMPUTER TAB (Totalizer, Endurance, Range, GAL at Dest + Reserve Warning & Tank Imbalance!) */
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
-            {/* Dual Tank Graphical Gauges */}
-            <div class="axis-card" style={{ display: 'flex', justifyContent: 'space-around', padding: '10px' }}>
+            {/* Dual Tank Graphical Gauges with Tank Imbalance Warning */}
+            <div class="axis-card" style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', padding: '10px' }}>
               {[
                 { label: 'LEFT TANK', gal: eng.fuelLeftGal },
                 { label: 'RIGHT TANK', gal: eng.fuelRightGal },
@@ -664,8 +664,8 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                     </span>
                     <div
                       style={{
-                        width: '28px',
-                        height: '64px',
+                        width: '30px',
+                        height: '66px',
                         border: '1.5px solid #c4cad4',
                         background: '#050608',
                         position: 'relative',
@@ -677,13 +677,37 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                         style={{
                           width: '100%',
                           height: `${pct}%`,
-                          background: tk.gal < 4 ? '#ff2b2b' : tk.gal < 8 ? '#ffd000' : '#2ea8ff',
+                          background:
+                            tk.gal < 4
+                              ? 'linear-gradient(90deg, #a81010 0%, #ff3b30 55%, #a81010 100%)'
+                              : tk.gal < 8
+                                ? 'linear-gradient(90deg, #b88c00 0%, #ffd000 55%, #b88c00 100%)'
+                                : 'linear-gradient(90deg, #0b5a96 0%, #38b8ff 55%, #0b5a96 100%)',
                         }}
                       />
                     </div>
                   </div>
                 );
               })}
+              {Math.abs(eng.fuelLeftGal - eng.fuelRightGal) >= 4 && (
+                <div
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: '5px',
+                    background: 'rgba(255, 190, 0, 0.16)',
+                    border: '1.5px solid #ffbe00',
+                    color: '#ffbe00',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    textAlign: 'center',
+                  }}
+                >
+                  FUEL IMBAL
+                  <div style={{ fontSize: '10.5px', color: '#ffffff' }}>
+                    Δ{Math.abs(eng.fuelLeftGal - eng.fuelRightGal).toFixed(1)} GAL
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Fuel Computer Readouts Grid */}
@@ -711,7 +735,20 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
               </div>
               <div class="axis-card" style={{ padding: '8px 10px' }}>
                 <div style={{ fontSize: '10.5px', color: 'var(--axis-muted)' }}>GAL AT DEST / ECON</div>
-                <div style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
+                <div
+                  style={{
+                    fontSize: '16px',
+                    fontWeight: 800,
+                    color:
+                      eis.fuel.galAtDest === null
+                        ? '#ffffff'
+                        : eis.fuel.galAtDest < 0
+                          ? '#ff3b30'
+                          : eis.fuel.galAtDest < Math.max(5.5, eng.fuelFlowGph * 0.75)
+                            ? '#ffbe00'
+                            : '#24e05a',
+                  }}
+                >
                   {eis.fuel.galAtDest !== null ? `${eis.fuel.galAtDest.toFixed(1)}` : '--.-'}{' '}
                   <span style={{ color: 'var(--axis-muted)', fontSize: '12px' }}>
                     · {eis.fuel.economyNmPerGal !== null ? `${eis.fuel.economyNmPerGal} NM/G` : '--'}

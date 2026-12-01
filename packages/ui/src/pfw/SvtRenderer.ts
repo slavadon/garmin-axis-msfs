@@ -348,8 +348,11 @@ export function renderSvtLayer(
   interface RunwayRenderJob {
     pLe: { eastFt: number; upFt: number; northFt: number };
     pHe: { eastFt: number; upFt: number; northFt: number };
+    leIdent: string;
+    heIdent: string;
     widthFt: number;
     distToCenterlineFt: number;
+    liveDistNm: number;
   }
   const runwayJobs: RunwayRenderJob[] = [];
 
@@ -376,7 +379,15 @@ export function renderSvtLayer(
       // Compute distance from aircraft (0,0) to closest point on runway segment for clean painter's sort
       const projT = Math.max(0, Math.min(1, (-pLe.eastFt * dx - pLe.northFt * dz) / (len * len)));
       const distToCenterlineFt = Math.hypot(pLe.eastFt + dx * projT, pLe.northFt + dz * projT);
-      runwayJobs.push({ pLe, pHe, widthFt: rwy.widthFt, distToCenterlineFt });
+      runwayJobs.push({
+        pLe,
+        pHe,
+        leIdent: rwy.leIdent,
+        heIdent: rwy.heIdent,
+        widthFt: rwy.widthFt,
+        distToCenterlineFt,
+        liveDistNm,
+      });
     }
   }
 
@@ -469,6 +480,124 @@ export function renderSvtLayer(
         ctx.stroke();
       }
     }
+
+    // 1000-ft Touchdown Zone Aiming Point White Blocks (for runways >= 2800 ft)
+    if (len >= 2800) {
+      const drawAimingPoints = (endPt: { eastFt: number; upFt: number; northFt: number }, dirSign: number) => {
+        const startDist = Math.min(950, len * 0.20);
+        const endDist = startDist + 150;
+        for (const side of [-1, 1]) {
+          const innerFrac = side * 0.28;
+          const outerFrac = side * 0.62;
+          const blk = [
+            projectCam(
+              endPt.eastFt + perpE * innerFrac + (dx / len) * dirSign * startDist,
+              endPt.upFt,
+              endPt.northFt + perpN * innerFrac + (dz / len) * dirSign * startDist
+            ),
+            projectCam(
+              endPt.eastFt + perpE * outerFrac + (dx / len) * dirSign * startDist,
+              endPt.upFt,
+              endPt.northFt + perpN * outerFrac + (dz / len) * dirSign * startDist
+            ),
+            projectCam(
+              endPt.eastFt + perpE * outerFrac + (dx / len) * dirSign * endDist,
+              endPt.upFt,
+              endPt.northFt + perpN * outerFrac + (dz / len) * dirSign * endDist
+            ),
+            projectCam(
+              endPt.eastFt + perpE * innerFrac + (dx / len) * dirSign * endDist,
+              endPt.upFt,
+              endPt.northFt + perpN * innerFrac + (dz / len) * dirSign * endDist
+            ),
+          ];
+          const cBlk = clipPolyNearPlane(blk, RWY_NEAR_Z);
+          if (cBlk.length >= 3) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+            ctx.beginPath();
+            for (let i = 0; i < cBlk.length; i++) {
+              const sx = cx + (cBlk[i].x * focalPx) / cBlk[i].z;
+              const sy = adiCy - (cBlk[i].y * focalPx) / cBlk[i].z;
+              if (i === 0) ctx.moveTo(sx, sy);
+              else ctx.lineTo(sx, sy);
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      };
+      drawAimingPoints(pLe, 1);
+      drawAimingPoints(pHe, -1);
+    }
+
+    // 3D Runway Threshold Designator Numbers ("34", "16") projected cleanly onto pavement!
+    const drawRwyIdent = (
+      endPt: { eastFt: number; upFt: number; northFt: number },
+      dirSign: number,
+      ident: string
+    ) => {
+      if (!ident) return;
+      const distIn = Math.min(260, len * 0.14);
+      const cPt = projectCam(
+        endPt.eastFt + (dx / len) * dirSign * distIn,
+        endPt.upFt,
+        endPt.northFt + (dz / len) * dirSign * distIn
+      );
+      if (cPt.z < 55 || cPt.z > 14000) return;
+      const lPt = projectCam(
+        endPt.eastFt + perpE * 0.6 + (dx / len) * dirSign * distIn,
+        endPt.upFt,
+        endPt.northFt + perpN * 0.6 + (dz / len) * dirSign * distIn
+      );
+      const rPt = projectCam(
+        endPt.eastFt - perpE * 0.6 + (dx / len) * dirSign * distIn,
+        endPt.upFt,
+        endPt.northFt - perpN * 0.6 + (dz / len) * dirSign * distIn
+      );
+      if (lPt.z <= RWY_NEAR_Z || rPt.z <= RWY_NEAR_Z) return;
+      const spanPx = Math.abs((rPt.x * focalPx) / rPt.z - (lPt.x * focalPx) / lPt.z);
+      if (spanPx < 18) return;
+      const sx = cx + (cPt.x * focalPx) / cPt.z;
+      const sy = adiCy - (cPt.y * focalPx) / cPt.z;
+      if (sx < cx - 125 || sx > cx + 125 || sy < 40 || sy > height * 0.85) return;
+      const fontSize = Math.max(9, Math.min(22, Math.round(spanPx * 0.42)));
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(-bankRad);
+      ctx.transform(1, 0, 0, 0.55, 0, 0); // perspective foreshortening along runway plane!
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.font = `700 ${fontSize}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ident, 0, 0);
+      ctx.restore();
+    };
+    drawRwyIdent(pLe, 1, job.leIdent);
+    drawRwyIdent(pHe, -1, job.heIdent);
+
+    // Authentic Garmin SVT 4 NM Extended Runway Centerline (dashed crisp white approach guidance when airborne!)
+    if (!telemetry.onGround && job.liveDistNm <= 8.0 && len >= 2000) {
+      const drawExtendedCl = (endPt: { eastFt: number; upFt: number; northFt: number }, outSign: number) => {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+        ctx.lineWidth = 1.3;
+        const ux = (dx / len) * outSign;
+        const uz = (dz / len) * outSign;
+        for (let d = 600; d < 22000; d += 1800) {
+          const a = projectCam(endPt.eastFt + ux * d, endPt.upFt, endPt.northFt + uz * d);
+          const b = projectCam(endPt.eastFt + ux * (d + 900), endPt.upFt, endPt.northFt + uz * (d + 900));
+          const seg = clipPolyNearPlane([a, b], RWY_NEAR_Z);
+          if (seg.length >= 2) {
+            ctx.beginPath();
+            ctx.moveTo(cx + (seg[0].x * focalPx) / seg[0].z, adiCy - (seg[0].y * focalPx) / seg[0].z);
+            ctx.lineTo(cx + (seg[1].x * focalPx) / seg[1].z, adiCy - (seg[1].y * focalPx) / seg[1].z);
+            ctx.stroke();
+          }
+        }
+      };
+      drawExtendedCl(pLe, -1);
+      drawExtendedCl(pHe, 1);
+    }
+
     ctx.restore();
   }
 
@@ -478,7 +607,7 @@ export function renderSvtLayer(
   const visibleSigns: Array<{ apt: WorldAirport; bx: number; by: number; topY: number; z: number }> = [];
   for (const apt of airports) {
     if (apt.type === 'heliport') continue;
-    const dist = apt.distanceNm ?? 99;
+    const dist = approxDistNm(acLat, acLon, apt.lat, apt.lon);
     if (dist < 0.35 || dist > 16) continue;
 
     const elev = apt.elevFt || sampleBestElevFt(world, apt.lat, apt.lon);
