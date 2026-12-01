@@ -1444,4 +1444,10 @@
   .axis-app-dock-item span {
     font-size: 12.5px;
   }
+  .axis-right-modal-backdrop.top-aligned,
+  .axis-right-modal-backdrop.proc-aligned,
+  .axis-right-modal-backdrop.tune-aligned {
+    justify-content: flex-end;
+    padding: 84px 10px 24px 10px;
+  }
 }

@@ -537,7 +537,17 @@ export function TrafficAppView({
     onExternalMenuClose?.();
   };
 
-  const targets = world.traffic ?? [];
+  const rawTargets = world.traffic ?? [];
+  const targets = useMemo(() => {
+    return rawTargets.filter((tf) => {
+      const relFt = tf.relAltHundreds * 100;
+      if (altRange === 'Normal') return relFt >= -2700 && relFt <= 2700;
+      if (altRange === 'Above') return relFt >= -2700 && relFt <= 9900;
+      if (altRange === 'Below') return relFt >= -9900 && relFt <= 2700;
+      return true;
+    });
+  }, [rawTargets, altRange]);
+  const selectedTarget = selectedIdx >= 0 && selectedIdx < targets.length ? targets[selectedIdx] : null;
   const [sizeTick, setSizeTick] = useState(0);
 
   useEffect(() => {
@@ -617,7 +627,41 @@ export function TrafficAppView({
     drawRangeTag(outerR, rangeNm);
     drawRangeTag(innerR, rangeNm / 3);
 
-    // Draw ADS-B traffic targets (Exact 15_traffic.png hollow/filled white directional chevrons + +03/+18/+25 tags!)
+    // Optional Active Flight Plan Magenta Route Overlay (Exact Traffic Menu "Active Flight Plan" toggle!)
+    if (showActiveFpl && state.flightPlan.waypoints.length >= 2) {
+      const cosLat = Math.max(0.2, Math.cos(state.telemetry.latDeg * DEG2RAD));
+      const hdgRad = -hdgDeg * DEG2RAD;
+      const projLatLon = (lat: number, lon: number) => {
+        const eNm = (lon - state.telemetry.lonDeg) * 60 * cosLat;
+        const nNm = (lat - state.telemetry.latDeg) * 60;
+        const rx = eNm * Math.cos(hdgRad) - nNm * Math.sin(hdgRad);
+        const ry = eNm * Math.sin(hdgRad) + nNm * Math.cos(hdgRad);
+        return { x: cx + rx * pxPerNm, y: cy - ry * pxPerNm };
+      };
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.clip();
+      const wpts = state.flightPlan.waypoints;
+      for (let i = 0; i < wpts.length - 1; i++) {
+        const p1 = projLatLon(wpts[i].lat, wpts[i].lon);
+        const p2 = projLatLon(wpts[i + 1].lat, wpts[i + 1].lon);
+        ctx.strokeStyle = i + 1 === state.flightPlan.activeLegIndex ? '#f265ff' : 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = i + 1 === state.flightPlan.activeLegIndex ? 2.4 : 1.6;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Draw ADS-B traffic targets (Exact 15_traffic.png & ADS_B_System_Overview__GUID-9E3496C7!)
+    const ownGsKt = state.telemetry.groundSpeedKt;
+    const ownTrkRad = (ownGsKt >= 3 ? state.telemetry.trackTrueDeg : hdgDeg) * DEG2RAD;
+    const ownVe = ownGsKt * Math.sin(ownTrkRad);
+    const ownVn = ownGsKt * Math.cos(ownTrkRad);
+
     targets.forEach((tf, idx) => {
       if (tf.distNm > rangeNm * 1.15) return;
       const relBrgRad = (tf.brgDeg - hdgDeg) * DEG2RAD;
@@ -628,20 +672,40 @@ export function TrafficAppView({
       const col = isTa ? '#ffd000' : '#ffffff';
 
       if (motionMode !== 'Off') {
-        const vecLen = Math.min(48, Math.max(12, ((tf.gsKt / 3600) * motionDurSec) * pxPerNm));
-        const relTrkRad = (tf.trackDeg - hdgDeg) * DEG2RAD;
-        ctx.strokeStyle = isTa ? '#ffd000' : '#00e5ff';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(tx, ty);
-        ctx.lineTo(tx + Math.sin(relTrkRad) * vecLen, ty - Math.cos(relTrkRad) * vecLen);
-        ctx.stroke();
+        const tfTrkRad = tf.trackDeg * DEG2RAD;
+        const tfVe = tf.gsKt * Math.sin(tfTrkRad);
+        const tfVn = tf.gsKt * Math.cos(tfTrkRad);
+        const vecE = motionMode === 'Relative' ? tfVe - ownVe : tfVe;
+        const vecN = motionMode === 'Relative' ? tfVn - ownVn : tfVn;
+        const spdKt = Math.hypot(vecE, vecN);
+        if (spdKt >= 5) {
+          const vecBearingDeg = ((Math.atan2(vecE, vecN) * 180) / Math.PI + 360) % 360;
+          const vecLen = Math.min(54, Math.max(10, ((spdKt / 3600) * motionDurSec) * pxPerNm));
+          const relVecRad = (vecBearingDeg - hdgDeg) * DEG2RAD;
+          ctx.strokeStyle = isTa ? '#ffd000' : motionMode === 'Relative' ? '#24e05a' : '#00e5ff';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(tx + Math.sin(relVecRad) * vecLen, ty - Math.cos(relVecRad) * vecLen);
+          ctx.stroke();
+        }
       }
 
+      // Authentic Garmin AXIS Selected Target Cyan Halo Glow (ADS_B_System_Overview__GUID-9E3496C7!)
       if (isSel) {
+        const halo = ctx.createRadialGradient(tx, ty, 3, tx, ty, 15);
+        halo.addColorStop(0, 'rgba(0, 255, 255, 0.55)');
+        halo.addColorStop(0.75, 'rgba(0, 210, 255, 0.28)');
+        halo.addColorStop(1, 'rgba(0, 210, 255, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 15, 0, Math.PI * 2);
+        ctx.fill();
         ctx.strokeStyle = '#00ffff';
         ctx.lineWidth = 1.8;
-        ctx.strokeRect(tx - 14, ty - 14, 28, 28);
+        ctx.beginPath();
+        ctx.arc(tx, ty, 14, 0, Math.PI * 2);
+        ctx.stroke();
       }
 
       ctx.save();
@@ -706,7 +770,63 @@ export function TrafficAppView({
     ctx.fill();
 
     ctx.restore();
-  }, [state.telemetry.headingTrueDeg, targets, rangeNm, motionMode, motionDurSec, targetAltMode, showFlightIds, selectedIdx, sizeTick]);
+  }, [
+    state.telemetry.headingTrueDeg,
+    state.telemetry.groundSpeedKt,
+    state.telemetry.trackTrueDeg,
+    state.telemetry.latDeg,
+    state.telemetry.lonDeg,
+    state.flightPlan.waypoints,
+    state.flightPlan.activeLegIndex,
+    targets,
+    rangeNm,
+    motionMode,
+    motionDurSec,
+    targetAltMode,
+    showFlightIds,
+    showActiveFpl,
+    selectedIdx,
+    sizeTick,
+  ]);
+
+  // Compute live Closure Rate (KT) for Selected Target Bottom Strip (ADS_B_System_Overview__GUID-9E3496C7!)
+  const selectedClosureKt = useMemo(() => {
+    if (!selectedTarget) return 0;
+    const ownGs = state.telemetry.groundSpeedKt;
+    const ownTrk = (ownGs >= 3 ? state.telemetry.trackTrueDeg : state.telemetry.headingTrueDeg) * DEG2RAD;
+    const tfTrk = selectedTarget.trackDeg * DEG2RAD;
+    const vrE = selectedTarget.gsKt * Math.sin(tfTrk) - ownGs * Math.sin(ownTrk);
+    const vrN = selectedTarget.gsKt * Math.cos(tfTrk) - ownGs * Math.cos(ownTrk);
+    const brgRad = selectedTarget.brgDeg * DEG2RAD;
+    return Math.round(vrE * -Math.sin(brgRad) + vrN * -Math.cos(brgRad));
+  }, [selectedTarget, state.telemetry.groundSpeedKt, state.telemetry.trackTrueDeg, state.telemetry.headingTrueDeg]);
+
+  const handleScopeTap = (ev: MouseEvent) => {
+    const canvas = canvasRef.current;
+    if (!canvas || targets.length === 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const clickX = ev.clientX - rect.left;
+    const clickY = ev.clientY - rect.top;
+    const cx = rect.width * 0.5;
+    const cy = rect.height * 0.495;
+    const outerR = Math.min(rect.width, rect.height) * 0.405;
+    const pxPerNm = outerR / rangeNm;
+    const hdgDeg = state.telemetry.headingTrueDeg;
+    let bestIdx = -1;
+    let bestDist = 28;
+    targets.forEach((tf, idx) => {
+      if (tf.distNm > rangeNm * 1.15) return;
+      const relBrgRad = (tf.brgDeg - hdgDeg) * DEG2RAD;
+      const tx = cx + Math.sin(relBrgRad) * tf.distNm * pxPerNm;
+      const ty = cy - Math.cos(relBrgRad) * tf.distNm * pxPerNm;
+      const d = Math.hypot(clickX - tx, clickY - ty);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = idx;
+      }
+    });
+    setSelectedIdx(bestIdx);
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#000000' }}>
@@ -772,6 +892,7 @@ export function TrafficAppView({
       {/* Pure Black 360° Traffic Scope */}
       <div
         style={{ flex: 1, minHeight: 0, position: 'relative' }}
+        onClick={(e) => handleScopeTap(e as unknown as MouseEvent)}
         onWheel={(e) => {
           e.preventDefault();
           const steps = [2, 6, 12, 24];
@@ -780,8 +901,102 @@ export function TrafficAppView({
           setRangeNm(steps[next]);
         }}
       >
-        <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+        <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', cursor: 'pointer' }} />
+
+        {/* Subtle Touch Range + Menu Controls (bottom-right, iPad friendly!) */}
+        <div
+          style={{ position: 'absolute', right: '8px', bottom: '8px', display: 'flex', gap: '4px' }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            class="axis-pill-btn"
+            style={{ width: '28px', height: '26px', padding: 0, fontSize: '15px', background: 'rgba(20,22,26,0.82)' }}
+            onClick={() => {
+              const steps = [2, 6, 12, 24];
+              const idx = steps.indexOf(rangeNm);
+              if (idx > 0) setRangeNm(steps[idx - 1]);
+            }}
+            title="Zoom In"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            class="axis-pill-btn"
+            style={{ width: '28px', height: '26px', padding: 0, fontSize: '15px', background: 'rgba(20,22,26,0.82)' }}
+            onClick={() => {
+              const steps = [2, 6, 12, 24];
+              const idx = steps.indexOf(rangeNm);
+              if (idx >= 0 && idx < steps.length - 1) setRangeNm(steps[idx + 1]);
+            }}
+            title="Zoom Out"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            class="axis-pill-btn"
+            style={{ width: '28px', height: '26px', padding: 0, fontSize: '14px', background: 'rgba(20,22,26,0.82)' }}
+            onClick={() => setLocalMenuOpen(true)}
+            title="Traffic Menu"
+          >
+            ≡
+          </button>
+        </div>
       </div>
+
+      {/* Exact ADS_B_System_Overview__GUID-9E3496C7 5-Column Selected Target Telemetry Bar */}
+      {selectedTarget && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '0.85fr 1.15fr 1.15fr 0.75fr 1fr',
+            gap: '6px',
+            padding: '6px 12px 8px',
+            background: '#050608',
+            borderTop: '1px solid #1e222a',
+            flexShrink: 0,
+            alignItems: 'end',
+          }}
+        >
+          <div style={{ lineHeight: 1.1 }}>
+            <div style={{ fontSize: '12px', color: '#aeb5c0' }}>Range</div>
+            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>
+              {selectedTarget.distNm.toFixed(1)}
+              <span style={{ fontSize: '11px', marginLeft: '1px' }}>NM</span>
+            </div>
+          </div>
+          <div style={{ lineHeight: 1.1 }}>
+            <div style={{ fontSize: '12px', color: '#aeb5c0' }}>Ground Speed</div>
+            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>
+              {Math.round(selectedTarget.gsKt)}
+              <span style={{ fontSize: '11px', marginLeft: '1px' }}>KT</span>
+            </div>
+          </div>
+          <div style={{ lineHeight: 1.1 }}>
+            <div style={{ fontSize: '12px', color: '#aeb5c0' }}>Closure Rate</div>
+            <div style={{ fontSize: '18px', color: selectedClosureKt > 80 ? '#ffd000' : '#ffffff', fontWeight: 500 }}>
+              {selectedClosureKt >= 0 ? selectedClosureKt : `${selectedClosureKt}`}
+              <span style={{ fontSize: '11px', marginLeft: '1px' }}>KT</span>
+            </div>
+          </div>
+          <div style={{ lineHeight: 1.1 }}>
+            <div style={{ fontSize: '12px', color: '#aeb5c0' }}>Track</div>
+            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>
+              {String(Math.round(selectedTarget.trackDeg) % 360).padStart(3, '0')}°
+            </div>
+          </div>
+          <div style={{ lineHeight: 1.1, textAlign: 'right' }}>
+            <div style={{ fontSize: '15px', color: '#ffffff', fontWeight: 600 }}>
+              {selectedTarget.gsKt > 210 ? 'Large' : 'Light'}
+            </div>
+            <div style={{ fontSize: '13.5px', color: '#00ffff', fontWeight: 600, letterSpacing: '0.02em' }}>
+              {selectedTarget.callsign || selectedTarget.id}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Exact 16_traffic_menu.png Traffic Menu Modal (W=382, H=596, botGap=28) */}
       {menuOpen && (

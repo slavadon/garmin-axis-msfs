@@ -1503,13 +1503,16 @@ export function renderPfwCanvas(
   // =========================================================================
   // 7. FLOATING CIRCULAR RADIAL-DARK HSI (OVER FULL-BLEED GROUND)
   // =========================================================================
-  const drawR = disp.hsiMode === 'ARC' ? hsiR * 1.45 : hsiR;
-  const cardCy = disp.hsiMode === 'ARC' ? height + hsiR * 0.32 : hsiCy;
+  const drawR = disp.hsiMode === 'ARC' ? hsiR * 1.32 : hsiR;
+  const cardCy = disp.hsiMode === 'ARC' ? hsiCy - hsiR + drawR + 2 : hsiCy;
 
+  ctx.save(); // outer HSI state
+
+  // Clip ONLY the rotating compass card in ARC mode so HDG/DTK/Lubber/LatDev are NEVER clipped!
   ctx.save();
   if (disp.hsiMode === 'ARC') {
     ctx.beginPath();
-    ctx.rect(0, hsiCy - hsiR - 24, width, height - (hsiCy - hsiR - 24));
+    ctx.rect(0, hsiCy - hsiR - 18, width, height - (hsiCy - hsiR - 18));
     ctx.clip();
   }
 
@@ -1545,8 +1548,14 @@ export function renderPfwCanvas(
     ctx.stroke();
   }
 
-  // Magenta Turn Rate arc
-  const clampedTurn = Math.max(-4.5, Math.min(4.5, t.turnRateDegPerSec));
+  // Magenta Turn Rate arc (falls back to aerodynamic coordinated turn rate if SimVar is 0 while banking)
+  const effectiveTurnRate =
+    Math.abs(t.turnRateDegPerSec) >= 0.05
+      ? t.turnRateDegPerSec
+      : !t.onGround && Math.abs(t.bankDeg) > 1.2 && t.tasKt > 40
+        ? (1091 * Math.tan(t.bankDeg * DEG2RAD)) / Math.max(55, t.tasKt)
+        : 0;
+  const clampedTurn = Math.max(-4.5, Math.min(4.5, effectiveTurnRate));
   if (Math.abs(clampedTurn) > 0.15) {
     const endRad = (-90 + (clampedTurn / 3.0) * 12) * DEG2RAD;
     ctx.strokeStyle = '#f265ff';
@@ -1858,6 +1867,7 @@ export function renderPfwCanvas(
   ctx.stroke();
 
   ctx.restore(); // end translate(cx, cardCy)
+  ctx.restore(); // end ARC compass clip so HDG/DTK/Lubber/LatDev render unclipped!
 
   // Exact Garmin AXIS Lateral Deviation Bar ("o  NO DTK  o" or live CDI deflection!)
   const devBarW = 148;
@@ -2046,6 +2056,91 @@ export function renderPfwCanvas(
     ctx.fillText(`ETE --:--`, cx, navBarY + 11);
     ctx.textAlign = 'right';
     ctx.fillText(`ETA --:--UTC`, navPillX + navPillW + 4, navBarY + 11);
+  }
+
+  // Authentic Garmin AXIS Bearing Pointer 1 & 2 Corner Info Boxes (flanking HSI bottom when enabled!)
+  const drawBearingBox = (
+    src: 'OFF' | 'GPS' | 'NAV1' | 'NAV2' | undefined,
+    isDouble: boolean,
+    bx: number,
+    by: number
+  ) => {
+    if (!src || src === 'OFF') return;
+    const bw = 96;
+    const bh = 38;
+    ctx.save();
+    drawRoundedRect(ctx, bx, by, bw, bh, 5);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.86)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.50)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Cyan single or double mini bearing icon
+    const ix = isDouble ? bx + bw - 12 : bx + 10;
+    const iy = by + bh * 0.5;
+    ctx.strokeStyle = '#00e5ff';
+    ctx.lineWidth = 1.6;
+    if (!isDouble) {
+      ctx.beginPath();
+      ctx.moveTo(ix, iy - 10);
+      ctx.lineTo(ix, iy + 10);
+      ctx.moveTo(ix - 4, iy - 5);
+      ctx.lineTo(ix, iy - 10);
+      ctx.lineTo(ix + 4, iy - 5);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(ix - 2.5, iy - 6);
+      ctx.lineTo(ix - 2.5, iy + 10);
+      ctx.moveTo(ix + 2.5, iy - 6);
+      ctx.lineTo(ix + 2.5, iy + 10);
+      ctx.moveTo(ix - 5, iy - 4);
+      ctx.lineTo(ix, iy - 10);
+      ctx.lineTo(ix + 5, iy - 4);
+      ctx.stroke();
+    }
+
+    const identText =
+      src === 'GPS'
+        ? nav.activeIdent || 'NO WPT'
+        : src === 'NAV1'
+          ? t.radios.nav1Ident || (t.radios.nav1ActiveKhz / 1000).toFixed(2)
+          : t.radios.nav2Ident || (t.radios.nav2ActiveKhz / 1000).toFixed(2);
+    const distText =
+      src === 'GPS'
+        ? nav.disNm !== null
+          ? `${nav.disNm.toFixed(1)}NM`
+          : '---NM'
+        : `${padHeading(src === 'NAV1' ? t.radios.nav1ObsDeg : t.radios.nav2ObsDeg)}°`;
+
+    const tx = isDouble ? bx + 6 : bx + 20;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#00e5ff';
+    ctx.font = `700 10.5px ${FONT}`;
+    ctx.fillText(src, tx, by + 10);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `600 11.5px ${FONT}`;
+    ctx.fillText(identText, tx + 36, by + 10);
+    ctx.fillStyle = '#00e5ff';
+    ctx.font = `600 12px ${FONT}`;
+    ctx.fillText(distText, tx, by + 27);
+    ctx.restore();
+  };
+
+  if (!isNarrowPfd) {
+    const brgY = height - 42;
+    const rightBrgX = Math.min(width - 100, navPillX + navPillW + 14);
+    if (width > 720) {
+      drawBearingBox(state.pfwOptions?.bearing1Source, false, navPillX - 110, brgY);
+      drawBearingBox(state.pfwOptions?.bearing2Source, true, rightBrgX, brgY);
+    } else {
+      // On 566px Split PFD, keep the left trim box 100% clear by stacking BRG1 cleanly above BRG2 on the open right flank!
+      const hasBrg2 = Boolean(state.pfwOptions?.bearing2Source && state.pfwOptions.bearing2Source !== 'OFF');
+      drawBearingBox(state.pfwOptions?.bearing1Source, false, rightBrgX, hasBrg2 ? brgY - 44 : brgY);
+      drawBearingBox(state.pfwOptions?.bearing2Source, true, rightBrgX, brgY);
+    }
   }
 
   ctx.restore(); // end HSI

@@ -149,7 +149,15 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
               </legend>
 
               {/* Header Row: Mode Toggle Button + Reset + CHT/EGT Δ°F Spread */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '4px 8px 4px 44px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: isLean ? '10px' : '16px',
+                  padding: isLean ? '4px 6px 4px 10px' : '4px 8px 4px 44px',
+                  minWidth: 0,
+                }}
+              >
                 <button
                   type="button"
                   onClick={() =>
@@ -201,12 +209,13 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: 'auto 58px',
+                        gridTemplateColumns: 'auto 50px',
                         rowGap: '4px',
-                        columnGap: '16px',
-                        fontSize: '15.5px',
+                        columnGap: '12px',
+                        fontSize: '15px',
                         fontWeight: 500,
-                        marginLeft: '14px',
+                        marginLeft: '4px',
+                        minWidth: 0,
                       }}
                     >
                       <span style={{ color: '#cfd4dc' }}>CHT°F ({eis.hottestChtCyl})</span>
