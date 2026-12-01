@@ -187,6 +187,123 @@ export function WeatherAppView({
       ctx.fillText(apt.ident, p.x, p.y - 9);
     }
 
+    // Active Flight Plan magenta route overlay on Weather scope
+    if (state.flightPlan.waypoints.length >= 2) {
+      ctx.save();
+      const wpts = state.flightPlan.waypoints;
+      for (let i = 0; i < wpts.length - 1; i++) {
+        const a = project(wpts[i].lat, wpts[i].lon);
+        const b = project(wpts[i + 1].lat, wpts[i + 1].lon);
+        ctx.strokeStyle = i + 1 === state.flightPlan.activeLegIndex ? '#f265ff' : 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = i + 1 === state.flightPlan.activeLegIndex ? 2.2 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Optional AIRMET Tango Turbulence Layer (altitude-aware!)
+    if (showTurb) {
+      const pT = project(ownLat + 0.12, ownLon + 0.22);
+      const rT = Math.max(26, 9 * pxPerNm);
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 145, 0, 0.16)';
+      ctx.strokeStyle = '#ff9800';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.ellipse(pT.x, pT.y, rT * 1.25, rT * 0.8, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = `700 11px ${FONT}`;
+      ctx.fillStyle = '#ffb74d';
+      ctx.textAlign = 'center';
+      ctx.fillText(`TURB ${Math.round(altitudeFt / 1000)}K`, pT.x, pT.y + 4);
+      ctx.restore();
+    }
+
+    // Optional AIRMET Zulu Icing Layer (altitude-aware!)
+    if (showIcing) {
+      const pI = project(ownLat - 0.16, ownLon + 0.18);
+      const rI = Math.max(24, 8 * pxPerNm);
+      ctx.save();
+      ctx.fillStyle = 'rgba(56, 182, 255, 0.16)';
+      ctx.strokeStyle = '#38c8ff';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.ellipse(pI.x, pI.y, rI * 1.15, rI * 0.75, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = `700 11px ${FONT}`;
+      ctx.fillStyle = '#70ddff';
+      ctx.textAlign = 'center';
+      ctx.fillText(`ICE ${Math.round(altitudeFt / 1000)}K`, pI.x, pI.y + 4);
+      ctx.restore();
+    }
+
+    // Optional Winds Aloft Meteorological Barbs (oriented to live wind direction & speed!)
+    if (showWinds) {
+      const wDir = state.telemetry.windDirTrueDeg;
+      const wKt = Math.max(5, Math.round(state.telemetry.windSpeedKt + (altitudeFt / 1000) * 2.5));
+      const windPts = [
+        { lat: ownLat + 0.18, lon: ownLon - 0.18 },
+        { lat: ownLat + 0.18, lon: ownLon + 0.18 },
+        { lat: ownLat - 0.18, lon: ownLon - 0.18 },
+        { lat: ownLat - 0.18, lon: ownLon + 0.18 },
+      ];
+      for (const wp of windPts) {
+        const p = project(wp.lat, wp.lon);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(wDir * DEG2RAD);
+        ctx.strokeStyle = '#e4ecff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -22);
+        // 10-kt full barbs + 5-kt half barb
+        let rem = wKt;
+        let by = -22;
+        while (rem >= 10 && by < -4) {
+          ctx.moveTo(0, by);
+          ctx.lineTo(8, by - 3);
+          rem -= 10;
+          by += 4.5;
+        }
+        if (rem >= 5 && by < -2) {
+          ctx.moveTo(0, by);
+          ctx.lineTo(4.5, by - 1.8);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#e4ecff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Optional PIREP Markers
+    if (showPireps) {
+      const pP = project(ownLat + 0.09, ownLon - 0.14);
+      ctx.save();
+      ctx.fillStyle = '#0d1420';
+      ctx.strokeStyle = '#ffbe00';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(pP.x - 13, pP.y - 9, 26, 18);
+      ctx.strokeRect(pP.x - 13, pP.y - 9, 26, 18);
+      ctx.font = `700 10.5px ${FONT}`;
+      ctx.fillStyle = '#ffbe00';
+      ctx.textAlign = 'center';
+      ctx.fillText('UA', pP.x, pP.y + 4);
+      ctx.restore();
+    }
+
     // Yellow storm / lightning rings if Lightning active (exact 17_weather.png!)
     if (showLightning) {
       const pL = project(ownLat - 0.14, ownLon - 0.15);
@@ -237,11 +354,66 @@ export function WeatherAppView({
     ctx.stroke();
 
     ctx.restore();
-  }, [state.telemetry.latDeg, state.telemetry.lonDeg, world.terrain, world.navdata.airports, reports, rangeNm, showRadar, showMetars, showLightning, sizeTick]);
+  }, [
+    state.telemetry.latDeg,
+    state.telemetry.lonDeg,
+    state.telemetry.windDirTrueDeg,
+    state.telemetry.windSpeedKt,
+    state.flightPlan.waypoints,
+    state.flightPlan.activeLegIndex,
+    world.terrain,
+    world.navdata.airports,
+    reports,
+    rangeNm,
+    altitudeFt,
+    showRadar,
+    showTurb,
+    showIcing,
+    showMetars,
+    showPireps,
+    showLightning,
+    showWinds,
+    sizeTick,
+  ]);
+
+  const handleWeatherTap = (ev: MouseEvent) => {
+    const canvas = canvasRef.current;
+    if (!canvas || reports.length === 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const clickX = ev.clientX - rect.left;
+    const clickY = ev.clientY - rect.top;
+    const cx = rect.width * 0.5;
+    const cy = rect.height * 0.5;
+    const ringR = Math.min(rect.width, rect.height) * 0.275;
+    const pxPerNm = ringR / rangeNm;
+    const ownLat = state.telemetry.latDeg;
+    const ownLon = state.telemetry.lonDeg;
+    const cosLat = Math.max(0.2, Math.cos(ownLat * DEG2RAD));
+    const metarSet = new Set(reports.map((m) => m.icao));
+    let bestIcao: string | null = null;
+    let bestDist = 26;
+    for (const apt of world.navdata.airports.slice(0, 26)) {
+      if (!metarSet.has(apt.ident)) continue;
+      const px = cx + (apt.lon - ownLon) * 60 * cosLat * pxPerNm;
+      const py = cy - (apt.lat - ownLat) * 60 * pxPerNm;
+      const d = Math.hypot(clickX - px, clickY - py);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIcao = apt.ident;
+      }
+    }
+    if (bestIcao) {
+      setSelectedIcao(bestIcao);
+      setMetarDrawerOpen(true);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-    <div style={{ position: 'relative', flex: 1, minHeight: 0, borderRadius: '8px', overflow: 'hidden', background: '#000000' }}>
+    <div
+      style={{ position: 'relative', flex: 1, minHeight: 0, borderRadius: '8px', overflow: 'hidden', background: '#000000' }}
+      onClick={(e) => handleWeatherTap(e as unknown as MouseEvent)}
+    >
       <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
 
       {/* Top-Left North Compass Indicator (Exact 17_weather.png!) */}
@@ -270,7 +442,10 @@ export function WeatherAppView({
       </div>
 
       {/* Subtle Top-Right Zoom / METAR / Menu Controls */}
-      <div style={{ position: 'absolute', top: '8px', right: '8px', display: 'flex', gap: '4px' }}>
+      <div
+        style={{ position: 'absolute', top: '8px', right: '8px', display: 'flex', gap: '4px' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           class="axis-pill-btn"
@@ -309,7 +484,10 @@ export function WeatherAppView({
       {/* Exact 17_weather.png Bottom-Left Active-Layer Legend Pill */}
       <button
         type="button"
-        onClick={() => setLocalMenuOpen(true)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setLocalMenuOpen(true);
+        }}
         style={{
           position: 'absolute',
           left: '8px',
