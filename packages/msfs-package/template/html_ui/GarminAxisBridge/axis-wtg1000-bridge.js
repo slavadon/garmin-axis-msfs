@@ -867,11 +867,19 @@
             if (!wp) break;
             const parsed = wp.uid ? this._parseWtUid(wp.uid) : null;
             if (parsed && typeof fms.createDirectToExisting === 'function') {
-              fms.createDirectToExisting(parsed.segIndex, parsed.legIndex, cmd.inboundCourseDeg);
+              if (typeof cmd.inboundCourseDeg === 'number') {
+                fms.createDirectToExisting(parsed.segIndex, parsed.legIndex, cmd.inboundCourseDeg);
+              } else {
+                fms.createDirectToExisting(parsed.segIndex, parsed.legIndex);
+              }
             } else {
               const fac = await this._findFacility(fms, wp.ident, wp.lat, wp.lon, cmd.type === 'SMART_GLIDE_ACTIVATE');
               if (fac && typeof fms.createDirectToRandom === 'function') {
-                fms.createDirectToRandom(fac, cmd.inboundCourseDeg);
+                if (typeof cmd.inboundCourseDeg === 'number') {
+                  fms.createDirectToRandom(fac, cmd.inboundCourseDeg);
+                } else {
+                  fms.createDirectToRandom(fac);
+                }
               }
             }
             break;
@@ -965,7 +973,7 @@
                     undefined,
                     undefined,
                     false,
-                    Boolean(cmd.activate)
+                    false
                   )
                 );
                 const appr = fac.approaches && fac.approaches[cmd.procIndex];
@@ -979,15 +987,15 @@
                     cmd.visualRunwayNumber,
                     cmd.visualRunwayDesignator || 0,
                     false,
-                    Boolean(cmd.activate)
+                    false
                   )
                 );
                 this._cachedProcLabel = clean + ' VIS RWY ' + formatRunwayDesig({ direction: cmd.visualRunwayNumber, runwayDesignator: cmd.visualRunwayDesignator || 0 });
               }
               if (cmd.vtf && typeof fms.activateVtf === 'function') {
-                fms.activateVtf();
+                await Promise.resolve(fms.activateVtf());
               } else if (cmd.activate && typeof fms.activateApproach === 'function') {
-                fms.activateApproach();
+                await Promise.resolve(fms.activateApproach());
               }
             }
             break;
