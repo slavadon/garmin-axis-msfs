@@ -5,8 +5,10 @@ import {
   type DisplayCommand,
   type DisplayId,
   type DisplayRuntimeState,
+  type FlightPlanState,
   type SimTelemetry,
   type TransponderMode,
+  type WtG1000FmaPayload,
   createDefaultConfig,
   createEmptyFlightPlan,
   createInitialEisState,
@@ -29,7 +31,22 @@ export type SimWriteEvent =
   | { type: 'BARO_SET_INHG'; baroInHg: number }
   | { type: 'HDG_BUG_SET'; headingDeg: number }
   | { type: 'ALT_BUG_SET'; altitudeFt: number }
+  | { type: 'VS_BUG_SET'; vsFpm: number }
+  | { type: 'IAS_BUG_SET'; iasKt: number }
+  | { type: 'CRS_BUG_SET'; radio: 1 | 2; courseDeg: number }
+  | { type: 'CDI_GPS_SET'; gpsActive: boolean }
   | { type: 'AP_MASTER_SET'; engaged: boolean }
+  | { type: 'AP_FD_TOGGLE' }
+  | { type: 'AP_YD_TOGGLE' }
+  | { type: 'AP_HDG_HOLD' }
+  | { type: 'AP_NAV_HOLD' }
+  | { type: 'AP_APR_HOLD' }
+  | { type: 'AP_ALT_HOLD' }
+  | { type: 'AP_VS_HOLD' }
+  | { type: 'AP_FLC_HOLD' }
+  | { type: 'AP_WING_LEVELER' }
+  | { type: 'AP_TOGA' }
+  | { type: 'AP_PITCH_STEP'; delta: number }
   | { type: 'SERVO_SET'; aileronCmd: number; elevatorCmd: number };
 
 export interface AxisEngineOptions {
@@ -103,6 +120,8 @@ export class AxisEngine {
   private readonly onSimWrite?: (event: SimWriteEvent) => void;
   private lastMenuPressMs: Record<DisplayId, number> = { GDU1: 0, GDU2: 0 };
   private lastTelemetryMs: number | null = null;
+  private latestWtFma: WtG1000FmaPayload | null = null;
+  private lastBugWriteMs = 0;
 
   constructor(options: AxisEngineOptions = {}) {
     const config = options.config ?? createDefaultConfig('single_116nc', 'c172_g1000');
@@ -161,6 +180,14 @@ export class AxisEngine {
         timerElapsedSec: 0,
         timerTargetSec: 300,
       },
+      wtSync: {
+        connected: false,
+        active: false,
+        syncMode: 'auto',
+        unit: 'none',
+        enhancementsVer: null,
+        lastSyncMs: null,
+      },
       displays: buildDisplayStates(config),
       alerts: [],
     };
@@ -168,6 +195,122 @@ export class AxisEngine {
 
   public getState(): AxisState {
     return this.state;
+  }
+
+  public setWtG1000Status(connected: boolean, unit: 'none' | 'mfd' | 'pfd', enhancementsVer: number | null): AxisState {
+    const syncMode = this.state.wtSync?.syncMode ?? 'auto';
+    const active = connected && syncMode === 'auto';
+    this.state.wtSync = {
+      connected,
+      active,
+      syncMode,
+      unit: connected ? unit : 'none',
+      enhancementsVer: connected ? enhancementsVer : null,
+      lastSyncMs: connected ? Date.now() : this.state.wtSync?.lastSyncMs ?? null,
+    };
+    if (!connected) {
+      this.latestWtFma = null;
+    }
+    this.bumpSeq();
+    return this.state;
+  }
+
+  public ingestWtFlightPlan(flightPlan: FlightPlanState): AxisState {
+    if (this.state.wtSync) {
+      this.state.wtSync.lastSyncMs = Date.now();
+    }
+    if (this.state.wtSync?.active) {
+      this.state.flightPlan = flightPlan;
+      if (this.state.cdiSource === 'GPS' && !flightPlan.obsActive && flightPlan.nav.dtkDeg !== null) {
+        this.state.bugs.selectedCourseDeg = wrapHeading(flightPlan.nav.dtkDeg);
+      }
+      this.bumpSeq();
+    }
+    return this.state;
+  }
+
+  public ingestWtFma(fma: WtG1000FmaPayload): AxisState {
+    this.latestWtFma = fma;
+    if (this.state.wtSync) {
+      this.state.wtSync.lastSyncMs = Date.now();
+    }
+    if (this.state.wtSync?.active) {
+      if (fma.cdiSource) {
+        this.state.cdiSource = fma.cdiSource;
+      }
+      this.applySyncedAfcsState(this.state.telemetry);
+      this.bumpSeq();
+    }
+    return this.state;
+  }
+
+  private applySyncedAfcsState(telemetry: SimTelemetry): void {
+    const ap = telemetry.simAp;
+    const wt = this.latestWtFma;
+    if (!ap && !wt) return;
+
+    const apEngaged = ap ? ap.apMaster : (wt?.apEngaged ?? this.state.afcs.apEngaged);
+    const fdActive = ap ? (ap.fdActive || ap.apMaster) : (wt?.fdActive ?? this.state.afcs.fdActive);
+    const ydEngaged = ap ? ap.ydActive : (wt?.ydEngaged ?? this.state.afcs.ydEngaged);
+
+    // Derive lateral active from WT FMA (authoritative) or SimConnect flags
+    let lateralActive = wt?.lateralActive ?? '';
+    if (!lateralActive && ap) {
+      if (ap.aprLock) lateralActive = ap.gpsDrivesNav1 ? 'GPS' : 'LOC';
+      else if (ap.navLock) lateralActive = ap.gpsDrivesNav1 ? 'GPS' : (telemetry.radios.nav1HasLoc ? 'LOC' : 'VOR');
+      else if (ap.hdgLock) lateralActive = 'HDG';
+      else if (ap.wingLeveler) lateralActive = 'LVL';
+      else lateralActive = 'ROL';
+    }
+    if (!lateralActive) lateralActive = 'ROL';
+
+    let verticalActive = wt?.verticalActive ?? '';
+    if (!verticalActive && ap) {
+      if (ap.flcLock) verticalActive = 'IAS';
+      else if (ap.vsLock) verticalActive = 'VS';
+      else if (ap.altLock) verticalActive = 'ALT';
+      else verticalActive = 'PIT';
+    }
+    if (!verticalActive) verticalActive = 'PIT';
+
+    const vsFpm = ap ? Math.round(ap.selectedVsFpm / 50) * 50 : this.state.bugs.selectedVsFpm;
+    const iasKt = ap ? Math.round(ap.selectedIasKt) : this.state.bugs.selectedIasKt;
+    const altFt = ap ? Math.round(ap.selectedAltFt / 100) * 100 : this.state.bugs.selectedAltitudeFt;
+
+    let verticalRefLabel: string | null = wt?.verticalRefLabel ?? null;
+    if (!verticalRefLabel) {
+      if (verticalActive === 'VS') {
+        verticalRefLabel = `${vsFpm >= 0 ? '↑' : '↓'}${Math.abs(vsFpm)}FPM`;
+      } else if (verticalActive === 'IAS' || verticalActive === 'FLC') {
+        verticalRefLabel = `${iasKt}KT`;
+      } else if (verticalActive === 'ALT' || verticalActive === 'ALTS' || verticalActive === 'ALTV') {
+        verticalRefLabel = `${altFt}FT`;
+      }
+    }
+
+    const vertArmedParts: string[] = [];
+    if (wt?.verticalArmed) vertArmedParts.push(wt.verticalArmed);
+    else if (fdActive && verticalActive !== 'ALT' && verticalActive !== 'ALTS') vertArmedParts.push('ALTS');
+    if (wt?.verticalApproachArmed && !vertArmedParts.includes(wt.verticalApproachArmed)) {
+      vertArmedParts.push(wt.verticalApproachArmed);
+    }
+
+    this.state.afcs = {
+      apEngaged,
+      ydEngaged,
+      fdActive,
+      lateralActive,
+      lateralArmed: wt?.lateralArmed ?? null,
+      verticalActive: verticalActive === 'FLC' ? 'IAS' : verticalActive,
+      verticalArmed: vertArmedParts.length ? vertArmedParts.join(' ') : null,
+      verticalRefLabel,
+      vnavArmed: Boolean(wt?.vnavArmed),
+      apprArmed: Boolean(wt?.apprArmed || ap?.aprLock),
+      espActive: false,
+      uspActive: false,
+      fdPitchDeg: ap ? ap.fdPitchDeg : this.state.afcs.fdPitchDeg,
+      fdBankDeg: ap ? ap.fdBankDeg : this.state.afcs.fdBankDeg,
+    };
   }
 
   public setDisplayClientCount(displayId: DisplayId, count: number): void {
@@ -195,21 +338,60 @@ export class AxisEngine {
     const prevLegIdx = this.state.flightPlan.activeLegIndex;
     const prevDis = this.state.flightPlan.nav.disNm;
     const prevDtk = this.state.flightPlan.nav.dtkDeg;
-    this.state.flightPlan = this.fpl.update(telemetry, this.state.serverTimeMs);
+    const prevBugsSig = `${this.state.bugs.selectedHeadingDeg}|${this.state.bugs.selectedAltitudeFt}|${this.state.bugs.selectedVsFpm}|${this.state.bugs.selectedIasKt}|${this.state.cdiSource}`;
 
-    // Sync selectedCourseDeg to active GPS DTK when not in OBS mode
+    // When WT G1000 NXi plugin is active, WT is the single source of truth for flight plan & nav guidance
+    if (!this.state.wtSync?.active) {
+      this.state.flightPlan = this.fpl.update(telemetry, this.state.serverTimeMs);
+    }
+
+    // Sync bugs & CDI from live MSFS SimConnect Autopilot when in msfs_ap_sync mode
+    const simAp = telemetry.simAp;
+    const bugWriteGrace = this.state.serverTimeMs - this.lastBugWriteMs < 350;
+    if (this.state.config.afcsMode === 'msfs_ap_sync' && simAp) {
+      if (!bugWriteGrace) {
+        if (Number.isFinite(simAp.selectedHdgDeg)) {
+          this.state.bugs.selectedHeadingDeg = wrapHeading(simAp.selectedHdgDeg);
+        }
+        if (Number.isFinite(simAp.selectedAltFt) && simAp.selectedAltFt >= 0 && simAp.selectedAltFt <= 50000) {
+          this.state.bugs.selectedAltitudeFt = Math.round(simAp.selectedAltFt / 100) * 100;
+        }
+        if (Number.isFinite(simAp.selectedVsFpm)) {
+          this.state.bugs.selectedVsFpm = Math.round(simAp.selectedVsFpm / 50) * 50;
+        }
+        if (Number.isFinite(simAp.selectedIasKt) && simAp.selectedIasKt > 30) {
+          this.state.bugs.selectedIasKt = Math.round(simAp.selectedIasKt);
+        }
+      }
+      if (!this.latestWtFma?.cdiSource) {
+        if (simAp.gpsDrivesNav1) {
+          this.state.cdiSource = 'GPS';
+        } else if (this.state.cdiSource === 'GPS') {
+          this.state.cdiSource = telemetry.radios.nav1HasLoc ? 'LOC1' : 'VOR1';
+        }
+      }
+    }
+
+    // Sync selectedCourseDeg to active GPS DTK when not in OBS mode (or NAV1/NAV2 OBS when on VOR/LOC)
     if (
       this.state.cdiSource === 'GPS' &&
       !this.state.flightPlan.obsActive &&
       this.state.flightPlan.nav.dtkDeg !== null
     ) {
-      this.state.bugs.selectedCourseDeg = this.state.flightPlan.nav.dtkDeg;
+      this.state.bugs.selectedCourseDeg = wrapHeading(this.state.flightPlan.nav.dtkDeg);
+    } else if (!bugWriteGrace && (this.state.cdiSource === 'VOR1' || this.state.cdiSource === 'LOC1')) {
+      this.state.bugs.selectedCourseDeg = wrapHeading(telemetry.radios.nav1ObsDeg);
+    } else if (!bugWriteGrace && this.state.cdiSource === 'VOR2') {
+      this.state.bugs.selectedCourseDeg = wrapHeading(telemetry.radios.nav2ObsDeg);
     }
 
     const fplChanged =
       prevLegIdx !== this.state.flightPlan.activeLegIndex ||
       prevDis !== this.state.flightPlan.nav.disNm ||
       prevDtk !== this.state.flightPlan.nav.dtkDeg;
+    const bugsChanged =
+      prevBugsSig !==
+      `${this.state.bugs.selectedHeadingDeg}|${this.state.bugs.selectedAltitudeFt}|${this.state.bugs.selectedVsFpm}|${this.state.bugs.selectedIasKt}|${this.state.cdiSource}`;
 
     const prevAlertsSig = this.state.alerts.map((a) => `${a.id}:${a.acknowledged}`).join(',');
     const prevFirstPeak = this.state.eis.firstPeakCyl;
@@ -218,16 +400,21 @@ export class AxisEngine {
     this.state.eis = eisOut.eis;
     this.state.alerts = eisOut.alerts;
 
-    // 50 Hz GFC 500 Flight Director + GSA 28 Servos
-    const prevFmaSig = `${this.state.afcs.apEngaged}|${this.state.afcs.fdActive}|${this.state.afcs.lateralActive}|${this.state.afcs.lateralArmed}|${this.state.afcs.verticalActive}|${this.state.afcs.verticalArmed}|${this.state.afcs.verticalRefLabel}`;
-    this.state.afcs = this.afcs.update(
-      telemetry,
-      this.state.bugs,
-      this.state.cdiSource,
-      this.state.flightPlan,
-      this.state.airframe
-    );
-    const nextFmaSig = `${this.state.afcs.apEngaged}|${this.state.afcs.fdActive}|${this.state.afcs.lateralActive}|${this.state.afcs.lateralArmed}|${this.state.afcs.verticalActive}|${this.state.afcs.verticalArmed}|${this.state.afcs.verticalRefLabel}`;
+    // 50 Hz AFCS: sync directly from SimConnect + WT G1000 NXi FMA in msfs_ap_sync mode,
+    // or run standalone GFC 500 + GSA 28 Servos in Mock / axis_servos mode.
+    const prevFmaSig = `${this.state.afcs.apEngaged}|${this.state.afcs.ydEngaged}|${this.state.afcs.fdActive}|${this.state.afcs.lateralActive}|${this.state.afcs.lateralArmed}|${this.state.afcs.verticalActive}|${this.state.afcs.verticalArmed}|${this.state.afcs.verticalRefLabel}`;
+    if (this.state.config.afcsMode === 'msfs_ap_sync' && (simAp || this.latestWtFma)) {
+      this.applySyncedAfcsState(telemetry);
+    } else {
+      this.state.afcs = this.afcs.update(
+        telemetry,
+        this.state.bugs,
+        this.state.cdiSource,
+        this.state.flightPlan,
+        this.state.airframe
+      );
+    }
+    const nextFmaSig = `${this.state.afcs.apEngaged}|${this.state.afcs.ydEngaged}|${this.state.afcs.fdActive}|${this.state.afcs.lateralActive}|${this.state.afcs.lateralArmed}|${this.state.afcs.verticalActive}|${this.state.afcs.verticalArmed}|${this.state.afcs.verticalRefLabel}`;
 
     const dtSec =
       this.lastTelemetryMs !== null ? Math.max(0.005, Math.min(0.1, (this.state.serverTimeMs - this.lastTelemetryMs) / 1000)) : 0.02;
@@ -268,7 +455,7 @@ export class AxisEngine {
     const eisChanged = prevFirstPeak !== this.state.eis.firstPeakCyl || prevLastPeak !== this.state.eis.lastPeakCyl;
     const afcsChanged = prevFmaSig !== nextFmaSig;
 
-    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged || eisChanged || afcsChanged || timerSecChanged;
+    return prevConnected !== telemetry.simConnected || alertsChanged || fplChanged || bugsChanged || eisChanged || afcsChanged || timerSecChanged;
   }
 
   public applyCommand(command: DisplayCommand): AxisState {
@@ -340,10 +527,12 @@ export class AxisEngine {
             if (command.ring === 'OUTER') {
               const nextAlt = clamp(this.state.bugs.selectedAltitudeFt + steps * 100, 0, 25000);
               this.state.bugs.selectedAltitudeFt = nextAlt;
+              this.lastBugWriteMs = now;
               this.emitSimWrite({ type: 'ALT_BUG_SET', altitudeFt: nextAlt });
             } else {
               const nextHdg = wrapHeading(this.state.bugs.selectedHeadingDeg + steps);
               this.state.bugs.selectedHeadingDeg = nextHdg;
+              this.lastBugWriteMs = now;
               this.emitSimWrite({ type: 'HDG_BUG_SET', headingDeg: nextHdg });
             }
           } else {
@@ -355,7 +544,13 @@ export class AxisEngine {
             } else {
               const nextCrs = wrapHeading(this.state.bugs.selectedCourseDeg + steps);
               this.state.bugs.selectedCourseDeg = nextCrs;
-              if (this.state.flightPlan.obsActive) {
+              this.lastBugWriteMs = now;
+              if (this.state.cdiSource === 'VOR2') {
+                this.emitSimWrite({ type: 'CRS_BUG_SET', radio: 2, courseDeg: nextCrs });
+              } else if (this.state.cdiSource !== 'GPS') {
+                this.emitSimWrite({ type: 'CRS_BUG_SET', radio: 1, courseDeg: nextCrs });
+              }
+              if (this.state.flightPlan.obsActive && !this.state.wtSync?.active) {
                 this.fpl.setObsCourse(nextCrs);
                 this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
               }
@@ -371,6 +566,7 @@ export class AxisEngine {
           if (command.side === 'LEFT') {
             const synced = wrapHeading(this.state.telemetry.headingMagDeg);
             this.state.bugs.selectedHeadingDeg = synced;
+            this.lastBugWriteMs = now;
             this.emitSimWrite({ type: 'HDG_BUG_SET', headingDeg: synced });
           } else {
             this.toggleStdBaro();
@@ -382,6 +578,7 @@ export class AxisEngine {
       case 'BUG_SET_HDG': {
         const nextHdg = wrapHeading(command.headingDeg);
         this.state.bugs.selectedHeadingDeg = nextHdg;
+        this.lastBugWriteMs = now;
         this.emitSimWrite({ type: 'HDG_BUG_SET', headingDeg: nextHdg });
         break;
       }
@@ -389,6 +586,7 @@ export class AxisEngine {
       case 'BUG_SYNC_HDG': {
         const synced = wrapHeading(this.state.telemetry.headingMagDeg);
         this.state.bugs.selectedHeadingDeg = synced;
+        this.lastBugWriteMs = now;
         this.emitSimWrite({ type: 'HDG_BUG_SET', headingDeg: synced });
         break;
       }
@@ -396,12 +594,20 @@ export class AxisEngine {
       case 'BUG_SET_ALT': {
         const nextAlt = clamp(Math.round(command.altitudeFt / 100) * 100, 0, 25000);
         this.state.bugs.selectedAltitudeFt = nextAlt;
+        this.lastBugWriteMs = now;
         this.emitSimWrite({ type: 'ALT_BUG_SET', altitudeFt: nextAlt });
         break;
       }
 
       case 'BUG_SET_CRS': {
-        this.state.bugs.selectedCourseDeg = wrapHeading(command.courseDeg);
+        const nextCrs = wrapHeading(command.courseDeg);
+        this.state.bugs.selectedCourseDeg = nextCrs;
+        this.lastBugWriteMs = now;
+        if (this.state.cdiSource === 'VOR2') {
+          this.emitSimWrite({ type: 'CRS_BUG_SET', radio: 2, courseDeg: nextCrs });
+        } else if (this.state.cdiSource !== 'GPS') {
+          this.emitSimWrite({ type: 'CRS_BUG_SET', radio: 1, courseDeg: nextCrs });
+        }
         break;
       }
 
@@ -450,6 +656,9 @@ export class AxisEngine {
         } else {
           const idx = CDI_ORDER.indexOf(this.state.cdiSource);
           this.state.cdiSource = CDI_ORDER[(idx + 1) % CDI_ORDER.length];
+        }
+        if (this.state.config.afcsMode === 'msfs_ap_sync' && !this.state.wtSync?.active) {
+          this.emitSimWrite({ type: 'CDI_GPS_SET', gpsActive: this.state.cdiSource === 'GPS' });
         }
         break;
       }
@@ -526,128 +735,194 @@ export class AxisEngine {
       }
 
       case 'AFCS_TOGGLE_AP': {
-        this.state.afcs = this.afcs.toggleAp(this.state.telemetry);
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
-        if (this.state.config.afcsMode === 'axis_servos') {
-          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: false });
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: !this.state.afcs.apEngaged });
         } else {
-          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: this.state.afcs.apEngaged });
+          this.state.afcs = this.afcs.toggleAp(this.state.telemetry);
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
+          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: false });
         }
         break;
       }
 
       case 'AFCS_TOGGLE_YD': {
-        this.state.afcs = this.afcs.toggleYd();
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          this.emitSimWrite({ type: 'AP_YD_TOGGLE' });
+        } else {
+          this.state.afcs = this.afcs.toggleYd();
+        }
         break;
       }
 
       case 'AFCS_TOGGLE_FD': {
-        this.state.afcs = this.afcs.toggleFd(this.state.telemetry);
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          this.emitSimWrite({ type: 'AP_FD_TOGGLE' });
+        } else {
+          this.state.afcs = this.afcs.toggleFd(this.state.telemetry);
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
+        }
         break;
       }
 
       case 'AFCS_PRESS_LVL': {
-        this.state.afcs = this.afcs.pressLvl();
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
-        if (this.state.config.afcsMode === 'axis_servos') {
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: true });
+          this.emitSimWrite({ type: 'AP_WING_LEVELER' });
+        } else {
+          this.state.afcs = this.afcs.pressLvl();
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
           this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: false });
         }
         break;
       }
 
       case 'AFCS_PRESS_TOGA': {
-        this.state.afcs = this.afcs.pressToga(this.state.telemetry);
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          this.emitSimWrite({ type: 'AP_TOGA' });
+        } else {
+          this.state.afcs = this.afcs.pressToga(this.state.telemetry);
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
+        }
         break;
       }
 
       case 'AFCS_TOGGLE_VNAV': {
-        this.state.afcs = this.afcs.toggleVnav();
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
+        if (this.state.config.afcsMode !== 'msfs_ap_sync') {
+          this.state.afcs = this.afcs.toggleVnav();
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
+        }
+        // In msfs_ap_sync mode, @axis/bridge forwards AFCS_TOGGLE_VNAV directly to WT G1000 NXi (VNV key)
         break;
       }
 
       case 'AFCS_TOGGLE_APR': {
-        this.state.afcs = this.afcs.toggleApr(this.state.cdiSource);
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          this.emitSimWrite({ type: 'AP_APR_HOLD' });
+        } else {
+          this.state.afcs = this.afcs.toggleApr(this.state.cdiSource);
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
+        }
         break;
       }
 
       case 'AFCS_WHEEL_STEP': {
-        this.state.afcs = this.afcs.wheelStep(command.delta, this.state.bugs);
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          this.lastBugWriteMs = now;
+          if (this.state.afcs.verticalActive === 'VS') {
+            const nextVs = clamp(this.state.bugs.selectedVsFpm + command.delta * 100, -2500, 2500);
+            this.state.bugs.selectedVsFpm = nextVs;
+            this.emitSimWrite({ type: 'VS_BUG_SET', vsFpm: nextVs });
+          } else if (this.state.afcs.verticalActive === 'IAS') {
+            // Nose-up wheel decreases IAS target; nose-down increases IAS target (Garmin GFC convention)
+            const nextIas = clamp(this.state.bugs.selectedIasKt - command.delta, 55, 180);
+            this.state.bugs.selectedIasKt = nextIas;
+            this.emitSimWrite({ type: 'IAS_BUG_SET', iasKt: nextIas });
+          } else {
+            this.emitSimWrite({ type: 'AP_PITCH_STEP', delta: command.delta });
+          }
+        } else {
+          this.state.afcs = this.afcs.wheelStep(command.delta, this.state.bugs);
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
+        }
         break;
       }
 
       case 'AFCS_SELECT_LATERAL': {
-        this.state.afcs = this.afcs.selectLateral(
-          command.mode,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.telemetry
-        );
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          if (command.mode === 'HDG' || command.mode === 'TRK') {
+            this.emitSimWrite({ type: 'AP_HDG_HOLD' });
+          } else if (command.mode === 'GPS' || command.mode === 'NAV') {
+            this.emitSimWrite({ type: 'AP_NAV_HOLD' });
+          } else if (command.mode === 'ROL') {
+            this.emitSimWrite({ type: 'AP_WING_LEVELER' });
+          }
+        } else {
+          this.state.afcs = this.afcs.selectLateral(
+            command.mode,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.telemetry
+          );
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
+        }
         break;
       }
 
       case 'AFCS_SELECT_VERTICAL': {
-        this.state.afcs = this.afcs.selectVertical(command.mode, this.state.telemetry, this.state.bugs);
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          if (command.mode === 'ALT') {
+            this.emitSimWrite({ type: 'AP_ALT_HOLD' });
+          } else if (command.mode === 'VS') {
+            const curVs = Math.round(this.state.telemetry.verticalSpeedFpm / 100) * 100;
+            this.state.bugs.selectedVsFpm = curVs;
+            this.lastBugWriteMs = now;
+            this.emitSimWrite({ type: 'AP_VS_HOLD' });
+            this.emitSimWrite({ type: 'VS_BUG_SET', vsFpm: curVs });
+          } else if (command.mode === 'IAS') {
+            const curIas = Math.max(55, Math.round(this.state.telemetry.iasKt));
+            this.state.bugs.selectedIasKt = curIas;
+            this.lastBugWriteMs = now;
+            this.emitSimWrite({ type: 'AP_FLC_HOLD' });
+            this.emitSimWrite({ type: 'IAS_BUG_SET', iasKt: curIas });
+          }
+        } else {
+          this.state.afcs = this.afcs.selectVertical(command.mode, this.state.telemetry, this.state.bugs);
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
+        }
         break;
       }
 
@@ -655,6 +930,43 @@ export class AxisEngine {
         this.state.config = { ...this.state.config, afcsMode: command.afcsMode };
         if (command.afcsMode === 'axis_servos') {
           this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: false });
+        }
+        break;
+      }
+
+      case 'WT_SET_SYNC_MODE': {
+        const connected = this.state.wtSync?.connected ?? false;
+        this.state.wtSync = {
+          connected,
+          active: connected && command.mode === 'auto',
+          syncMode: command.mode,
+          unit: this.state.wtSync?.unit ?? 'none',
+          enhancementsVer: this.state.wtSync?.enhancementsVer ?? null,
+          lastSyncMs: this.state.wtSync?.lastSyncMs ?? null,
+        };
+        if (command.mode === 'standalone') {
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
+        break;
+      }
+
+      case 'FPL_LOAD_WT_PROCEDURE':
+      case 'FPL_ACTIVATE_VTF':
+      case 'FPL_ACTIVATE_MISSED_APPROACH': {
+        // Executed authoritatively by WT G1000 NXi plugin via @axis/bridge;
+        // fallback local behavior if WT plugin is offline:
+        if (!this.state.wtSync?.active && command.type === 'FPL_ACTIVATE_VTF') {
+          const fafIdx = this.state.flightPlan.waypoints.findIndex((w) => w.legRole === 'FAF');
+          if (fafIdx >= 0) {
+            this.fpl.activateLeg(fafIdx, this.state.telemetry.latDeg, this.state.telemetry.lonDeg);
+            this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+          }
+        } else if (!this.state.wtSync?.active && command.type === 'FPL_ACTIVATE_MISSED_APPROACH') {
+          const maIdx = this.state.flightPlan.waypoints.findIndex((w) => w.legRole === 'MAHP');
+          if (maIdx >= 0) {
+            this.fpl.activateLeg(maIdx, this.state.telemetry.latDeg, this.state.telemetry.lonDeg);
+            this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+          }
         }
         break;
       }
@@ -692,111 +1004,137 @@ export class AxisEngine {
       }
 
       case 'FPL_DIRECT_TO': {
-        this.fpl.directTo(
-          command.waypoint,
-          this.state.telemetry.latDeg,
-          this.state.telemetry.lonDeg,
-          command.inboundCourseDeg
-        );
         this.state.cdiSource = 'GPS';
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
-        if (this.state.flightPlan.nav.dtkDeg !== null) {
-          this.state.bugs.selectedCourseDeg = this.state.flightPlan.nav.dtkDeg;
+        if (!this.state.wtSync?.active) {
+          this.fpl.directTo(
+            command.waypoint,
+            this.state.telemetry.latDeg,
+            this.state.telemetry.lonDeg,
+            command.inboundCourseDeg
+          );
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+          if (this.state.flightPlan.nav.dtkDeg !== null) {
+            this.state.bugs.selectedCourseDeg = this.state.flightPlan.nav.dtkDeg;
+          }
         }
         break;
       }
 
       case 'FPL_APPEND_WAYPOINT': {
-        this.fpl.appendWaypoint(command.waypoint, this.state.telemetry.latDeg, this.state.telemetry.lonDeg);
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.appendWaypoint(command.waypoint, this.state.telemetry.latDeg, this.state.telemetry.lonDeg);
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_INSERT_WAYPOINT': {
-        this.fpl.insertWaypoint(
-          command.index,
-          command.waypoint,
-          this.state.telemetry.latDeg,
-          this.state.telemetry.lonDeg
-        );
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.insertWaypoint(
+            command.index,
+            command.waypoint,
+            this.state.telemetry.latDeg,
+            this.state.telemetry.lonDeg
+          );
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_DELETE_WAYPOINT': {
-        this.fpl.deleteWaypoint(command.uid);
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.deleteWaypoint(command.uid);
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_ACTIVATE_LEG': {
-        this.fpl.activateLeg(command.index, this.state.telemetry.latDeg, this.state.telemetry.lonDeg);
         this.state.cdiSource = 'GPS';
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.activateLeg(command.index, this.state.telemetry.latDeg, this.state.telemetry.lonDeg);
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_SET_ALT_CONSTRAINT': {
-        this.fpl.setAltitudeConstraint(command.uid, command.altitudeFt);
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.setAltitudeConstraint(command.uid, command.altitudeFt);
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_INVERT': {
-        this.fpl.invert();
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.invert();
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_CLEAR': {
-        this.fpl.clear();
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.clear();
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_TOGGLE_OBS': {
-        this.fpl.toggleObs(this.state.bugs.selectedCourseDeg);
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.toggleObs(this.state.bugs.selectedCourseDeg);
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_TOGGLE_SUSP': {
-        this.fpl.toggleSusp();
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.toggleSusp();
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_LOAD_PROCEDURE': {
-        this.fpl.loadProcedure(
-          command.procedureName,
-          command.waypoints,
-          this.state.telemetry.latDeg,
-          this.state.telemetry.lonDeg,
-          command.activate
-        );
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.loadProcedure(
+            command.procedureName,
+            command.waypoints,
+            this.state.telemetry.latDeg,
+            this.state.telemetry.lonDeg,
+            command.activate
+          );
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_SET_HOLD': {
-        const track =
-          this.state.telemetry.groundSpeedKt > 10
-            ? this.state.telemetry.trackTrueDeg
-            : this.state.telemetry.headingMagDeg;
-        this.fpl.setHold(
-          command.uid,
-          command.inboundCourseDeg,
-          command.turnDirection,
-          command.legDistNm ?? 4.0,
-          track
-        );
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          const track =
+            this.state.telemetry.groundSpeedKt > 10
+              ? this.state.telemetry.trackTrueDeg
+              : this.state.telemetry.headingMagDeg;
+          this.fpl.setHold(
+            command.uid,
+            command.inboundCourseDeg,
+            command.turnDirection,
+            command.legDistNm ?? 4.0,
+            track
+          );
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
       case 'FPL_EXIT_HOLD': {
-        this.fpl.exitHold();
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        if (!this.state.wtSync?.active) {
+          this.fpl.exitHold();
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+        }
         break;
       }
 
@@ -827,15 +1165,17 @@ export class AxisEngine {
           marginFt: apt.marginFt,
         };
         // 1. Direct-To optimal reachable airport
-        this.fpl.directTo(
-          { ident: apt.ident, name: apt.name, kind: 'AIRPORT', lat: apt.lat, lon: apt.lon, elevFt: apt.elevFt },
-          this.state.telemetry.latDeg,
-          this.state.telemetry.lonDeg
-        );
         this.state.cdiSource = 'GPS';
-        this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
-        if (this.state.flightPlan.nav.dtkDeg !== null) {
-          this.state.bugs.selectedCourseDeg = this.state.flightPlan.nav.dtkDeg;
+        if (!this.state.wtSync?.active) {
+          this.fpl.directTo(
+            { ident: apt.ident, name: apt.name, kind: 'AIRPORT', lat: apt.lat, lon: apt.lon, elevFt: apt.elevFt },
+            this.state.telemetry.latDeg,
+            this.state.telemetry.lonDeg
+          );
+          this.state.flightPlan = this.fpl.update(this.state.telemetry, now);
+          if (this.state.flightPlan.nav.dtkDeg !== null) {
+            this.state.bugs.selectedCourseDeg = this.state.flightPlan.nav.dtkDeg;
+          }
         }
         // 2. Load CTAF/Tower into COM1 Standby
         if (apt.ctafMhz !== null) {
@@ -843,21 +1183,30 @@ export class AxisEngine {
           this.state.telemetry.radios.com1StandbyKhz = khz;
           this.emitSimWrite({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: khz });
         }
-        // 3. Couple GFC 500 AFCS to GPS + IAS @ Vg (Best Glide!)
+        // 3. Couple AFCS to GPS + IAS @ Vg (Best Glide!)
         this.state.bugs.selectedIasKt = vg;
-        if (!this.state.afcs.apEngaged) {
-          this.afcs.toggleAp(this.state.telemetry);
+        this.lastBugWriteMs = now;
+        if (this.state.config.afcsMode === 'msfs_ap_sync') {
+          this.emitSimWrite({ type: 'CDI_GPS_SET', gpsActive: true });
+          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: true });
+          this.emitSimWrite({ type: 'AP_NAV_HOLD' });
+          this.emitSimWrite({ type: 'AP_FLC_HOLD' });
+          this.emitSimWrite({ type: 'IAS_BUG_SET', iasKt: vg });
+        } else {
+          if (!this.state.afcs.apEngaged) {
+            this.afcs.toggleAp(this.state.telemetry);
+          }
+          this.afcs.selectLateral('GPS', 'GPS', this.state.flightPlan, this.state.telemetry);
+          this.afcs.selectVertical('IAS', this.state.telemetry, this.state.bugs);
+          this.state.bugs.selectedIasKt = vg;
+          this.state.afcs = this.afcs.update(
+            this.state.telemetry,
+            this.state.bugs,
+            this.state.cdiSource,
+            this.state.flightPlan,
+            this.state.airframe
+          );
         }
-        this.afcs.selectLateral('GPS', 'GPS', this.state.flightPlan, this.state.telemetry);
-        this.afcs.selectVertical('IAS', this.state.telemetry, this.state.bugs);
-        this.state.bugs.selectedIasKt = vg;
-        this.state.afcs = this.afcs.update(
-          this.state.telemetry,
-          this.state.bugs,
-          this.state.cdiSource,
-          this.state.flightPlan,
-          this.state.airframe
-        );
         break;
       }
 

@@ -81,8 +81,16 @@ export function AfcsPanelView({ state, onCommand }: AfcsPanelViewProps) {
           <div style={{ fontSize: '16px', fontWeight: 900, color: afcs.apEngaged ? '#00ff00' : afcs.fdActive ? '#d8e0eb' : '#66758a' }}>
             {afcs.apEngaged ? (afcs.ydEngaged ? 'AP  YD' : 'AP') : afcs.fdActive ? 'FD' : 'STBY'}
           </div>
-          <div style={{ fontSize: '10px', color: afcs.espActive || afcs.uspActive ? '#ffd000' : '#8ea0b8', fontWeight: 700 }}>
-            {afcs.uspActive ? 'USP' : afcs.espActive ? 'ESP' : state.config.afcsMode === 'axis_servos' ? 'GSA 28 SERVOS' : 'MSFS SYNC'}
+          <div style={{ fontSize: '10px', color: afcs.espActive || afcs.uspActive ? '#ffd000' : state.wtSync?.active ? '#00ff00' : '#8ea0b8', fontWeight: 700 }}>
+            {afcs.uspActive
+              ? 'USP'
+              : afcs.espActive
+                ? 'ESP'
+                : state.config.afcsMode === 'axis_servos'
+                  ? 'GSA 28 SERVOS'
+                  : state.wtSync?.active
+                    ? 'WT G1000 NXi SYNC'
+                    : 'MSFS AP SYNC'}
           </div>
         </div>
 

@@ -22,6 +22,32 @@ export interface FplWaypoint extends FplWaypointInput {
   cumDistNm: number | null;
   eteSec: number | null;
   etaMs: number | null;
+  /** Optional WT G1000 NXi segment/leg mapping when synced with in-sim G1000 */
+  wtSegIndex?: number;
+  wtLegIndex?: number;
+  wtIcao?: string;
+}
+
+export interface WtProcedureTransition {
+  index: number;
+  name: string;
+}
+
+export interface WtProcedureEntry {
+  index: number;
+  name: string;
+  runway?: string;
+  transitions: WtProcedureTransition[];
+  runwayTransitions?: WtProcedureTransition[];
+}
+
+export interface WtProcedureCatalog {
+  airportIdent: string;
+  source: 'wtg1000' | 'fallback';
+  departures: WtProcedureEntry[];
+  arrivals: WtProcedureEntry[];
+  approaches: WtProcedureEntry[];
+  visualRunways: Array<{ designation: string; direction: number; designator: number }>;
 }
 
 export interface ActiveNavGuidance {

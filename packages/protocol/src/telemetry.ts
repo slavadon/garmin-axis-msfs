@@ -49,6 +49,31 @@ export interface ControlInputsTelemetry {
 }
 
 /**
+ * Live MSFS Autopilot & CDI state read directly via SimConnect at 50 Hz
+ * for single-source-of-truth sync with WT G1000 NXi GFC 700.
+ */
+export interface SimAutopilotTelemetry {
+  apMaster: boolean;
+  fdActive: boolean;
+  ydActive: boolean;
+  fdPitchDeg: number;
+  fdBankDeg: number;
+  hdgLock: boolean;
+  navLock: boolean;
+  aprLock: boolean;
+  altLock: boolean;
+  vsLock: boolean;
+  flcLock: boolean;
+  wingLeveler: boolean;
+  backcourse: boolean;
+  selectedHdgDeg: number;
+  selectedAltFt: number;
+  selectedVsFpm: number;
+  selectedIasKt: number;
+  gpsDrivesNav1: boolean;
+}
+
+/**
  * Normalized 50 Hz simulator telemetry frame decoupled from MSFS-specific SimVar names.
  */
 export interface SimTelemetry {
@@ -87,6 +112,8 @@ export interface SimTelemetry {
   radios: RadioTelemetry;
   // Pilot flight control inputs (GSA 28 CWS / overpower detection)
   controls: ControlInputsTelemetry;
+  // Live MSFS G1000 / SimConnect Autopilot snapshot (present when connected to MSFS)
+  simAp?: SimAutopilotTelemetry;
 }
 
 export function createInitialTelemetry(airframeId: 'c172_g1000' | 'c182t_g1000' = 'c172_g1000'): SimTelemetry {

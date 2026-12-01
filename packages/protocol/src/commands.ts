@@ -62,6 +62,21 @@ export type DisplayCommand =
   | { type: 'FPL_TOGGLE_SUSP' }
   | { type: 'FPL_LOAD_PROCEDURE'; procedureName: string; waypoints: FplWaypointInput[]; activate?: boolean }
   | {
+      type: 'FPL_LOAD_WT_PROCEDURE';
+      airportIdent: string;
+      kind: 'DEPARTURE' | 'ARRIVAL' | 'APPROACH';
+      procIndex: number;
+      transitionIndex: number;
+      runwayIndex?: number;
+      visualRunwayNumber?: number;
+      visualRunwayDesignator?: number;
+      activate?: boolean;
+      vtf?: boolean;
+    }
+  | { type: 'FPL_ACTIVATE_VTF' }
+  | { type: 'FPL_ACTIVATE_MISSED_APPROACH' }
+  | { type: 'WT_SET_SYNC_MODE'; mode: 'auto' | 'standalone' }
+  | {
       type: 'FPL_SET_HOLD';
       uid: string;
       inboundCourseDeg: number;

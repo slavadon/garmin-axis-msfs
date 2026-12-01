@@ -5,6 +5,7 @@ import type {
   FplWaypointInput,
   WorldAirport,
   WorldNavaid,
+  WtProcedureCatalog,
 } from '@axis/protocol';
 import type { WorldSnapshot } from '../world/worldDataStore.js';
 import { MovingMap } from './MovingMap.js';
@@ -146,17 +147,56 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [procTab, setProcTab] = useState<'APPROACH' | 'DEPARTURE' | 'ARRIVAL'>('APPROACH');
   const [procApproachKind, setProcApproachKind] = useState<'RNAV_LPV' | 'VISUAL'>('RNAV_LPV');
+  const [wtProcCatalog, setWtProcCatalog] = useState<WtProcedureCatalog | null>(null);
+  const [wtProcLoading, setWtProcLoading] = useState(false);
+  const [selectedWtProcIdx, setSelectedWtProcIdx] = useState<number | null>(null);
+  const [selectedWtTransIdx, setSelectedWtTransIdx] = useState<number>(-1);
 
   const fpl = state.flightPlan;
   const t = state.telemetry;
+  const wtActive = Boolean(state.wtSync?.active);
   const searchResults = useNavSearch(world.httpBase, searchQuery, t.latDeg, t.lonDeg);
 
-  // Pick destination airport for Procedures modal (last AIRPORT in FPL, or nearest airport)
+  // Pick destination airport for Procedures modal (origin for DEPARTURE, last AIRPORT for ARRIVAL/APPROACH)
+  const origFplApt = fpl.waypoints.find((w) => w.kind === 'AIRPORT');
   const destFplApt = [...fpl.waypoints].reverse().find((w) => w.kind === 'AIRPORT');
   const destWorldApt =
     (destFplApt && world.navdata.airports.find((a) => a.ident === destFplApt.ident)) ||
     world.navdata.airports.find((a) => a.type !== 'heliport' && a.runways.length > 0) ||
     null;
+  const procTargetIdent =
+    (procTab === 'DEPARTURE' ? origFplApt?.ident ?? destFplApt?.ident : destFplApt?.ident) ??
+    destWorldApt?.ident ??
+    '';
+
+  // Fetch real published MSFS/Navigraph procedures from WT G1000 NXi whenever PROC modal opens!
+  useEffect(() => {
+    if (!procModalOpen || !wtActive || !procTargetIdent || !world.httpBase) {
+      setWtProcCatalog(null);
+      return;
+    }
+    let cancelled = false;
+    setWtProcLoading(true);
+    setSelectedWtProcIdx(null);
+    setSelectedWtTransIdx(-1);
+    fetch(`${world.httpBase}/api/wt/procedures?icao=${encodeURIComponent(procTargetIdent)}`)
+      .then((r) => (r.ok ? (r.json() as Promise<WtProcedureCatalog>) : null))
+      .then((cat) => {
+        if (!cancelled) {
+          setWtProcCatalog(cat && cat.source === 'wtg1000' ? cat : null);
+          setWtProcLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWtProcCatalog(null);
+          setWtProcLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [procModalOpen, wtActive, procTargetIdent, world.httpBase]);
 
   const originIdent = fpl.waypoints[0]?.ident ?? '----';
   const destIdent = fpl.waypoints.length > 1 ? fpl.waypoints[fpl.waypoints.length - 1].ident : originIdent;
@@ -208,6 +248,26 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
         >
           Invert
         </button>
+        {state.wtSync?.connected && (
+          <button
+            type="button"
+            class="axis-pill-btn"
+            style={{
+              padding: '4px 8px',
+              fontSize: '10.5px',
+              borderColor: wtActive ? '#00d800' : '#565c66',
+              color: wtActive ? '#00ff00' : '#aeb5c0',
+            }}
+            onClick={() =>
+              onCommand({ type: 'WT_SET_SYNC_MODE', mode: wtActive ? 'standalone' : 'auto' })
+            }
+            title="Toggle WT G1000 NXi Single-Source-of-Truth Sync"
+          >
+            {wtActive
+              ? `G1000 SYNC${state.wtSync.enhancementsVer ? ' +Enh' : ''}`
+              : 'G1000 OFF'}
+          </button>
+        )}
         <button
           type="button"
           class="axis-pill-btn danger"
@@ -614,7 +674,8 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                 </svg>
               </button>
               <span class="axis-modal-title">
-                Procedures {destWorldApt ? `— ${destWorldApt.ident}` : ''}
+                Procedures {procTargetIdent ? `— ${procTargetIdent}` : ''}
+                {wtProcCatalog ? ' (G1000 Navdata)' : ''}
               </span>
               <span style={{ width: '24px' }} />
             </div>
@@ -627,13 +688,187 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                   type="button"
                   class={`axis-pill-btn ${procTab === pt ? 'selected' : ''}`}
                   style={{ flex: 1, fontSize: '11.5px', padding: '5px 6px' }}
-                  onClick={() => setProcTab(pt)}
+                  onClick={() => {
+                    setProcTab(pt);
+                    setSelectedWtProcIdx(null);
+                    setSelectedWtTransIdx(-1);
+                  }}
                 >
                   {pt === 'DEPARTURE' ? 'Departure' : pt === 'ARRIVAL' ? 'Arrival' : 'Approach'}
                 </button>
               ))}
             </div>
 
+            {wtActive && wtProcLoading ? (
+              <div class="axis-card" style={{ fontSize: '12px', color: 'var(--axis-cyan)', textAlign: 'center', padding: '14px' }}>
+                Querying WT G1000 NXi / MSFS Navdata for {procTargetIdent}…
+              </div>
+            ) : wtProcCatalog ? (
+              (() => {
+                const list =
+                  procTab === 'DEPARTURE'
+                    ? wtProcCatalog.departures
+                    : procTab === 'ARRIVAL'
+                      ? wtProcCatalog.arrivals
+                      : wtProcCatalog.approaches;
+                const chosen =
+                  selectedWtProcIdx !== null ? list.find((p) => p.index === selectedWtProcIdx) ?? null : null;
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ maxHeight: '215px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {list.length > 0 ? (
+                        list.map((proc) => {
+                          const isSel = chosen?.index === proc.index;
+                          return (
+                            <div key={`${procTab}-${proc.index}`} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                              <button
+                                type="button"
+                                class={`axis-card ${isSel ? 'active' : ''}`}
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  color: '#ffffff',
+                                  cursor: 'pointer',
+                                  padding: '8px 10px',
+                                }}
+                                onClick={() => {
+                                  if (isSel) {
+                                    setSelectedWtProcIdx(null);
+                                  } else {
+                                    setSelectedWtProcIdx(proc.index);
+                                    setSelectedWtTransIdx(proc.transitions[0]?.index ?? -1);
+                                  }
+                                }}
+                              >
+                                <div style={{ textAlign: 'left' }}>
+                                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
+                                    {proc.name}
+                                  </div>
+                                  <div style={{ fontSize: '11px', color: 'var(--axis-muted)' }}>
+                                    {proc.transitions.length > 0
+                                      ? `${proc.transitions.length} transitions`
+                                      : 'Direct'}
+                                  </div>
+                                </div>
+                                <span style={{ fontSize: '11px', color: isSel ? '#00ff00' : '#cfd4dc' }}>
+                                  {isSel ? 'Selected' : 'Select'}
+                                </span>
+                              </button>
+
+                              {isSel && (
+                                <div
+                                  class="axis-card"
+                                  style={{ padding: '7px 8px', display: 'flex', flexDirection: 'column', gap: '6px', background: '#10141b' }}
+                                >
+                                  {proc.transitions.length > 0 && (
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                      {proc.transitions.map((tr) => (
+                                        <button
+                                          key={tr.index}
+                                          type="button"
+                                          class={`axis-pill-btn ${selectedWtTransIdx === tr.index ? 'selected' : ''}`}
+                                          style={{ padding: '3px 7px', fontSize: '11px' }}
+                                          onClick={() => setSelectedWtTransIdx(tr.index)}
+                                        >
+                                          {tr.name}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                  <div style={{ display: 'flex', gap: '6px' }}>
+                                    <button
+                                      type="button"
+                                      class="axis-pill-btn"
+                                      style={{ flex: 1, fontSize: '11.5px' }}
+                                      onClick={() => {
+                                        onCommand({
+                                          type: 'FPL_LOAD_WT_PROCEDURE',
+                                          airportIdent: wtProcCatalog.airportIdent,
+                                          kind: procTab,
+                                          procIndex: proc.index,
+                                          transitionIndex: selectedWtTransIdx,
+                                          activate: false,
+                                        });
+                                        setProcModalOpen(false);
+                                      }}
+                                    >
+                                      Load
+                                    </button>
+                                    <button
+                                      type="button"
+                                      class="axis-pill-btn selected"
+                                      style={{ flex: 1, fontSize: '11.5px' }}
+                                      onClick={() => {
+                                        onCommand({
+                                          type: 'FPL_LOAD_WT_PROCEDURE',
+                                          airportIdent: wtProcCatalog.airportIdent,
+                                          kind: procTab,
+                                          procIndex: proc.index,
+                                          transitionIndex: selectedWtTransIdx,
+                                          activate: true,
+                                          vtf: procTab === 'APPROACH' && selectedWtTransIdx === -1,
+                                        });
+                                        setProcModalOpen(false);
+                                      }}
+                                    >
+                                      Load &amp; Activate
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div class="axis-card" style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>
+                          No published {procTab.toLowerCase()} procedures for {wtProcCatalog.airportIdent}.
+                        </div>
+                      )}
+
+                      {procTab === 'APPROACH' &&
+                        wtProcCatalog.visualRunways.map((vr) => (
+                          <button
+                            key={`vis-${vr.designation}`}
+                            type="button"
+                            class="axis-card"
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              color: '#ffffff',
+                              cursor: 'pointer',
+                              padding: '7px 10px',
+                            }}
+                            onClick={() => {
+                              onCommand({
+                                type: 'FPL_LOAD_WT_PROCEDURE',
+                                airportIdent: wtProcCatalog.airportIdent,
+                                kind: 'APPROACH',
+                                procIndex: -1,
+                                transitionIndex: -1,
+                                visualRunwayNumber: vr.direction,
+                                visualRunwayDesignator: vr.designator,
+                                activate: true,
+                              });
+                              setProcModalOpen(false);
+                            }}
+                          >
+                            <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#9ee8ff' }}>
+                              VISUAL RWY {vr.designation}
+                            </span>
+                            <span class="axis-pill-btn selected" style={{ padding: '3px 8px', fontSize: '11px' }}>
+                              Activate
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <>
             {procTab === 'APPROACH' && (
               <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
                 <button
@@ -794,6 +1029,8 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                 </div>
               )}
             </div>
+              </>
+            )}
 
             {/* Bottom 09_procedures.png action buttons */}
             <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
@@ -802,8 +1039,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                 class="axis-pill-btn"
                 style={{ flex: 1, fontSize: '11px' }}
                 onClick={() => {
-                  const fafIdx = fpl.waypoints.findIndex((w) => w.legRole === 'FAF');
-                  if (fafIdx >= 0) onCommand({ type: 'FPL_ACTIVATE_LEG', index: fafIdx });
+                  onCommand({ type: 'FPL_ACTIVATE_VTF' });
                   setProcModalOpen(false);
                 }}
               >
@@ -814,8 +1050,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                 class="axis-pill-btn"
                 style={{ flex: 1, fontSize: '11px' }}
                 onClick={() => {
-                  const maIdx = fpl.waypoints.findIndex((w) => w.legRole === 'MAHP');
-                  if (maIdx >= 0) onCommand({ type: 'FPL_ACTIVATE_LEG', index: maIdx });
+                  onCommand({ type: 'FPL_ACTIVATE_MISSED_APPROACH' });
                   setProcModalOpen(false);
                 }}
               >

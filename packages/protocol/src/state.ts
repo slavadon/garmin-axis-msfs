@@ -128,6 +128,15 @@ export interface PfwOptionsState {
   timerTargetSec: number;
 }
 
+export interface WtG1000SyncStatus {
+  connected: boolean;
+  active: boolean; // true when connected and not forced to standalone
+  syncMode: 'auto' | 'standalone';
+  unit: 'none' | 'mfd' | 'pfd';
+  enhancementsVer: number | null; // detected wtg1000-nxi-enhancements version
+  lastSyncMs: number | null;
+}
+
 export interface AxisState {
   seq: number;
   serverTimeMs: number;
@@ -142,6 +151,7 @@ export interface AxisState {
   audio: AudioPanelState;
   smartGlide: SmartGlideState;
   pfwOptions: PfwOptionsState;
+  wtSync?: WtG1000SyncStatus;
   displays: Record<DisplayId, DisplayRuntimeState>;
   alerts: AlertItem[];
 }

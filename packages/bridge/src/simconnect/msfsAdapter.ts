@@ -35,6 +35,23 @@ const EVT_AP_ON = 114;
 const EVT_AP_OFF = 115;
 const EVT_AILERON_SET = 116;
 const EVT_ELEVATOR_SET = 117;
+const EVT_AP_FD_TOGGLE = 118;
+const EVT_AP_YD_TOGGLE = 119;
+const EVT_AP_HDG_HOLD = 120;
+const EVT_AP_NAV_HOLD = 121;
+const EVT_AP_APR_HOLD = 122;
+const EVT_AP_ALT_HOLD = 123;
+const EVT_AP_VS_HOLD = 124;
+const EVT_AP_FLC_HOLD = 125;
+const EVT_AP_WING_LEVELER = 126;
+const EVT_AP_TOGA = 127;
+const EVT_AP_VS_SET = 128;
+const EVT_AP_IAS_SET = 129;
+const EVT_AP_PITCH_UP = 130;
+const EVT_AP_PITCH_DN = 131;
+const EVT_VOR1_SET = 132;
+const EVT_VOR2_SET = 133;
+const EVT_TOGGLE_GPS_DRIVES_NAV1 = 134;
 
 function mapXpdrState(state: number): TransponderMode {
   switch (Math.round(state)) {
@@ -170,8 +187,72 @@ export class MsfsSimConnectAdapter implements SimAdapter {
         case 'ALT_BUG_SET':
           this.handle.transmitClientEvent(objId, EVT_ALT_BUG_SET, Math.round(event.altitudeFt), group, 0);
           break;
+        case 'VS_BUG_SET': {
+          // SimConnect uint32 payload for signed integer VS in FPM
+          const rawVs = Math.round(event.vsFpm) >>> 0;
+          this.handle.transmitClientEvent(objId, EVT_AP_VS_SET, rawVs, group, 0);
+          break;
+        }
+        case 'IAS_BUG_SET':
+          this.handle.transmitClientEvent(objId, EVT_AP_IAS_SET, Math.max(40, Math.round(event.iasKt)), group, 0);
+          break;
+        case 'CRS_BUG_SET':
+          this.handle.transmitClientEvent(
+            objId,
+            event.radio === 2 ? EVT_VOR2_SET : EVT_VOR1_SET,
+            Math.round(event.courseDeg) % 360,
+            group,
+            0
+          );
+          break;
+        case 'CDI_GPS_SET': {
+          const curGps = this.lastTelemetry.simAp?.gpsDrivesNav1 ?? true;
+          if (curGps !== event.gpsActive) {
+            this.handle.transmitClientEvent(objId, EVT_TOGGLE_GPS_DRIVES_NAV1, 0, group, 0);
+          }
+          break;
+        }
         case 'AP_MASTER_SET':
           this.handle.transmitClientEvent(objId, event.engaged ? EVT_AP_ON : EVT_AP_OFF, 0, group, 0);
+          break;
+        case 'AP_FD_TOGGLE':
+          this.handle.transmitClientEvent(objId, EVT_AP_FD_TOGGLE, 0, group, 0);
+          break;
+        case 'AP_YD_TOGGLE':
+          this.handle.transmitClientEvent(objId, EVT_AP_YD_TOGGLE, 0, group, 0);
+          break;
+        case 'AP_HDG_HOLD':
+          this.handle.transmitClientEvent(objId, EVT_AP_HDG_HOLD, 0, group, 0);
+          break;
+        case 'AP_NAV_HOLD':
+          this.handle.transmitClientEvent(objId, EVT_AP_NAV_HOLD, 0, group, 0);
+          break;
+        case 'AP_APR_HOLD':
+          this.handle.transmitClientEvent(objId, EVT_AP_APR_HOLD, 0, group, 0);
+          break;
+        case 'AP_ALT_HOLD':
+          this.handle.transmitClientEvent(objId, EVT_AP_ALT_HOLD, 0, group, 0);
+          break;
+        case 'AP_VS_HOLD':
+          this.handle.transmitClientEvent(objId, EVT_AP_VS_HOLD, 0, group, 0);
+          break;
+        case 'AP_FLC_HOLD':
+          this.handle.transmitClientEvent(objId, EVT_AP_FLC_HOLD, 0, group, 0);
+          break;
+        case 'AP_WING_LEVELER':
+          this.handle.transmitClientEvent(objId, EVT_AP_WING_LEVELER, 0, group, 0);
+          break;
+        case 'AP_TOGA':
+          this.handle.transmitClientEvent(objId, EVT_AP_TOGA, 0, group, 0);
+          break;
+        case 'AP_PITCH_STEP':
+          this.handle.transmitClientEvent(
+            objId,
+            event.delta >= 0 ? EVT_AP_PITCH_UP : EVT_AP_PITCH_DN,
+            0,
+            group,
+            0
+          );
           break;
         case 'SERVO_SET': {
           const ail = Math.max(-16383, Math.min(16383, Math.round(event.aileronCmd * 16383)));
@@ -280,6 +361,26 @@ export class MsfsSimConnectAdapter implements SimAdapter {
         const elevatorInput = d.readFloat64();
         const elevatorTrimPct = d.readFloat64();
 
+        // Live MSFS Autopilot & CDI SimVars (single source of truth for WT G1000 NXi GFC 700!)
+        const apMaster = d.readFloat64() > 0.5;
+        const fdActive = d.readFloat64() > 0.5;
+        const ydActive = d.readFloat64() > 0.5;
+        const fdPitchDeg = -d.readFloat64(); // MSFS pitch is negative nose-up
+        const fdBankDeg = -d.readFloat64(); // MSFS bank is negative right-wing-down
+        const hdgLock = d.readFloat64() > 0.5;
+        const navLock = d.readFloat64() > 0.5;
+        const aprLock = d.readFloat64() > 0.5;
+        const altLock = d.readFloat64() > 0.5;
+        const vsLock = d.readFloat64() > 0.5;
+        const flcLock = d.readFloat64() > 0.5;
+        const wingLeveler = d.readFloat64() > 0.5;
+        const backcourse = d.readFloat64() > 0.5;
+        const selectedHdgDeg = d.readFloat64();
+        const selectedAltFt = d.readFloat64();
+        const selectedVsFpm = d.readFloat64();
+        const selectedIasKt = d.readFloat64();
+        const gpsDrivesNav1 = d.readFloat64() > 0.5;
+
         // Synthesize realistic slight cylinder-to-cylinder dispersion from MSFS primary CHT/EGT
         const chtOffsets = [-8, 6, 2, -4, 9, -2];
         const egtOffsets = [-18, 12, 4, 22, 8, -10];
@@ -359,6 +460,26 @@ export class MsfsSimConnectAdapter implements SimAdapter {
             elevatorInput,
             elevatorTrimPct,
           },
+          simAp: {
+            apMaster,
+            fdActive,
+            ydActive,
+            fdPitchDeg,
+            fdBankDeg,
+            hdgLock,
+            navLock,
+            aprLock,
+            altLock,
+            vsLock,
+            flcLock,
+            wingLeveler,
+            backcourse,
+            selectedHdgDeg,
+            selectedAltFt,
+            selectedVsFpm,
+            selectedIasKt,
+            gpsDrivesNav1,
+          },
         };
 
         this.onTelemetry?.(this.lastTelemetry);
@@ -427,6 +548,24 @@ export class MsfsSimConnectAdapter implements SimAdapter {
       ['YOKE X POSITION', 'position'],
       ['YOKE Y POSITION', 'position'],
       ['ELEVATOR TRIM PCT', 'percent'],
+      ['AUTOPILOT MASTER', 'bool'],
+      ['AUTOPILOT FLIGHT DIRECTOR ACTIVE', 'bool'],
+      ['AUTOPILOT YAW DAMPER', 'bool'],
+      ['AUTOPILOT FLIGHT DIRECTOR PITCH', 'degrees'],
+      ['AUTOPILOT FLIGHT DIRECTOR BANK', 'degrees'],
+      ['AUTOPILOT HEADING LOCK', 'bool'],
+      ['AUTOPILOT NAV1 LOCK', 'bool'],
+      ['AUTOPILOT APPROACH HOLD', 'bool'],
+      ['AUTOPILOT ALTITUDE LOCK', 'bool'],
+      ['AUTOPILOT VERTICAL HOLD', 'bool'],
+      ['AUTOPILOT FLIGHT LEVEL CHANGE', 'bool'],
+      ['AUTOPILOT WING LEVELER', 'bool'],
+      ['AUTOPILOT BACKCOURSE HOLD', 'bool'],
+      ['AUTOPILOT HEADING LOCK DIR', 'degrees'],
+      ['AUTOPILOT ALTITUDE LOCK VAR', 'feet'],
+      ['AUTOPILOT VERTICAL HOLD VAR', 'feet per minute'],
+      ['AUTOPILOT AIRSPEED HOLD VAR', 'knots'],
+      ['GPS DRIVES NAV1', 'bool'],
     ];
 
     for (const [datum, units] of vars) {
@@ -450,6 +589,23 @@ export class MsfsSimConnectAdapter implements SimAdapter {
     handle.mapClientEventToSimEvent(EVT_AP_OFF, 'AUTOPILOT_OFF');
     handle.mapClientEventToSimEvent(EVT_AILERON_SET, 'AILERON_SET');
     handle.mapClientEventToSimEvent(EVT_ELEVATOR_SET, 'ELEVATOR_SET');
+    handle.mapClientEventToSimEvent(EVT_AP_FD_TOGGLE, 'TOGGLE_FLIGHT_DIRECTOR');
+    handle.mapClientEventToSimEvent(EVT_AP_YD_TOGGLE, 'YAW_DAMPER_TOGGLE');
+    handle.mapClientEventToSimEvent(EVT_AP_HDG_HOLD, 'AP_PANEL_HEADING_HOLD');
+    handle.mapClientEventToSimEvent(EVT_AP_NAV_HOLD, 'AP_NAV1_HOLD');
+    handle.mapClientEventToSimEvent(EVT_AP_APR_HOLD, 'AP_APR_HOLD');
+    handle.mapClientEventToSimEvent(EVT_AP_ALT_HOLD, 'AP_ALT_HOLD');
+    handle.mapClientEventToSimEvent(EVT_AP_VS_HOLD, 'AP_PANEL_VS_HOLD');
+    handle.mapClientEventToSimEvent(EVT_AP_FLC_HOLD, 'FLIGHT_LEVEL_CHANGE');
+    handle.mapClientEventToSimEvent(EVT_AP_WING_LEVELER, 'AP_WING_LEVELER');
+    handle.mapClientEventToSimEvent(EVT_AP_TOGA, 'AUTO_THROTTLE_TO_GA');
+    handle.mapClientEventToSimEvent(EVT_AP_VS_SET, 'AP_VS_VAR_SET_ENGLISH');
+    handle.mapClientEventToSimEvent(EVT_AP_IAS_SET, 'AP_SPD_VAR_SET');
+    handle.mapClientEventToSimEvent(EVT_AP_PITCH_UP, 'AP_PITCH_REF_INC_UP');
+    handle.mapClientEventToSimEvent(EVT_AP_PITCH_DN, 'AP_PITCH_REF_INC_DN');
+    handle.mapClientEventToSimEvent(EVT_VOR1_SET, 'VOR1_SET');
+    handle.mapClientEventToSimEvent(EVT_VOR2_SET, 'VOR2_SET');
+    handle.mapClientEventToSimEvent(EVT_TOGGLE_GPS_DRIVES_NAV1, 'TOGGLE_GPS_DRIVES_NAV1');
 
     handle.requestDataOnSimObject(
       DATA_REQ_TELEMETRY,

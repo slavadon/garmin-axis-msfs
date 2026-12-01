@@ -6,9 +6,11 @@ import { WebSocketServer, WebSocket } from 'ws';
 import {
   type AirframeId,
   type ClientToServerMessage,
+  type DisplayCommand,
   type DisplayId,
   type ServerToClientMessage,
   type SystemTopology,
+  type WtProcedureCatalog,
   createDefaultConfig,
 } from '@axis/protocol';
 import { AxisEngine } from '@axis/core';
@@ -35,7 +37,32 @@ interface ClientMeta {
   ws: WebSocket;
   displayId: DisplayId;
   clientKind: 'msfs_panel' | 'ipad_pwa' | 'desktop_browser';
+  isWtPlugin?: boolean;
+  wtUnit?: 'mfd' | 'pfd';
+  wtEnhancementsVer?: number | null;
 }
+
+const WT_FORWARD_COMMAND_TYPES = new Set<DisplayCommand['type']>([
+  'FPL_DIRECT_TO',
+  'FPL_APPEND_WAYPOINT',
+  'FPL_INSERT_WAYPOINT',
+  'FPL_DELETE_WAYPOINT',
+  'FPL_ACTIVATE_LEG',
+  'FPL_SET_ALT_CONSTRAINT',
+  'FPL_INVERT',
+  'FPL_CLEAR',
+  'FPL_TOGGLE_OBS',
+  'FPL_TOGGLE_SUSP',
+  'FPL_LOAD_PROCEDURE',
+  'FPL_LOAD_WT_PROCEDURE',
+  'FPL_ACTIVATE_VTF',
+  'FPL_ACTIVATE_MISSED_APPROACH',
+  'FPL_SET_HOLD',
+  'FPL_EXIT_HOLD',
+  'SMART_GLIDE_ACTIVATE',
+  'AFCS_TOGGLE_VNAV',
+  'CDI_CYCLE_SOURCE',
+]);
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -75,6 +102,12 @@ export class AxisBridgeServer {
   private readonly weather = new WeatherService();
   private readonly traffic = new TrafficService();
   private readonly clients = new Set<ClientMeta>();
+  private readonly wtClients = new Set<ClientMeta>();
+  private readonly pendingProcQueries = new Map<
+    string,
+    { resolve: (catalog: WtProcedureCatalog) => void; timer: NodeJS.Timeout }
+  >();
+  private procQuerySeq = 1;
   private httpServer: http.Server | null = null;
   private wss: WebSocketServer | null = null;
   private boundPort = 0;
@@ -92,8 +125,12 @@ export class AxisBridgeServer {
       ? new SyntheticSimAdapter(airframeId)
       : new MsfsSimConnectAdapter(airframeId);
 
+    const cfg = createDefaultConfig(topology, airframeId);
+    // In live MSFS mode, default to syncing directly with the sim's G1000 GFC AP so servos never conflict
+    cfg.afcsMode = opts.mock ? 'axis_servos' : 'msfs_ap_sync';
+
     this.engine = new AxisEngine({
-      config: createDefaultConfig(topology, airframeId),
+      config: cfg,
       onSimWrite: (ev) => this.adapter.sendWriteEvent(ev),
     });
   }
@@ -112,16 +149,26 @@ export class AxisBridgeServer {
 
     this.wss.on('connection', (ws, req) => {
       const reqUrl = new URL(req.url ?? '/ws', `http://${req.headers.host ?? 'localhost'}`);
+      const isWt = reqUrl.searchParams.get('role') === 'wtg1000';
+      const wtUnit = reqUrl.searchParams.get('unit') === 'pfd' ? 'pfd' : 'mfd';
       const qDisplay = reqUrl.searchParams.get('display') === 'GDU2' ? 'GDU2' : 'GDU1';
 
       const meta: ClientMeta = {
         ws,
         displayId: qDisplay,
         clientKind: 'desktop_browser',
+        isWtPlugin: isWt,
+        wtUnit: isWt ? wtUnit : undefined,
       };
-      this.clients.add(meta);
-      this.recountDisplayClients();
-      this.sendMessage(ws, { type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+
+      if (isWt) {
+        this.wtClients.add(meta);
+        this.refreshWtSyncStatus();
+      } else {
+        this.clients.add(meta);
+        this.recountDisplayClients();
+        this.sendMessage(ws, { type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+      }
 
       ws.on('message', (raw) => {
         try {
@@ -133,9 +180,15 @@ export class AxisBridgeServer {
       });
 
       ws.on('close', () => {
-        this.clients.delete(meta);
-        this.recountDisplayClients();
-        this.broadcast({ type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+        if (meta.isWtPlugin) {
+          this.wtClients.delete(meta);
+          this.refreshWtSyncStatus();
+          this.broadcast({ type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+        } else {
+          this.clients.delete(meta);
+          this.recountDisplayClients();
+          this.broadcast({ type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+        }
       });
     });
 
@@ -173,6 +226,14 @@ export class AxisBridgeServer {
       c.ws.close();
     }
     this.clients.clear();
+    for (const c of this.wtClients) {
+      c.ws.close();
+    }
+    this.wtClients.clear();
+    for (const pending of this.pendingProcQueries.values()) {
+      clearTimeout(pending.timer);
+    }
+    this.pendingProcQueries.clear();
 
     if (this.wss) {
       await new Promise<void>((resolve) => this.wss!.close(() => resolve()));
@@ -185,6 +246,48 @@ export class AxisBridgeServer {
   }
 
   private handleClientMessage(meta: ClientMeta, msg: ClientToServerMessage): void {
+    if (msg.type === 'WT_HELLO') {
+      if (!meta.isWtPlugin) {
+        this.clients.delete(meta);
+        meta.isWtPlugin = true;
+        this.wtClients.add(meta);
+        this.recountDisplayClients();
+      }
+      meta.wtUnit = msg.unit;
+      meta.wtEnhancementsVer = msg.enhancementsVer;
+      console.log(
+        `[WT G1000 NXi] Connected (${msg.runtime}/${msg.unit.toUpperCase()}${msg.enhancementsVer ? `, enhancements v${msg.enhancementsVer}` : ''})`
+      );
+      this.refreshWtSyncStatus();
+      this.broadcast({ type: 'STATE_SNAPSHOT', state: this.engine.getState() });
+      return;
+    }
+
+    if (msg.type === 'WT_FPL_SNAPSHOT') {
+      // Prefer MFD snapshot when both MFD & PFD are connected to avoid duplicate churn
+      if (meta.wtUnit === 'pfd' && this.hasWtUnit('mfd')) return;
+      const nextState = this.engine.ingestWtFlightPlan(msg.flightPlan);
+      this.broadcast({ type: 'STATE_SNAPSHOT', state: nextState });
+      return;
+    }
+
+    if (msg.type === 'WT_FMA_SNAPSHOT') {
+      if (meta.wtUnit === 'pfd' && this.hasWtUnit('mfd')) return;
+      const nextState = this.engine.ingestWtFma(msg.fma);
+      this.broadcast({ type: 'STATE_SNAPSHOT', state: nextState });
+      return;
+    }
+
+    if (msg.type === 'WT_PROCEDURES_RESULT') {
+      const pending = this.pendingProcQueries.get(msg.requestId);
+      if (pending) {
+        clearTimeout(pending.timer);
+        this.pendingProcQueries.delete(msg.requestId);
+        pending.resolve(msg.catalog);
+      }
+      return;
+    }
+
     if (msg.type === 'HELLO') {
       meta.displayId = msg.displayId;
       meta.clientKind = msg.clientKind;
@@ -202,8 +305,77 @@ export class AxisBridgeServer {
       if (nextState.config.airframeId !== prevAirframe) {
         this.adapter.setAirframe(nextState.config.airframeId);
       }
+
+      // Forward Flight Plan, Procedure, VNAV & CDI commands to WT G1000 NXi plugin when synced!
+      if (nextState.wtSync?.active && WT_FORWARD_COMMAND_TYPES.has(msg.command.type)) {
+        this.sendToPrimaryWtPlugin({ type: 'WT_EXEC_COMMAND', command: msg.command });
+      }
       this.broadcast({ type: 'STATE_SNAPSHOT', state: nextState });
     }
+  }
+
+  private hasWtUnit(unit: 'mfd' | 'pfd'): boolean {
+    for (const c of this.wtClients) {
+      if (c.wtUnit === unit && c.ws.readyState === WebSocket.OPEN) return true;
+    }
+    return false;
+  }
+
+  private getPrimaryWtClient(): ClientMeta | null {
+    let fallback: ClientMeta | null = null;
+    for (const c of this.wtClients) {
+      if (c.ws.readyState !== WebSocket.OPEN) continue;
+      if (c.wtUnit === 'mfd') return c;
+      fallback = c;
+    }
+    return fallback;
+  }
+
+  private sendToPrimaryWtPlugin(msg: ServerToClientMessage): boolean {
+    const target = this.getPrimaryWtClient();
+    if (!target) return false;
+    this.sendMessage(target.ws, msg);
+    return true;
+  }
+
+  private refreshWtSyncStatus(): void {
+    const primary = this.getPrimaryWtClient();
+    if (primary) {
+      this.engine.setWtG1000Status(true, primary.wtUnit ?? 'mfd', primary.wtEnhancementsVer ?? null);
+    } else {
+      this.engine.setWtG1000Status(false, 'none', null);
+    }
+  }
+
+  private queryWtProcedures(airportIdent: string): Promise<WtProcedureCatalog> {
+    const clean = airportIdent.trim().toUpperCase();
+    const empty: WtProcedureCatalog = {
+      airportIdent: clean,
+      source: 'fallback',
+      departures: [],
+      arrivals: [],
+      approaches: [],
+      visualRunways: [],
+    };
+    if (!this.engine.getState().wtSync?.active || !clean) {
+      return Promise.resolve(empty);
+    }
+    const target = this.getPrimaryWtClient();
+    if (!target) return Promise.resolve(empty);
+
+    const requestId = `proc-${Date.now()}-${this.procQuerySeq++}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingProcQueries.delete(requestId);
+        resolve(empty);
+      }, 2800);
+      this.pendingProcQueries.set(requestId, { resolve, timer });
+      this.sendMessage(target.ws, {
+        type: 'WT_QUERY_PROCEDURES',
+        requestId,
+        airportIdent: clean,
+      });
+    });
   }
 
   private recountDisplayClients(): void {
@@ -247,11 +419,22 @@ export class AxisBridgeServer {
           ok: true,
           adapter: this.adapter.kind,
           simConnected: state.telemetry.simConnected,
+          wtG1000Connected: state.wtSync?.connected ?? false,
+          wtG1000EnhancementsVer: state.wtSync?.enhancementsVer ?? null,
           airframeId: state.config.airframeId,
           topology: state.config.topology,
           clients: this.clients.size,
         })
       );
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/wt/procedures') {
+      const icao = reqUrl.searchParams.get('icao') ?? '';
+      void this.queryWtProcedures(icao).then((catalog) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(catalog));
+      });
       return;
     }
 

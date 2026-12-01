@@ -1,0 +1,6 @@
+<Plugins>
+  <Plugin target="AS1000_MFD">coui://html_ui/GarminAxisBridge/axis-wtg1000-bridge.js</Plugin>
+  <Plugin target="AS1000_PFD">coui://html_ui/GarminAxisBridge/axis-wtg1000-bridge.js</Plugin>
+  <Plugin target="AS1000v2_MFD">coui://html_ui/GarminAxisBridge/axis-wtg1000-bridge.js</Plugin>
+  <Plugin target="AS1000v2_PFD">coui://html_ui/GarminAxisBridge/axis-wtg1000-bridge.js</Plugin>
+</Plugins>

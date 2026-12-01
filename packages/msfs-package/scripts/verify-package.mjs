@@ -16,6 +16,8 @@ const requiredFiles = [
   'html_ui/InGamePanels/AXIS_Display1/axis-panel.css',
   'html_ui/InGamePanels/AXIS_Display2/AXIS_Display2.html',
   'html_ui/InGamePanels/AXIS_Display2/AXIS_Display2.js',
+  'html_ui/Plugins/garmin-axis-wtg1000-bridge.xml',
+  'html_ui/GarminAxisBridge/axis-wtg1000-bridge.js',
 ];
 
 for (const rel of requiredFiles) {
