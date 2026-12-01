@@ -19,6 +19,14 @@ export interface MovingMapProps {
   compact?: boolean;
   compactHeight?: string;
   showGlideRange?: boolean;
+  highlightTarget?: {
+    kind: 'AIRPORT' | 'NAVAID' | 'POINT';
+    lat: number;
+    lon: number;
+    label: string;
+    airport?: WorldAirport;
+    navaid?: WorldNavaid;
+  } | null;
   externalMenuOpen?: boolean;
   onExternalMenuClose?: () => void;
 }
@@ -55,6 +63,7 @@ export function MovingMap({
   compact = false,
   compactHeight,
   showGlideRange = false,
+  highlightTarget = null,
   externalMenuOpen = false,
   onExternalMenuClose,
 }: MovingMapProps) {
@@ -161,12 +170,12 @@ export function MovingMap({
         showGlideRange,
         showNexrad,
         showTraffic,
-        selectedTarget: selected,
+        selectedTarget: selected ?? highlightTarget,
       },
       () => setTileTick((n) => n + 1)
     );
     ctx.restore();
-  }, [state, world, topoCanvas, basemap, rangeNm, orientation, panOffset, showGlideRange, showNexrad, showTraffic, selected, tileTick, sizeTick, vsdOpen]);
+  }, [state, world, topoCanvas, basemap, rangeNm, orientation, panOffset, showGlideRange, showNexrad, showTraffic, selected, highlightTarget, tileTick, sizeTick, vsdOpen]);
 
   // Render Vertical Situation Display (VSD) when split drawer is open
   useEffect(() => {

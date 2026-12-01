@@ -1672,7 +1672,7 @@ export function FplAppView({
         <div class="axis-right-modal-backdrop proc-aligned" onClick={closeProcModal}>
           <div
             class="axis-trainer-modal"
-            style={{ width: '383px', minHeight: '359px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
+            style={{ width: '383px', minHeight: '348px', display: 'flex', flexDirection: 'column', padding: '10px 14px 12px' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div class="axis-modal-topbar">
@@ -1706,13 +1706,13 @@ export function FplAppView({
                     class={`axis-card ${idx === 0 ? 'active' : ''}`}
                     style={{
                       width: '100%',
-                      padding: '12px 14px',
+                      padding: '9px 14px',
                       textAlign: 'center',
                       cursor: 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
-                      gap: '3px',
+                      gap: '2px',
                     }}
                     onClick={() => {
                       setProcTab(pt);

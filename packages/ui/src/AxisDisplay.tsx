@@ -398,6 +398,65 @@ function applyAuditOverrides(
         ],
       },
     };
+  } else if (auditState === 'c182t') {
+    next = {
+      ...next,
+      airframe: {
+        ...next.airframe,
+        id: 'c182t_g1000',
+        displayName: 'Cessna 182T Skylane (AXIS)',
+        cylinders: 6,
+        hasManifoldPressure: true,
+        rpmRedline: 2400,
+        rpmGreenMin: 1800,
+        rpmGreenMax: 2400,
+        maxFuelPerTankGal: 44,
+        vSpeeds: {
+          vs0: 41,
+          vs1: 50,
+          vfe: 100,
+          vno: 140,
+          vne: 175,
+          vx: 65,
+          vy: 80,
+          vg: 76,
+          vr: 55,
+        },
+      },
+      telemetry: {
+        ...next.telemetry,
+        engine: {
+          ...next.telemetry.engine,
+          rpm: 2350,
+          manifoldPressureInHg: 23.2,
+          fuelFlowGph: 13.4,
+          fuelLeftGal: 34.5,
+          fuelRightGal: 34.0,
+          oilTempF: 192,
+          oilPressPsi: 68,
+          chtF: [348, 355, 362, 344, 351, 339],
+          egtF: [1485, 1510, 1525, 1478, 1495, 1468],
+          busVolts: 28.0,
+          alternatorAmps: 38,
+          batteryAmps: 2,
+        },
+      },
+      eis: {
+        ...next.eis,
+        hottestChtCyl: 3,
+        hottestEgtCyl: 3,
+        chtSpreadF: 23,
+        egtSpreadF: 57,
+        cylinders: [
+          { cylIndex: 1, chtF: 348, egtF: 1485, peakEgtF: null, deltaFromPeakF: null, peaked: false, peakOrder: null },
+          { cylIndex: 2, chtF: 355, egtF: 1510, peakEgtF: null, deltaFromPeakF: null, peaked: false, peakOrder: null },
+          { cylIndex: 3, chtF: 362, egtF: 1525, peakEgtF: null, deltaFromPeakF: null, peaked: false, peakOrder: null },
+          { cylIndex: 4, chtF: 344, egtF: 1478, peakEgtF: null, deltaFromPeakF: null, peaked: false, peakOrder: null },
+          { cylIndex: 5, chtF: 351, egtF: 1495, peakEgtF: null, deltaFromPeakF: null, peaked: false, peakOrder: null },
+          { cylIndex: 6, chtF: 339, egtF: 1468, peakEgtF: null, deltaFromPeakF: null, peaked: false, peakOrder: null },
+        ],
+      },
+    };
   }
 
   return next;

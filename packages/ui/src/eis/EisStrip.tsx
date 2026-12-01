@@ -31,6 +31,7 @@ interface CircularDialProps {
   greenMax: number;
   redMin: number;
   ticks: Array<{ val: number; lbl?: string }>;
+  compact?: boolean;
 }
 
 function CircularGauge({
@@ -44,6 +45,7 @@ function CircularGauge({
   greenMax,
   redMin,
   ticks,
+  compact = false,
 }: CircularDialProps) {
   const cx = 63;
   const cy = 54;
@@ -59,7 +61,7 @@ function CircularGauge({
   const baseR = polarToCartesian(cx, cy, 4.2, needleDeg + 90);
 
   return (
-    <div style={{ width: '100%', height: '108px', position: 'relative' }}>
+    <div style={{ width: '100%', height: compact ? '88px' : '108px', position: 'relative' }}>
       <svg viewBox="0 0 128 108" style={{ width: '100%', height: '100%', display: 'block' }}>
         <defs>
           <radialGradient id="axisDialMetal" cx="40%" cy="32%" r="72%">
@@ -306,13 +308,21 @@ export function EisStrip({ state }: EisStripProps) {
   const maxEgtIdx = e.egtF.indexOf(maxEgt) + 1;
 
   const rpmScaleMax = a.id === 'c182t_g1000' ? 2800 : 3000;
-  const estPctPower = Math.round(clamp((e.rpm / a.rpmRedline) * 75, 0, 100));
+  const isDualDial = Boolean(a.hasManifoldPressure && e.manifoldPressureInHg !== null);
+  const estPctPower = Math.round(clamp(((e.manifoldPressureInHg ?? 20) / 30) * (e.rpm / a.rpmRedline) * 100, 0, 100));
+  const fuelBarH = isDualDial ? '42px' : '52px';
+  const chtBoxH = isDualDial ? '44px' : '58px';
 
   return (
-    <aside class="axis-eis-strip" aria-label="Garmin AXIS Engine Indication System">
+    <aside
+      class="axis-eis-strip"
+      style={isDualDial ? { gap: '2px', padding: '2px 4px 4px' } : undefined}
+      aria-label="Garmin AXIS Engine Indication System"
+    >
       {/* 1. Circular MAN IN Gauge (shown for constant-speed CT182T) */}
-      {a.hasManifoldPressure && e.manifoldPressureInHg !== null && (
+      {isDualDial && e.manifoldPressureInHg !== null && (
         <CircularGauge
+          compact
           label="MAN IN"
           valueText={e.manifoldPressureInHg.toFixed(1)}
           subText={`${estPctPower}%`}
@@ -335,6 +345,7 @@ export function EisStrip({ state }: EisStripProps) {
 
       {/* 2. Circular RPM Gauge */}
       <CircularGauge
+        compact={isDualDial}
         label="RPM"
         valueText={String(Math.round(e.rpm))}
         value={e.rpm}
@@ -353,7 +364,7 @@ export function EisStrip({ state }: EisStripProps) {
         ]}
       />
 
-      {/* 3. FUEL GPH Slider */}
+      {/* 3. FUEL GPH Slider (+ FUEL PSI for constant-speed / fuel-injected C182T matching 11_map.png!) */}
       <HorizontalSliderGauge
         label="FUEL GPH"
         valueText={e.fuelFlowGph.toFixed(1)}
@@ -362,6 +373,17 @@ export function EisStrip({ state }: EisStripProps) {
         greenEndPct={88}
         redStartPct={95}
       />
+      {isDualDial && (
+        <HorizontalSliderGauge
+          label="FUEL PSI"
+          valueText={String(Math.round(Math.max(0, e.fuelFlowGph * 1.4)))}
+          pct={clamp(((e.fuelFlowGph * 1.4) / 26) * 100, 4, 96)}
+          lowRedEndPct={12}
+          greenStartPct={12}
+          greenEndPct={85}
+          redStartPct={85}
+        />
+      )}
 
       {/* 4. Vertical Dual Fuel Tank Columns + Totalizer (Exact 11_map.png Scale!) */}
       <div
@@ -380,7 +402,7 @@ export function EisStrip({ state }: EisStripProps) {
           <div
             style={{
               width: '17px',
-              height: '52px',
+              height: fuelBarH,
               background: '#14171c',
               borderLeft: '1.4px solid #cfd5de',
               borderBottom: '1.4px solid #cfd5de',
@@ -420,7 +442,7 @@ export function EisStrip({ state }: EisStripProps) {
           <div
             style={{
               width: '17px',
-              height: '52px',
+              height: fuelBarH,
               background: '#14171c',
               borderLeft: '1.4px solid #cfd5de',
               borderBottom: '1.4px solid #cfd5de',
@@ -483,7 +505,7 @@ export function EisStrip({ state }: EisStripProps) {
 
         <div
           style={{
-            height: '58px',
+            height: chtBoxH,
             border: '1.8px solid #eef1f6',
             background: '#040507',
             display: 'flex',

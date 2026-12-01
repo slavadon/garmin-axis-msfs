@@ -260,7 +260,34 @@ export function MfwPane({
           />
         )}
 
-        {activeApp === 'NEAREST' && (
+        {activeApp === 'NEAREST' && (() => {
+          const filteredNearestApts = world.navdata.airports
+            .filter((apt) => {
+              if (apt.type === 'heliport') return false;
+              if (apt.longestRunwayFt > 0 && apt.longestRunwayFt < nearestMinRwyFt) return false;
+              if (nearestSurface === 'Hard Only') {
+                return apt.runways.some((r) => /ASP|CON|PEM|BIT/i.test(r.surface));
+              }
+              if (nearestSurface === 'Soft Only') {
+                return apt.runways.some((r) => /GRS|TURF|DIRT|GRAV|SAND|WATER/i.test(r.surface));
+              }
+              return true;
+            })
+            .slice(0, 12);
+          const highlightedNearestApt =
+            nearestType === 'Airport'
+              ? filteredNearestApts.find((a) => a.ident === selectedNearestIdent) ?? filteredNearestApts[0] ?? null
+              : null;
+          const highlightedNearestTarget = highlightedNearestApt
+            ? {
+                kind: 'AIRPORT' as const,
+                lat: highlightedNearestApt.lat,
+                lon: highlightedNearestApt.lon,
+                label: highlightedNearestApt.ident,
+                airport: highlightedNearestApt,
+              }
+            : null;
+          return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0, overflowX: 'hidden' }}>
             <MovingMap
               state={state}
@@ -269,8 +296,9 @@ export function MfwPane({
               onRangeChange={onMapRangeChange}
               initialRangeNm={8.0}
               compact
-              compactHeight="256px"
+              compactHeight="244px"
               showGlideRange={showGlideRange}
+              highlightTarget={highlightedNearestTarget}
             />
 
             {/* Type: Airport / VOR / Intersection / Airspace + Glide Range toggle (Exact 08_nearest.png & Nearest_Airspaces!) */}
@@ -334,22 +362,13 @@ export function MfwPane({
             {/* Real Nearest List: Airports, VORs, Intersections, or FAA Airspaces! */}
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: '8px', padding: '0 6px 6px' }}>
               {nearestType === 'Airport' &&
-                world.navdata.airports
-                  .filter((apt) => {
-                    if (apt.type === 'heliport') return false;
-                    if (apt.longestRunwayFt > 0 && apt.longestRunwayFt < nearestMinRwyFt) return false;
-                    if (nearestSurface === 'Hard Only') {
-                      return apt.runways.some((r) => /ASP|CON|PEM|BIT/i.test(r.surface));
-                    }
-                    if (nearestSurface === 'Soft Only') {
-                      return apt.runways.some((r) => /GRS|TURF|DIRT|GRAV|SAND|WATER/i.test(r.surface));
-                    }
-                    return true;
-                  })
-                  .slice(0, 12)
-                  .map((apt, idx) => {
+                filteredNearestApts.map((apt, idx) => {
                     const isSel = selectedNearestIdent ? selectedNearestIdent === apt.ident : idx === 0;
                     const freq = apt.towerMhz ?? apt.ctafMhz;
+                    const distNm = apt.distanceNm ?? 0;
+                    const glideMarginFt =
+                      state.telemetry.indicatedAltFt - (apt.elevFt || 0) - (distNm * 6076.12) / 9.0;
+                    const glideReachable = showGlideRange && glideMarginFt >= 300;
                     return (
                       <div
                         key={apt.ident}
@@ -373,6 +392,11 @@ export function MfwPane({
                           }}
                           onClick={() => setSelectedNearestIdent(apt.ident)}
                         >
+                          {glideReachable && (
+                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#24e05a', flexShrink: 0 }}>
+                              Glide
+                            </span>
+                          )}
                           <span
                             style={{
                               width: '20px',
@@ -401,6 +425,9 @@ export function MfwPane({
                                 {apt.name}
                               </span>
                               <span style={{ color: '#e4e8ee', fontWeight: 500, flexShrink: 0 }}>
+                                {glideReachable && (
+                                  <span style={{ color: '#24e05a', fontWeight: 700, marginRight: '5px' }}>GLIDE</span>
+                                )}
                                 {apt.towered ? 'ILS' : 'VFR'}
                               </span>
                             </div>
@@ -417,11 +444,20 @@ export function MfwPane({
                           }}
                         >
                           <div style={{ color: '#aeb5c0', fontSize: '11.5px' }}>BRG / DIS</div>
-                          <div style={{ fontSize: '17px', fontWeight: 500, color: '#ffffff' }}>
-                            ↗ {String(apt.bearingDeg ?? 0).padStart(3, '0')}°
+                          <div style={{ fontSize: '17px', fontWeight: 500, color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                fontSize: '14px',
+                                transform: `rotate(${Math.round(apt.bearingDeg ?? 0)}deg)`,
+                              }}
+                            >
+                              ↑
+                            </span>
+                            <span>{String(apt.bearingDeg ?? 0).padStart(3, '0')}°</span>
                           </div>
                           <div style={{ fontSize: '15px', color: '#e2e6ed' }}>
-                            {(apt.distanceNm ?? 0).toFixed(1)}
+                            {distNm.toFixed(1)}
                             <span style={{ fontSize: '11px' }}>NM</span>
                           </div>
                         </div>
@@ -664,7 +700,8 @@ export function MfwPane({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {activeApp === 'WEATHER' && (
           <WeatherAppView
