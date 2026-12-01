@@ -1487,7 +1487,10 @@ export function MfwPane({
                       <span class="axis-menu-row-val">{state.bugs.minimumsFt}FT</span>
                     )}
                   </button>
+                </div>
 
+                {/* Group 3: Synthetic Vision / PFW Settings (Exact 10_menu.png 3-group separation!) */}
+                <div class="axis-menu-group">
                   <button type="button" class="axis-menu-row" onClick={onToggleSvt}>
                     <span class="axis-menu-row-left">
                       <svg class="axis-menu-row-icon" viewBox="0 0 24 24">

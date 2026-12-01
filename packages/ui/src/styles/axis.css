@@ -429,7 +429,7 @@
 
 .axis-menu-row {
   width: 100%;
-  min-height: 62px;
+  min-height: 64px;
   background: transparent;
   border: none;
   border-top: 1px solid #090a0c;
@@ -629,7 +629,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 54px 0 28px 55.8%;
+  padding: 54px 0 20px 55.8%;
   z-index: 65;
 }
 
