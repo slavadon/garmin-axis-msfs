@@ -67,6 +67,21 @@ export function CnsDataBar({
   );
   const [digits, setDigits] = useState<string>('');
   const [findOpen, setFindOpen] = useState<boolean>(false);
+  const [flightIdOpen, setFlightIdOpen] = useState<boolean>(false);
+  const [flightId, setFlightId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('axis_flight_id') ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [flightIdDraft, setFlightIdDraft] = useState<string>('');
+  const [com1Vol, setCom1Vol] = useState<number>(80);
+  const [com2Vol, setCom2Vol] = useState<number>(80);
+  const [nav1Vol, setNav1Vol] = useState<number>(50);
+  const [nav2Vol, setNav2Vol] = useState<number>(50);
+  const [com1Squelch, setCom1Squelch] = useState<boolean>(true);
+  const [com2Squelch, setCom2Squelch] = useState<boolean>(true);
   const [leftFieldIdx, setLeftFieldIdx] = useState<number>(0);
   const [rightFieldIdx, setRightFieldIdx] = useState<number>(0);
 
@@ -76,7 +91,19 @@ export function CnsDataBar({
   const openModal = (next: TuneModal) => {
     setDigits('');
     setFindOpen(false);
+    setFlightIdOpen(false);
     setModal(next);
+  };
+
+  const saveFlightId = (val: string) => {
+    const clean = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    setFlightId(clean);
+    try {
+      window.localStorage.setItem('axis_flight_id', clean);
+    } catch {
+      /* ignore storage errors in restricted contexts */
+    }
+    setFlightIdOpen(false);
   };
 
   const pushDigit = (d: string) => {
@@ -340,7 +367,9 @@ export function CnsDataBar({
             title="Tap to open Transponder Control"
           >
             <div class="axis-xpdr-toprow">
-              <span />
+              <span style={{ color: '#c4cad4', fontSize: '10.5px', fontWeight: 600, letterSpacing: '0.02em' }}>
+                {flightId}
+              </span>
               {(r.xpdrMode === 'ALT' || r.xpdrMode === 'ON') && (
                 <span
                   style={{
@@ -477,6 +506,7 @@ export function CnsDataBar({
                 class="axis-modal-back-btn"
                 onClick={() => {
                   if (findOpen) setFindOpen(false);
+                  else if (flightIdOpen) setFlightIdOpen(false);
                   else setModal(null);
                 }}
                 title="Back"
@@ -489,11 +519,13 @@ export function CnsDataBar({
                 </svg>
               </button>
               <span class="axis-modal-title">
-                {findOpen && modal.kind !== 'XPDR'
-                  ? `Find ${modal.kind} ${modal.radio} Frequency`
-                  : modal.kind === 'XPDR'
-                    ? 'Transponder Control'
-                    : `${modal.kind} ${modal.radio} Standby`}
+                {flightIdOpen
+                  ? 'Flight ID'
+                  : findOpen && modal.kind !== 'XPDR'
+                    ? `Find ${modal.kind} ${modal.radio} Frequency`
+                    : modal.kind === 'XPDR'
+                      ? 'Transponder Control'
+                      : `${modal.kind} ${modal.radio} Standby`}
               </span>
               <svg width="22" height="18" viewBox="0 0 24 18" style={{ color: '#dfe4ec' }}>
                 <line x1="2" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -502,7 +534,64 @@ export function CnsDataBar({
               </svg>
             </div>
 
-            {modal.kind === 'XPDR' ? (
+            {modal.kind === 'XPDR' && flightIdOpen ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1 }}>
+                <div class="axis-cyan-readout" style={{ marginTop: '4px', fontSize: '28px', letterSpacing: '0.08em' }}>
+                  {flightIdDraft || '--------'}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                  {['N172SP', 'N182T', 'N12345', 'VFR172'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      class={`axis-pill-btn ${flightIdDraft === preset ? 'active-cyan' : ''}`}
+                      style={{ height: '48px', fontSize: '15px', fontWeight: 600 }}
+                      onClick={() => setFlightIdDraft(preset)}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={flightIdDraft}
+                  placeholder="Enter Tail / Callsign (e.g. N172SP)"
+                  onInput={(ev) =>
+                    setFlightIdDraft((ev.currentTarget as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                  }
+                  style={{
+                    height: '44px',
+                    background: '#0a0c10',
+                    border: '1.5px solid #3c4452',
+                    borderRadius: '7px',
+                    color: '#00ffff',
+                    fontSize: '18px',
+                    fontWeight: 600,
+                    padding: '0 12px',
+                    outline: 'none',
+                  }}
+                />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ height: '54px', fontSize: '17px' }}
+                    onClick={() => saveFlightId('')}
+                  >
+                    Clear ID
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn cyan-outline"
+                    style={{ height: '54px', fontSize: '17px', fontWeight: 600 }}
+                    onClick={() => saveFlightId(flightIdDraft)}
+                  >
+                    ↵ Save Flight ID
+                  </button>
+                </div>
+              </div>
+            ) : modal.kind === 'XPDR' ? (
               /* Exact 06_xpdr_tune.png Octal Layout */
               <div class="axis-tune-body" style={{ gridTemplateColumns: '1fr 148px' }}>
                 <div class="axis-tune-left" style={{ justifyContent: 'space-between' }}>
@@ -573,9 +662,15 @@ export function CnsDataBar({
                   <button
                     type="button"
                     class="axis-pill-btn"
-                    style={{ height: '62px', fontSize: '15px', color: '#8e949c', fontWeight: 500 }}
+                    style={{ height: '62px', flexDirection: 'column', gap: '0px', padding: '4px', color: flightId ? '#ffffff' : '#8e949c', fontWeight: 500 }}
+                    onClick={() => {
+                      setFlightIdDraft(flightId);
+                      setFlightIdOpen(true);
+                    }}
+                    title="Edit ADS-B / Transponder Flight ID"
                   >
-                    Flight ID
+                    <span style={{ fontSize: flightId ? '12px' : '15px', color: '#cfd4dc' }}>Flight ID</span>
+                    {flightId && <span style={{ fontSize: '16px', color: 'var(--axis-cyan)', lineHeight: 1.05 }}>{flightId}</span>}
                   </button>
                   <button
                     type="button"
@@ -871,10 +966,23 @@ export function CnsDataBar({
                     type="button"
                     class="axis-pill-btn"
                     style={{ height: '68px', flexDirection: 'column', gap: '2px', padding: '4px' }}
+                    onClick={() => {
+                      const step = (v: number) => (v >= 100 ? 0 : v + 25);
+                      if (modal.kind === 'COM') {
+                        if (modal.radio === 1) setCom1Vol(step);
+                        else setCom2Vol(step);
+                      } else {
+                        if (modal.radio === 1) setNav1Vol(step);
+                        else setNav2Vol(step);
+                      }
+                    }}
+                    title="Tap to step Radio Volume (0% - 100%)"
                   >
                     <span style={{ fontSize: '19px', fontWeight: 500 }}>Volume</span>
                     <span style={{ fontSize: '19px', color: 'var(--axis-cyan)', fontWeight: 500, lineHeight: 1 }}>
-                      {modal.kind === 'COM' ? '----' : '0%'}
+                      {modal.kind === 'COM'
+                        ? `${modal.radio === 1 ? com1Vol : com2Vol}%`
+                        : `${modal.radio === 1 ? nav1Vol : nav2Vol}%`}
                     </span>
                   </button>
                   <button
@@ -890,6 +998,9 @@ export function CnsDataBar({
                               ? { nav1Mon: !state.audio.nav1Mon }
                               : { nav2Mon: !state.audio.nav2Mon },
                         });
+                      } else {
+                        if (modal.radio === 1) setCom1Squelch((v) => !v);
+                        else setCom2Squelch((v) => !v);
                       }
                     }}
                   >
@@ -898,10 +1009,13 @@ export function CnsDataBar({
                     </span>
                     <span
                       class={`axis-toggle-pill ${
-                        modal.kind === 'NAV' &&
-                        (modal.radio === 1 ? state.audio.nav1Mon : state.audio.nav2Mon)
-                          ? 'on'
-                          : ''
+                        modal.kind === 'NAV'
+                          ? (modal.radio === 1 ? state.audio.nav1Mon : state.audio.nav2Mon)
+                            ? 'on'
+                            : ''
+                          : (modal.radio === 1 ? com1Squelch : com2Squelch)
+                            ? 'on'
+                            : ''
                       }`}
                       style={{ width: '36px', height: '5px' }}
                     />

@@ -424,7 +424,7 @@ export function FplAppView({
           world={world}
           onCommand={onCommand}
           onRangeChange={onMapRangeChange}
-          initialRangeNm={15}
+          initialRangeNm={8.0}
           compact
           compactHeight="258px"
         />

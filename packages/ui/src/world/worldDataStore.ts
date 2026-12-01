@@ -129,7 +129,7 @@ export class WorldDataClient {
 
   public ensureFresh(lat: number, lon: number, mapRadiusNm = 15, altFt = 1000): void {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
-    const reqRadius = Math.max(38, Math.min(80, mapRadiusNm * 1.65));
+    const reqRadius = Math.max(55, Math.min(95, mapRadiusNm * 2.2));
 
     // 1. Far-field DEM (22-70 NM) for Moving Map + distant SVT peaks
     const needsTerrain =
