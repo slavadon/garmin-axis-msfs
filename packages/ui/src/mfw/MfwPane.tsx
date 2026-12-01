@@ -155,7 +155,7 @@ export function MfwPane({
   );
   const [msgTab, setMsgTab] = useState<'ALERTS' | 'SYSTEM' | 'MAINT' | 'CONNEXT' | 'TIMERS'>('SYSTEM');
   const [dockPage, setDockPage] = useState<0 | 1>(0);
-  const [pfwSettingsSubOpen, setPfwSettingsSubOpen] = useState<boolean>(false);
+  const [pfwSubPage, setPfwSubPage] = useState<'MAIN' | 'SETTINGS' | 'MINIMUMS'>('MAIN');
   const [showGlideRange, setShowGlideRange] = useState<boolean>(false);
   const [selectedNearestIdent, setSelectedNearestIdent] = useState<string | null>(null);
   const [nearestType, setNearestType] = useState<'Airport' | 'VOR' | 'Intersection' | 'Airspace'>('Airport');
@@ -1462,7 +1462,7 @@ export function MfwPane({
         <div
           class="axis-right-modal-backdrop"
           onClick={() => {
-            setPfwSettingsSubOpen(false);
+            setPfwSubPage('MAIN');
             onCommand({ type: 'BEZEL_KEY', displayId, key: 'BACK' });
           }}
         >
@@ -1476,8 +1476,8 @@ export function MfwPane({
                 type="button"
                 class="axis-modal-back-btn"
                 onClick={() => {
-                  if (pfwSettingsSubOpen) {
-                    setPfwSettingsSubOpen(false);
+                  if (pfwSubPage !== 'MAIN') {
+                    setPfwSubPage('MAIN');
                   } else {
                     onCommand({ type: 'BEZEL_KEY', displayId, key: 'BACK' });
                   }
@@ -1487,11 +1487,13 @@ export function MfwPane({
                   <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
                 </svg>
               </button>
-              <span class="axis-modal-title">{pfwSettingsSubOpen ? 'PFW Settings' : 'PFW Menu'}</span>
+              <span class="axis-modal-title">
+                {pfwSubPage === 'SETTINGS' ? 'PFW Settings' : pfwSubPage === 'MINIMUMS' ? 'BARO Minimums' : 'PFW Menu'}
+              </span>
               <span style={{ width: '26px' }} />
             </div>
 
-            {!pfwSettingsSubOpen ? (
+            {pfwSubPage === 'MAIN' ? (
               <div class="axis-menu-stack">
                 {/* Group 1: CDI & OBS (Exact 10_menu.png!) */}
                 <div class="axis-menu-group">
@@ -1556,16 +1558,7 @@ export function MfwPane({
                   <button
                     type="button"
                     class="axis-menu-row"
-                    onClick={() => {
-                      const cur = state.bugs.minimumsFt;
-                      const next =
-                        cur === null
-                          ? Math.max(400, Math.round((t.indicatedAltFt + 200) / 100) * 100)
-                          : cur + 200 <= 5000
-                            ? cur + 200
-                            : null;
-                      onCommand({ type: 'BUG_SET_MINIMUMS', minimumsFt: next });
-                    }}
+                    onClick={() => setPfwSubPage('MINIMUMS')}
                   >
                     <span class="axis-menu-row-left">
                       <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
@@ -1596,7 +1589,7 @@ export function MfwPane({
                   <button
                     type="button"
                     class="axis-menu-row"
-                    onClick={() => setPfwSettingsSubOpen(true)}
+                    onClick={() => setPfwSubPage('SETTINGS')}
                   >
                     <span class="axis-menu-row-left">
                       <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
@@ -1606,6 +1599,87 @@ export function MfwPane({
                       </svg>
                       <span>PFW Settings</span>
                     </span>
+                  </button>
+                </div>
+              </div>
+            ) : pfwSubPage === 'MINIMUMS' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1 }}>
+                <div class="axis-cyan-readout" style={{ fontSize: '30px', marginTop: '6px' }}>
+                  {state.bugs.minimumsFt !== null ? `${state.bugs.minimumsFt} FT` : 'OFF'}
+                </div>
+
+                {/* Precision ±100 / ±10 FT BARO DA/MDA Steppers */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                  {[
+                    { lbl: '−100', d: -100 },
+                    { lbl: '−10', d: -10 },
+                    { lbl: '+10', d: 10 },
+                    { lbl: '+100', d: 100 },
+                  ].map((s) => (
+                    <button
+                      key={s.lbl}
+                      type="button"
+                      class="axis-pill-btn"
+                      style={{ height: '54px', fontSize: '16px', fontWeight: 600 }}
+                      onClick={() => {
+                        const base = state.bugs.minimumsFt ?? Math.max(200, Math.round(t.indicatedAltFt / 100) * 100);
+                        const next = Math.max(0, Math.min(18000, base + s.d));
+                        onCommand({ type: 'BUG_SET_MINIMUMS', minimumsFt: next });
+                      }}
+                    >
+                      {s.lbl}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Quick ILS (+200) / RNAV (+500) Airport Elevation Presets */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  {(() => {
+                    const refApt = world.navdata.airports[0];
+                    const refElev = refApt?.elevFt ?? Math.round(t.indicatedAltFt);
+                    const ilsDa = Math.round((refElev + 200) / 10) * 10;
+                    const rnavMda = Math.round((refElev + 500) / 10) * 10;
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          class="axis-pill-btn cyan-outline"
+                          style={{ height: '54px', flexDirection: 'column', gap: '1px' }}
+                          onClick={() => onCommand({ type: 'BUG_SET_MINIMUMS', minimumsFt: ilsDa })}
+                        >
+                          <span style={{ fontSize: '12px', color: '#cfd4dc' }}>ILS DA (+200)</span>
+                          <span style={{ fontSize: '16px', fontWeight: 600 }}>{ilsDa} FT</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="axis-pill-btn"
+                          style={{ height: '54px', flexDirection: 'column', gap: '1px' }}
+                          onClick={() => onCommand({ type: 'BUG_SET_MINIMUMS', minimumsFt: rnavMda })}
+                        >
+                          <span style={{ fontSize: '12px', color: '#cfd4dc' }}>RNAV MDA (+500)</span>
+                          <span style={{ fontSize: '16px', fontWeight: 600 }}>{rnavMda} FT</span>
+                        </button>
+                      </>
+                    );
+                  })()}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ height: '54px', fontSize: '17px' }}
+                    onClick={() => onCommand({ type: 'BUG_SET_MINIMUMS', minimumsFt: null })}
+                  >
+                    Turn Off
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn cyan-outline"
+                    style={{ height: '54px', fontSize: '17px', fontWeight: 600 }}
+                    onClick={() => setPfwSubPage('MAIN')}
+                  >
+                    Done
                   </button>
                 </div>
               </div>

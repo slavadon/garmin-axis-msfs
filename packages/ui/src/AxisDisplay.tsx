@@ -157,6 +157,16 @@ function applyAuditOverrides(
     };
   }
 
+  if (auditState === 'reversionary') {
+    next = {
+      ...next,
+      displays: {
+        ...next.displays,
+        [displayId]: { ...next.displays[displayId], reversionary: true, splitScreen: true },
+      },
+    };
+  }
+
   if (auditState === 'airborne' || auditState === 'metric') {
     next = {
       ...next,
@@ -685,6 +695,19 @@ export function AxisDisplay({
       window.cancelAnimationFrame(rafId);
     };
   }, [displayId]);
+
+  // Escape key closes any open modal cleanly for desktop/MSFS keyboard ergonomics
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      if (pfwTouchTarget) setPfwTouchTarget(null);
+      else if (audioOpen) setAudioOpen(false);
+      else if (directToOpen) setDirectToOpen(false);
+      else if (mfwMenuOpen) setMfwMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pfwTouchTarget, audioOpen, directToOpen, mfwMenuOpen]);
 
   const sendCommand = (cmd: DisplayCommand) => {
     if (cmd.type === 'BEZEL_KEY' && cmd.key === 'BACK' && !cmd.longPress) {
