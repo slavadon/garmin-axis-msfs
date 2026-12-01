@@ -537,7 +537,7 @@
 
 .axis-htab {
   flex: 1;
-  min-height: 50px;
+  min-height: 62px;
   background: linear-gradient(180deg, #27292e 0%, #17191d 100%);
   border: 1px solid #353940;
   border-bottom: none;

@@ -1028,10 +1028,10 @@ export function MfwPane({
               <div
                 class="axis-vtab-body"
                 style={{
-                  padding: '16px 10px',
+                  padding: '10px 10px',
                   display: 'grid',
                   gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: '16px 6px',
+                  gap: '8px 6px',
                   alignContent: 'start',
                 }}
               >
@@ -1054,9 +1054,9 @@ export function MfwPane({
                         type="button"
                         class={`axis-dock-btn ${isAct ? 'active' : ''}`}
                         style={{
-                          height: '86px',
-                          padding: '8px 4px',
-                          gap: '7px',
+                          height: '82px',
+                          padding: '6px 4px',
+                          gap: '6px',
                           background: isAct ? undefined : 'transparent',
                           border: isAct ? undefined : 'none',
                         }}

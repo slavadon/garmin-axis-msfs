@@ -66,6 +66,7 @@ export function CnsDataBar({
           : null
   );
   const [digits, setDigits] = useState<string>('');
+  const [findOpen, setFindOpen] = useState<boolean>(false);
   const [leftFieldIdx, setLeftFieldIdx] = useState<number>(0);
   const [rightFieldIdx, setRightFieldIdx] = useState<number>(0);
 
@@ -74,6 +75,7 @@ export function CnsDataBar({
 
   const openModal = (next: TuneModal) => {
     setDigits('');
+    setFindOpen(false);
     setModal(next);
   };
 
@@ -470,7 +472,15 @@ export function CnsDataBar({
           >
             {/* Modal Title Bar with Curved Back Arrow & Hamburger Menu Icon */}
             <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
-              <button type="button" class="axis-modal-back-btn" onClick={() => setModal(null)} title="Back">
+              <button
+                type="button"
+                class="axis-modal-back-btn"
+                onClick={() => {
+                  if (findOpen) setFindOpen(false);
+                  else setModal(null);
+                }}
+                title="Back"
+              >
                 <svg width="24" height="20" viewBox="0 0 24 20">
                   <path
                     d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z"
@@ -479,9 +489,11 @@ export function CnsDataBar({
                 </svg>
               </button>
               <span class="axis-modal-title">
-                {modal.kind === 'XPDR'
-                  ? 'Transponder Control'
-                  : `${modal.kind} ${modal.radio} Standby`}
+                {findOpen && modal.kind !== 'XPDR'
+                  ? `Find ${modal.kind} ${modal.radio} Frequency`
+                  : modal.kind === 'XPDR'
+                    ? 'Transponder Control'
+                    : `${modal.kind} ${modal.radio} Standby`}
               </span>
               <svg width="22" height="18" viewBox="0 0 24 18" style={{ color: '#dfe4ec' }}>
                 <line x1="2" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -492,9 +504,9 @@ export function CnsDataBar({
 
             {modal.kind === 'XPDR' ? (
               /* Exact 06_xpdr_tune.png Octal Layout */
-              <div class="axis-tune-body" style={{ gridTemplateColumns: '1fr 126px' }}>
+              <div class="axis-tune-body" style={{ gridTemplateColumns: '1fr 148px' }}>
                 <div class="axis-tune-left" style={{ justifyContent: 'space-between' }}>
-                  <div class="axis-cyan-readout" style={{ marginBottom: '14px' }}>
+                  <div class="axis-cyan-readout" style={{ marginTop: '6px', marginBottom: '10px' }}>
                     {currentModalDisplay}
                   </div>
                   <div class="axis-octal-grid">
@@ -598,12 +610,123 @@ export function CnsDataBar({
                   </button>
                 </div>
               </div>
+            ) : findOpen ? (
+              /* Live Nearby COM / NAV Frequency Finder (from real world.navdata!) */
+              <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', paddingRight: '2px' }}>
+                {modal.kind === 'COM' ? (
+                  <>
+                    {(() => {
+                      const entries: Array<{ ident: string; role: string; khz: number; dist?: number }> = [];
+                      for (const apt of (world?.navdata?.airports ?? []).slice(0, 14)) {
+                        if (apt.atisMhz) entries.push({ ident: apt.ident, role: 'ATIS', khz: Math.round(apt.atisMhz * 1000), dist: apt.distanceNm });
+                        if (apt.towerMhz) entries.push({ ident: apt.ident, role: 'TWR', khz: Math.round(apt.towerMhz * 1000), dist: apt.distanceNm });
+                        if (apt.ctafMhz) entries.push({ ident: apt.ident, role: 'CTAF', khz: Math.round(apt.ctafMhz * 1000), dist: apt.distanceNm });
+                      }
+                      entries.push({ ident: 'GUARD', role: 'EMER', khz: 121500 });
+                      entries.push({ ident: 'UNICOM', role: 'CTAF', khz: 122800 });
+                      return entries.slice(0, 18).map((item, idx) => (
+                        <div
+                          key={`${item.ident}-${item.role}-${idx}`}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            background: 'linear-gradient(180deg, #27292e 0%, #17191d 100%)',
+                            border: '1px solid #353942',
+                            borderRadius: '7px',
+                            padding: '8px 12px',
+                            gap: '8px',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '16px', fontWeight: 600, color: '#ffffff' }}>
+                              {item.ident} <span style={{ color: '#9ea6b2', fontSize: '13px' }}>{item.role}</span>
+                            </div>
+                            {item.dist !== undefined && (
+                              <div style={{ fontSize: '11.5px', color: '#8e96a2' }}>{item.dist.toFixed(1)} NM</div>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              class="axis-pill-btn"
+                              style={{ height: '38px', padding: '0 12px', fontSize: '16px', color: '#00ffff' }}
+                              onClick={() => {
+                                onCommand({ type: 'COM_SET_STANDBY', radio: modal.radio, freqKhz: item.khz });
+                                setFindOpen(false);
+                                setModal(null);
+                              }}
+                            >
+                              {formatComMhz(item.khz)}
+                            </button>
+                            <button
+                              type="button"
+                              class="axis-pill-btn cyan-outline"
+                              style={{ height: '38px', padding: '0 10px', fontSize: '13px' }}
+                              onClick={() => {
+                                onCommand({ type: 'COM_SET_STANDBY', radio: modal.radio, freqKhz: item.khz });
+                                onCommand({ type: 'COM_SWAP', radio: modal.radio });
+                                setFindOpen(false);
+                                setModal(null);
+                              }}
+                            >
+                              XFER
+                            </button>
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </>
+                ) : (
+                  <>
+                    {(world?.navdata?.navaids ?? [])
+                      .filter((n) => n.freqKhz >= 108000 && n.freqKhz <= 117950)
+                      .slice(0, 16)
+                      .map((nav, idx) => (
+                        <div
+                          key={`${nav.ident}-${idx}`}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            background: 'linear-gradient(180deg, #27292e 0%, #17191d 100%)',
+                            border: '1px solid #353942',
+                            borderRadius: '7px',
+                            padding: '8px 12px',
+                            gap: '8px',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '16px', fontWeight: 600, color: '#ffffff' }}>
+                              {nav.ident} <span style={{ color: '#9ea6b2', fontSize: '13px' }}>{nav.type}</span>
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#8e96a2' }}>
+                              {nav.name}{nav.distanceNm !== undefined ? ` · ${nav.distanceNm.toFixed(1)} NM` : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            class="axis-pill-btn cyan-outline"
+                            style={{ height: '38px', padding: '0 12px', fontSize: '16px', color: '#00ffff' }}
+                            onClick={() => {
+                              onCommand({ type: 'NAV_SET_STANDBY', radio: modal.radio, freqKhz: nav.freqKhz });
+                              setFindOpen(false);
+                              setModal(null);
+                            }}
+                          >
+                            {formatNavMhz(nav.freqKhz)}
+                          </button>
+                        </div>
+                      ))}
+                  </>
+                )}
+              </div>
             ) : (
               /* Exact 05_com_tune.png & 23_nav1_tune.png Decimal Layout + Bottom Split Row */
               <>
-                <div class="axis-tune-body" style={{ gridTemplateColumns: '1fr 142px' }}>
+                <div class="axis-tune-body" style={{ gridTemplateColumns: '1fr 160px' }}>
                   <div class="axis-tune-left">
-                    <div class="axis-cyan-readout">{currentModalDisplay}</div>
+                    <div class="axis-cyan-readout" style={{ marginTop: '6px' }}>{currentModalDisplay}</div>
                     <div class="axis-dec-grid">
                       {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
                         <button key={d} type="button" class="axis-circle-key" onClick={() => pushDigit(d)}>
@@ -644,6 +767,8 @@ export function CnsDataBar({
                       type="button"
                       class="axis-pill-btn"
                       style={{ height: '66px', flexDirection: 'column', gap: '2px', padding: '4px' }}
+                      onClick={() => setFindOpen(true)}
+                      title="Find Nearby Airport / VOR Frequencies"
                     >
                       <svg width="26" height="26" viewBox="0 0 24 24">
                         <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#ffffff" stroke-width="2.2" />
