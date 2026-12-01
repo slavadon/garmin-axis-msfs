@@ -12,6 +12,7 @@ export interface MapViewParams {
   panOffsetLat: number;
   panOffsetLon: number;
   showGlideRange: boolean;
+  showFuelRange?: boolean;
   showNexrad?: boolean;
   showTraffic?: boolean;
   selectedTarget?: {
@@ -957,6 +958,35 @@ export function renderMovingMapCanvas(
   // 7. OWNSHIP, WHITE RANGE RING, TRACK VECTOR & GLIDE RANGE RING
   // =========================================================================
   const own = mapLatLonToScreen(t.latDeg, t.lonDeg, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+
+  // Authentic Garmin AXIS Fuel Range Rings (45-min Reserve solid green + Max Zero-Fuel dashed amber!)
+  if (view.showFuelRange && t.engine.fuelFlowGph >= 1.5 && t.groundSpeedKt >= 25) {
+    const fuelRemGal = Math.max(0, t.engine.fuelLeftGal + t.engine.fuelRightGal);
+    const resFuelGal = Math.max(0, fuelRemGal - t.engine.fuelFlowGph * 0.75);
+    const resNm = (resFuelGal / t.engine.fuelFlowGph) * t.groundSpeedKt;
+    const maxNm = (fuelRemGal / t.engine.fuelFlowGph) * t.groundSpeedKt;
+    const resPx = resNm * pxPerNm;
+    const maxPx = maxNm * pxPerNm;
+    const maxVis = Math.max(width, height) * 1.6;
+    ctx.save();
+    if (resPx > 14 && resPx < maxVis) {
+      ctx.strokeStyle = '#24e05a';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(own.x, own.y, resPx, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (maxPx > 18 && maxPx < maxVis) {
+      ctx.strokeStyle = '#ffbe00';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(own.x, own.y, maxPx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
 
   if (view.showGlideRange) {
     const aglFt = Math.max(500, t.radarAltFt);

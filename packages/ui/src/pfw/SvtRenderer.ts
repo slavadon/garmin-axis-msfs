@@ -350,6 +350,8 @@ export function renderSvtLayer(
     pHe: { eastFt: number; upFt: number; northFt: number };
     leIdent: string;
     heIdent: string;
+    leHeadingDeg: number;
+    lengthFt: number;
     widthFt: number;
     distToCenterlineFt: number;
     liveDistNm: number;
@@ -384,6 +386,8 @@ export function renderSvtLayer(
         pHe,
         leIdent: rwy.leIdent,
         heIdent: rwy.heIdent,
+        leHeadingDeg: rwy.leHeadingDeg,
+        lengthFt: rwy.lengthFt || Math.round(len),
         widthFt: rwy.widthFt,
         distToCenterlineFt,
         liveDistNm,
@@ -599,6 +603,42 @@ export function renderSvtLayer(
     }
 
     ctx.restore();
+  }
+
+  // Authentic Garmin AXIS Check Runway / SurfaceWatch Pill (GUID-20D2B444!) when lined up on runway!
+  if (telemetry.onGround && telemetry.groundSpeedKt < 45 && runwayJobs.length > 0) {
+    const onRwy = runwayJobs[runwayJobs.length - 1];
+    if (onRwy && onRwy.distToCenterlineFt <= Math.max(80, onRwy.widthFt * 0.9)) {
+      const leHdg = onRwy.leHeadingDeg || (Number(onRwy.leIdent.replace(/\D/g, '')) || 36) * 10;
+      const heHdg = (leHdg + 180) % 360;
+      const diffLe = Math.abs(((telemetry.headingMagDeg - leHdg + 540) % 360) - 180);
+      const diffHe = Math.abs(((telemetry.headingMagDeg - heHdg + 540) % 360) - 180);
+      if (Math.min(diffLe, diffHe) <= 30) {
+        const activeIdent = diffLe <= diffHe ? onRwy.leIdent : onRwy.heIdent;
+        const isShort = onRwy.lengthFt < 2500;
+        const badgeText = isShort
+          ? `SHORT RWY ${activeIdent} · ${onRwy.lengthFt}FT`
+          : `RWY ${activeIdent} · ${onRwy.lengthFt}FT`;
+        ctx.save();
+        ctx.font = `700 11px ${FONT}`;
+        const bw = ctx.measureText(badgeText).width + 16;
+        const bh = 18;
+        const bx = cx - bw * 0.5;
+        const by = 42;
+        ctx.fillStyle = isShort ? 'rgba(60, 38, 0, 0.88)' : 'rgba(6, 16, 32, 0.82)';
+        ctx.strokeStyle = isShort ? '#ffbe00' : '#00ffff';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 4) : ctx.rect(bx, by, bw, bh);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isShort ? '#ffbe00' : '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, cx, by + bh * 0.5 + 0.5);
+        ctx.restore();
+      }
+    }
   }
 
   // =========================================================================

@@ -7,6 +7,7 @@ const FONT = '"Bahnschrift SemiCondensed", "Arial Narrow", "Roboto Condensed", A
 
 // Smoothed per-display airspeed acceleration (kt/s) for 6-second Garmin magenta trend vector
 const iasTrendState = new Map<string, { lastIas: number; lastMs: number; rateKtPerSec: number }>();
+const altCaptureState = new Map<DisplayId, { targetFt: number; captured: boolean }>();
 
 function sampleIasRateKtPerSec(displayId: string, iasKt: number, nowMs: number): number {
   const prev = iasTrendState.get(displayId);
@@ -1051,13 +1052,44 @@ export function renderPfwCanvas(
   const aglFt = Math.max(0, t.radarAltFt);
 
   ctx.save();
-  // Selected Altitude rounded header (borderless dark pill)
-  drawRoundedRect(ctx, altX, tapeTop, altW, headerH, 6);
-  ctx.fillStyle = 'rgba(0, 10, 26, 0.80)';
-  ctx.fill();
+  // Authentic Garmin AXIS Altitude Alerter (1000-to-go cyan fill -> ±200ft capture -> >200ft amber deviation!)
+  let altAlertState: 'NORMAL' | 'APPROACH' | 'CAPTURED' | 'DEVIATION' = 'NORMAL';
+  if (!t.onGround) {
+    const selRounded = Math.round(bugs.selectedAltitudeFt);
+    const prevCap = altCaptureState.get(displayId);
+    const cap = prevCap && Math.abs(prevCap.targetFt - selRounded) < 50 ? prevCap : { targetFt: selRounded, captured: false };
+    const altErr = Math.abs(t.indicatedAltFt - selRounded);
+    if (altErr <= 200) {
+      cap.captured = true;
+      altAlertState = 'CAPTURED';
+    } else if (cap.captured && altErr > 200) {
+      altAlertState = 'DEVIATION';
+    } else if (!cap.captured && altErr <= 1000) {
+      altAlertState = 'APPROACH';
+    }
+    altCaptureState.set(displayId, cap);
+  }
 
-  // Cyan alt-bug icon on left of header
-  ctx.fillStyle = '#00ffff';
+  // Selected Altitude rounded header with Altitude Alerter state colors
+  drawRoundedRect(ctx, altX, tapeTop, altW, headerH, 6);
+  ctx.fillStyle =
+    altAlertState === 'APPROACH'
+      ? '#00e5ff'
+      : altAlertState === 'DEVIATION'
+        ? 'rgba(54, 34, 0, 0.92)'
+        : 'rgba(0, 10, 26, 0.80)';
+  ctx.fill();
+  if (altAlertState === 'DEVIATION' || altAlertState === 'CAPTURED') {
+    ctx.strokeStyle = altAlertState === 'DEVIATION' ? '#ffbe00' : '#00ffff';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+
+  const altHdrFg =
+    altAlertState === 'APPROACH' ? '#000000' : altAlertState === 'DEVIATION' ? '#ffbe00' : '#00ffff';
+
+  // Alt-bug icon on left of header
+  ctx.fillStyle = altHdrFg;
   ctx.beginPath();
   ctx.moveTo(altX + 5, tapeTop + 6);
   ctx.lineTo(altX + 12, tapeTop + 6);
@@ -1069,7 +1101,7 @@ export function renderPfwCanvas(
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#00ffff';
+  ctx.fillStyle = altHdrFg;
   ctx.font = `500 20px ${FONT}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';

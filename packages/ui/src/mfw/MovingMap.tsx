@@ -108,6 +108,7 @@ export function MovingMap({
     };
   }, []);
   const [showNexrad, setShowNexrad] = useState<boolean>(false);
+  const [showFuelRange, setShowFuelRange] = useState<boolean>(true);
   const [showTraffic, setShowTraffic] = useState<boolean>(true);
   const [basemap, setBasemap] = useState<'Topo' | 'Rel Terrain' | 'Dark'>('Topo');
   const [localMenuOpen, setLocalMenuOpen] = useState<boolean>(false);
@@ -172,6 +173,7 @@ export function MovingMap({
         panOffsetLat: panOffset.lat,
         panOffsetLon: panOffset.lon,
         showGlideRange,
+        showFuelRange: !compact && showFuelRange,
         showNexrad,
         showTraffic,
         selectedTarget: selected ?? highlightTarget,
@@ -179,7 +181,7 @@ export function MovingMap({
       () => setTileTick((n) => n + 1)
     );
     ctx.restore();
-  }, [state, world, topoCanvas, basemap, rangeNm, effectiveOrientation, panOffset, showGlideRange, showNexrad, showTraffic, selected, highlightTarget, tileTick, sizeTick, vsdOpen]);
+  }, [state, world, topoCanvas, basemap, rangeNm, effectiveOrientation, panOffset, showGlideRange, showFuelRange, showNexrad, showTraffic, selected, highlightTarget, tileTick, sizeTick, vsdOpen]);
 
   // Render Vertical Situation Display (VSD) when split drawer is open
   useEffect(() => {
@@ -486,7 +488,12 @@ export function MovingMap({
                   <button
                     type="button"
                     class="axis-menu-row focused"
-                    onClick={() => setShowNexrad((v) => !v)}
+                    onClick={() => {
+                      if (!showNexrad && !showFuelRange) setShowFuelRange(true);
+                      else if (!showNexrad && showFuelRange) setShowNexrad(true);
+                      else if (showNexrad && showFuelRange) setShowFuelRange(false);
+                      else setShowNexrad(false);
+                    }}
                   >
                     <span class="axis-menu-row-left">
                       <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
@@ -496,7 +503,15 @@ export function MovingMap({
                       </svg>
                       <span>Overlay</span>
                     </span>
-                    <span class="axis-menu-row-val">{showNexrad ? 'NEXRAD' : 'Off'}</span>
+                    <span class="axis-menu-row-val">
+                      {showNexrad && showFuelRange
+                        ? 'WX + Fuel'
+                        : showNexrad
+                          ? 'NEXRAD'
+                          : showFuelRange
+                            ? 'Fuel Rng'
+                            : 'Off'}
+                    </span>
                   </button>
                   <button
                     type="button"
