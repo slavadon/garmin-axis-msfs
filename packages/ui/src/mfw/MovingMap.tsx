@@ -84,6 +84,7 @@ export function MovingMap({
     return idx >= 0 ? idx : 4;
   });
   const [orientation, setOrientation] = useState<MapOrientation>('NORTH_UP');
+  const [autoNorthUp, setAutoNorthUp] = useState<boolean>(true);
   const [panOffset, setPanOffset] = useState<{ lat: number; lon: number }>({ lat: 0, lon: 0 });
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
   const [tileTick, setTileTick] = useState<number>(0);
@@ -127,6 +128,8 @@ export function MovingMap({
   };
 
   const rangeNm = ZOOM_STEPS[zoomIdx];
+  const effectiveOrientation: MapOrientation =
+    orientation === 'TRACK_UP' && autoNorthUp && rangeNm >= 30 ? 'NORTH_UP' : orientation;
 
   useEffect(() => {
     onRangeChange?.(rangeNm);
@@ -164,7 +167,7 @@ export function MovingMap({
       basemap === 'Topo' ? topoCanvas : null,
       {
         rangeNm,
-        orientation,
+        orientation: effectiveOrientation,
         panOffsetLat: panOffset.lat,
         panOffsetLon: panOffset.lon,
         showGlideRange,
@@ -175,7 +178,7 @@ export function MovingMap({
       () => setTileTick((n) => n + 1)
     );
     ctx.restore();
-  }, [state, world, topoCanvas, basemap, rangeNm, orientation, panOffset, showGlideRange, showNexrad, showTraffic, selected, highlightTarget, tileTick, sizeTick, vsdOpen]);
+  }, [state, world, topoCanvas, basemap, rangeNm, effectiveOrientation, panOffset, showGlideRange, showNexrad, showTraffic, selected, highlightTarget, tileTick, sizeTick, vsdOpen]);
 
   // Render Vertical Situation Display (VSD) when split drawer is open
   useEffect(() => {
@@ -226,7 +229,7 @@ export function MovingMap({
     const ringRadiusPx = Math.min(rect.width, rect.height) * 0.295;
     const pxPerNm = ringRadiusPx / Math.max(0.25, rangeNm);
     const effTrk = state.telemetry.groundSpeedKt >= 3 ? state.telemetry.trackTrueDeg : state.telemetry.headingTrueDeg;
-    const rotRad = (orientation === 'TRACK_UP' ? effTrk : 0) * (Math.PI / 180);
+    const rotRad = (effectiveOrientation === 'TRACK_UP' ? effTrk : 0) * (Math.PI / 180);
 
     const rx = -dx / pxPerNm;
     const ry = dy / pxPerNm;
@@ -279,7 +282,7 @@ export function MovingMap({
       const ringRadiusPx = Math.min(rect.width, rect.height) * 0.295;
       const pxPerNm = ringRadiusPx / Math.max(0.25, rangeNm);
       const effTrk = state.telemetry.groundSpeedKt >= 3 ? state.telemetry.trackTrueDeg : state.telemetry.headingTrueDeg;
-      const rotDeg = orientation === 'TRACK_UP' ? effTrk : 0;
+      const rotDeg = effectiveOrientation === 'TRACK_UP' ? effTrk : 0;
       const pos = mapScreenToLatLon(
         lx,
         ly,
@@ -368,7 +371,7 @@ export function MovingMap({
             N
           </text>
         </svg>
-        <span>{orientation === 'NORTH_UP' ? 'North' : 'Trk Up'}</span>
+        <span>{effectiveOrientation === 'NORTH_UP' ? 'North' : 'Trk Up'}</span>
       </button>
 
       {/* Bottom-Left Cursor / Recenter Button (Exact 11_map.png dark square!) */}
@@ -543,7 +546,16 @@ export function MovingMap({
                   <button
                     type="button"
                     class="axis-menu-row"
-                    onClick={() => setOrientation((o) => (o === 'NORTH_UP' ? 'TRACK_UP' : 'NORTH_UP'))}
+                    onClick={() => {
+                      if (orientation === 'NORTH_UP') {
+                        setOrientation('TRACK_UP');
+                        setAutoNorthUp(true);
+                      } else if (autoNorthUp) {
+                        setAutoNorthUp(false);
+                      } else {
+                        setOrientation('NORTH_UP');
+                      }
+                    }}
                   >
                     <span class="axis-menu-row-left">
                       <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
@@ -552,7 +564,9 @@ export function MovingMap({
                       </svg>
                       <span>Map Orientation</span>
                     </span>
-                    <span class="axis-menu-row-val">{orientation === 'NORTH_UP' ? 'North Up' : 'Track Up'}</span>
+                    <span class="axis-menu-row-val">
+                      {orientation === 'NORTH_UP' ? 'North Up' : autoNorthUp ? 'Trk (Auto N)' : 'Track Up'}
+                    </span>
                   </button>
                 </div>
 

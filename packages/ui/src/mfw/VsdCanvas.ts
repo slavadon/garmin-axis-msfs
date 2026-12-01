@@ -158,7 +158,7 @@ export function renderVsdCanvas(
   const bugs = state.bugs;
 
   const padL = 44;
-  const padR = 12;
+  const padR = 16;
   const padT = 18;
   const padB = 20;
   const plotW = Math.max(10, width - padL - padR);
@@ -233,6 +233,7 @@ export function renderVsdCanvas(
     ctx.stroke();
 
     ctx.fillStyle = '#9aa8bc';
+    ctx.textAlign = i === distTicks ? 'right' : i === 0 ? 'left' : 'center';
     ctx.fillText(i === 0 ? '0' : `${d.toFixed(d < 10 ? 1 : 0)}NM`, x, padT + plotH + 4);
   }
 
