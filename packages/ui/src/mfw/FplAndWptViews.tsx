@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type {
   AxisState,
   DisplayCommand,
@@ -2783,6 +2783,39 @@ export function DirectToModal({
   const t = state.telemetry;
   const searchResults = useNavSearch(world.httpBase, query, t.latDeg, t.lonDeg);
 
+  // Load persisted recent Direct-To waypoints (recomputing live bearing/distance!)
+  const storedRecents = useMemo(() => {
+    try {
+      const raw = window.localStorage?.getItem('axis_recent_wpts_v1');
+      if (!raw) return [];
+      const arr = JSON.parse(raw) as Array<{
+        ident: string;
+        name: string;
+        kind: FplWaypointInput['kind'];
+        lat: number;
+        lon: number;
+        elevFt?: number;
+        towered?: boolean;
+      }>;
+      if (!Array.isArray(arr)) return [];
+      const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+      return arr.slice(0, 12).map((w) => {
+        const dLat = (w.lat - t.latDeg) * 60;
+        const dLon = (w.lon - t.lonDeg) * 60 * cosLat;
+        const distNm = Number(Math.hypot(dLat, dLon).toFixed(1));
+        const brgDeg = Math.round(((Math.atan2(dLon, dLat) * 180) / Math.PI + 360) % 360);
+        return {
+          ...w,
+          distNm,
+          brgDeg,
+          city: w.elevFt !== undefined ? `Elev ${w.elevFt} FT` : '',
+        };
+      });
+    } catch {
+      return [];
+    }
+  }, [t.latDeg, t.lonDeg]);
+
   const candidates: Array<{
     ident: string;
     name: string;
@@ -2806,6 +2839,8 @@ export function DirectToModal({
           distNm: w.legDistNm ?? undefined,
           brgDeg: w.dtkDeg ?? undefined,
         }))
+      : tab === 'RECENT' && storedRecents.length > 0
+        ? storedRecents
       : tab === 'NRST' || tab === 'RECENT' || query.length === 0
         ? world.navdata.airports
             .filter((a) => a.type !== 'heliport')
@@ -2844,6 +2879,25 @@ export function DirectToModal({
 
   const activateDirectTo = () => {
     if (!target) return;
+    try {
+      const prevRaw = window.localStorage?.getItem('axis_recent_wpts_v1');
+      const prev = prevRaw ? (JSON.parse(prevRaw) as Array<{ ident: string }>) : [];
+      const next = [
+        {
+          ident: target.ident,
+          name: target.name,
+          kind: target.kind,
+          lat: target.lat,
+          lon: target.lon,
+          elevFt: target.elevFt,
+          towered: target.towered,
+        },
+        ...prev.filter((w) => w.ident !== target.ident),
+      ].slice(0, 12);
+      window.localStorage?.setItem('axis_recent_wpts_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
     const parsedCrs = courseStr.trim() !== '' ? Number(courseStr) : NaN;
     onCommand({
       type: 'FPL_DIRECT_TO',

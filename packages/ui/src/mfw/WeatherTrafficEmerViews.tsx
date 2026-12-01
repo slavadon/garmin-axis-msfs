@@ -59,6 +59,32 @@ export function WeatherAppView({
   const reports = world.weather ?? [];
   const activeMetar = reports.find((r) => r.icao === selectedIcao) ?? reports[0] ?? null;
 
+  // Build smooth offscreen water mask once per DEM update (eliminates chunky block pixels on Weather map!)
+  const waterMaskCanvas = useMemo(() => {
+    const grid = world.terrain;
+    if (typeof document === 'undefined' || !grid || grid.rows < 2 || grid.cols < 2) return null;
+    const c = document.createElement('canvas');
+    c.width = grid.cols;
+    c.height = grid.rows;
+    const wCtx = c.getContext('2d');
+    if (!wCtx) return null;
+    const img = wCtx.createImageData(grid.cols, grid.rows);
+    for (let i = 0; i < grid.rows * grid.cols; i++) {
+      const elev = grid.elevFt[i] ?? 500;
+      const p = i * 4;
+      if (elev <= 0.5) {
+        img.data[p] = 8;
+        img.data[p + 1] = 28;
+        img.data[p + 2] = 112;
+        img.data[p + 3] = 255;
+      } else {
+        img.data[p + 3] = 0;
+      }
+    }
+    wCtx.putImageData(img, 0, 0);
+    return c;
+  }, [world.terrain]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -113,42 +139,39 @@ export function WeatherAppView({
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, w, h);
 
-    // Deep navy water bodies (#020a5c) derived from DEM grid (elev <= 3 ft MSL)
+    // Smooth bilinear deep navy water bodies derived from DEM grid (elev <= 0.5 ft MSL)
     const grid = world.terrain;
-    if (grid && grid.rows > 1 && grid.cols > 1) {
-      const dLat = (grid.latMax - grid.latMin) / (grid.rows - 1);
-      const dLon = (grid.lonMax - grid.lonMin) / (grid.cols - 1);
-      ctx.fillStyle = '#030c68';
-      for (let r = 0; r < grid.rows - 1; r++) {
-        const lat = grid.latMax - r * dLat;
-        const p0 = project(lat, grid.lonMin);
-        const p1 = project(lat - dLat, grid.lonMax);
-        if (p1.y < -20 || p0.y > h + 20) continue;
-        const cellH = Math.max(2, Math.ceil(p1.y - p0.y) + 1);
-        for (let c = 0; c < grid.cols - 1; c++) {
-          const elev = grid.elevFt[r * grid.cols + c] ?? 500;
-          if (elev <= 4) {
-            const lon = grid.lonMin + c * dLon;
-            const px = cx + (lon - ownLon) * 60 * cosLat * pxPerNm;
-            const cellW = Math.max(2, Math.ceil(dLon * 60 * cosLat * pxPerNm) + 1);
-            if (px + cellW < 0 || px > w) continue;
-            ctx.fillRect(px, p0.y, cellW, cellH);
-          }
-        }
-      }
+    if (grid && waterMaskCanvas) {
+      const tl = project(grid.latMax, grid.lonMin);
+      const br = project(grid.latMin, grid.lonMax);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(waterMaskCanvas, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+      ctx.restore();
     }
 
-    // NEXRAD Radar precipitation cells (if enabled)
+    // Soft organic NEXRAD Radar precipitation cells (green light -> yellow moderate -> red heavy)
     if (showRadar) {
       const cells = [
-        { dLat: 0.24, dLon: 0.34, wNm: 7, hNm: 5, col: 'rgba(85, 58, 72, 0.55)' },
-        { dLat: 0.21, dLon: 0.31, wNm: 4.5, hNm: 3.5, col: 'rgba(54, 128, 54, 0.58)' },
-        { dLat: -0.28, dLon: -0.35, wNm: 5.5, hNm: 4, col: 'rgba(38, 118, 44, 0.45)' },
+        { dLat: 0.23, dLon: 0.33, rxNm: 6.5, ryNm: 4.2, rot: -0.35, inner: 'rgba(210, 195, 25, 0.52)', mid: 'rgba(42, 165, 48, 0.52)' },
+        { dLat: -0.26, dLon: -0.33, rxNm: 5.5, ryNm: 3.6, rot: 0.25, inner: 'rgba(54, 175, 58, 0.48)', mid: 'rgba(28, 125, 38, 0.36)' },
       ];
       for (const cell of cells) {
         const p = project(ownLat + cell.dLat, ownLon + cell.dLon);
-        ctx.fillStyle = cell.col;
-        ctx.fillRect(p.x - cell.wNm * pxPerNm * 0.5, p.y - cell.hNm * pxPerNm * 0.5, cell.wNm * pxPerNm, cell.hNm * pxPerNm);
+        const rx = Math.max(12, cell.rxNm * pxPerNm);
+        const ry = Math.max(9, cell.ryNm * pxPerNm);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(cell.rot);
+        const grad = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+        grad.addColorStop(0, cell.inner);
+        grad.addColorStop(0.55, cell.mid);
+        grad.addColorStop(1, 'rgba(20, 90, 28, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
     }
 
@@ -362,6 +385,7 @@ export function WeatherAppView({
     state.flightPlan.waypoints,
     state.flightPlan.activeLegIndex,
     world.terrain,
+    waterMaskCanvas,
     world.navdata.airports,
     reports,
     rangeNm,
@@ -717,14 +741,32 @@ export function TrafficAppView({
 
   const rawTargets = world.traffic ?? [];
   const targets = useMemo(() => {
-    return rawTargets.filter((tf) => {
+    const filtered = rawTargets.filter((tf) => {
       const relFt = tf.relAltHundreds * 100;
       if (altRange === 'Normal') return relFt >= -2700 && relFt <= 2700;
       if (altRange === 'Above') return relFt >= -2700 && relFt <= 9900;
       if (altRange === 'Below') return relFt >= -9900 && relFt <= 2700;
       return true;
     });
-  }, [rawTargets, altRange]);
+    if (!groupSimilar || filtered.length <= 1) {
+      return filtered.map((tf) => ({ ...tf, groupCount: 1 }));
+    }
+    const grouped: Array<(typeof filtered)[number] & { groupCount: number }> = [];
+    for (const tf of filtered) {
+      const match = grouped.find((g) => {
+        const dLat = (tf.lat - g.lat) * 60;
+        const dLon = (tf.lon - g.lon) * 60 * Math.cos(tf.lat * DEG2RAD);
+        return Math.hypot(dLat, dLon) <= 0.8 && Math.abs(tf.altFt - g.altFt) <= 500;
+      });
+      if (match) {
+        match.groupCount += 1;
+        if (tf.threat === 'TA') match.threat = 'TA';
+      } else {
+        grouped.push({ ...tf, groupCount: 1 });
+      }
+    }
+    return grouped;
+  }, [rawTargets, altRange, groupSimilar]);
   const selectedTarget = selectedIdx >= 0 && selectedIdx < targets.length ? targets[selectedIdx] : null;
   const [sizeTick, setSizeTick] = useState(0);
 
@@ -925,6 +967,11 @@ export function TrafficAppView({
         ctx.font = `500 11px ${FONT}`;
         ctx.fillStyle = '#cfd4dc';
         ctx.fillText(tf.callsign, tx, ty + 20);
+      }
+      if (tf.groupCount > 1) {
+        ctx.font = `700 10.5px ${FONT}`;
+        ctx.fillStyle = '#00ffff';
+        ctx.fillText(`×${tf.groupCount}`, tx + 16, ty + 4);
       }
     });
 
