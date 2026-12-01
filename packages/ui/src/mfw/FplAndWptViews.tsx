@@ -218,8 +218,30 @@ export function FplAppView({
   const [recentIdents, setRecentIdents] = useState<string[]>([]);
   const [localProcOpen, setLocalProcOpen] = useState(false);
   const [localFplMenuOpen, setLocalFplMenuOpen] = useState(false);
+  const [fplCatalogOpen, setFplCatalogOpen] = useState(false);
+  const [fplCatalog, setFplCatalog] = useState<
+    Array<{ id: string; name: string; waypoints: FplWaypointInput[]; savedAtMs: number }>
+  >(() => {
+    try {
+      const raw = window.localStorage?.getItem('axis_fpl_catalog_v1');
+      return raw ? (JSON.parse(raw) as Array<{ id: string; name: string; waypoints: FplWaypointInput[]; savedAtMs: number }>) : [];
+    } catch {
+      return [];
+    }
+  });
+  const saveCatalogList = (
+    next: Array<{ id: string; name: string; waypoints: FplWaypointInput[]; savedAtMs: number }>
+  ) => {
+    setFplCatalog(next);
+    try {
+      window.localStorage?.setItem('axis_fpl_catalog_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [procSubView, setProcSubView] = useState<'LANDING' | 'PICK'>('LANDING');
   const [insetType, setInsetType] = useState<'Map' | 'Off'>('Map');
+  const [fplDataField, setFplDataField] = useState<'CUM' | 'ETE' | 'FUEL'>('CUM');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [wptOptsUid, setWptOptsUid] = useState<string | null>(null);
@@ -240,6 +262,7 @@ export function FplAppView({
   };
   const closeFplMenu = () => {
     setLocalFplMenuOpen(false);
+    setFplCatalogOpen(false);
     onExternalMenuClose?.();
   };
   const closeAddModal = () => {
@@ -450,7 +473,9 @@ export function FplAppView({
         </span>
         <span style={{ textAlign: 'center' }}>ALT</span>
         <span style={{ textAlign: 'center' }}>DTK / DIS</span>
-        <span style={{ textAlign: 'right' }}>DIS (CUM)</span>
+        <span style={{ textAlign: 'right' }}>
+          {fplDataField === 'CUM' ? 'DIS (CUM)' : fplDataField === 'ETE' ? 'ETE (CUM)' : 'FUEL REM'}
+        </span>
       </div>
 
       {/* Active Hold Banner with 1-tap Exit Hold */}
@@ -741,24 +766,55 @@ export function FplAppView({
                 ) : null}
               </div>
 
-              {/* Col 4: Plain Floating DIS (CUM) Text (NO card wrapper — exact 07_fpl.png!) */}
-              <div
-                style={{
-                  textAlign: 'right',
-                  fontSize: '19px',
-                  fontWeight: 500,
-                  color: isActive ? '#ff75ff' : '#ffffff',
-                  whiteSpace: 'nowrap',
-                  minWidth: 0,
-                }}
-              >
-                {showLegNumbers && wp.cumDistNm !== null && (idx > 0 || wp.cumDistNm > 0) ? (
-                  <>
-                    {wp.cumDistNm >= 100 ? Math.round(wp.cumDistNm) : wp.cumDistNm.toFixed(1)}
-                    <span style={{ fontSize: '12px' }}>NM</span>
-                  </>
-                ) : null}
-              </div>
+              {/* Col 4: Configurable Flight Plan Data Field (DIS (CUM) | ETE (CUM) | FUEL REM) */}
+              {(() => {
+                const showCol4 = showLegNumbers && wp.cumDistNm !== null && (idx > 0 || wp.cumDistNm > 0);
+                if (!showCol4 || wp.cumDistNm === null) {
+                  return <div style={{ textAlign: 'right', minWidth: 0 }} />;
+                }
+                const estGs = Math.max(t.groundSpeedKt, 95);
+                const cumHours = wp.cumDistNm / estGs;
+                const totalMin = Math.round(cumHours * 60);
+                const eteStr =
+                  totalMin >= 60
+                    ? `${Math.floor(totalMin / 60)}+${String(totalMin % 60).padStart(2, '0')}`
+                    : `${String(totalMin).padStart(2, '0')}m`;
+                const totalFuel = t.engine.fuelLeftGal + t.engine.fuelRightGal;
+                const estBurn = Math.max(t.engine.fuelFlowGph, 8.5);
+                const fuelRem = totalFuel - cumHours * estBurn;
+                const col4Color =
+                  fplDataField === 'FUEL' && fuelRem < 8
+                    ? '#ffd400'
+                    : isActive
+                      ? '#ff75ff'
+                      : '#ffffff';
+                return (
+                  <div
+                    style={{
+                      textAlign: 'right',
+                      fontSize: '19px',
+                      fontWeight: 500,
+                      color: col4Color,
+                      whiteSpace: 'nowrap',
+                      minWidth: 0,
+                    }}
+                  >
+                    {fplDataField === 'CUM' ? (
+                      <>
+                        {wp.cumDistNm >= 100 ? Math.round(wp.cumDistNm) : wp.cumDistNm.toFixed(1)}
+                        <span style={{ fontSize: '12px' }}>NM</span>
+                      </>
+                    ) : fplDataField === 'ETE' ? (
+                      eteStr
+                    ) : (
+                      <>
+                        {Math.max(0, fuelRem).toFixed(1)}
+                        <span style={{ fontSize: '11px' }}>GAL</span>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           );
         })}
@@ -1489,15 +1545,83 @@ export function FplAppView({
             onClick={(e) => e.stopPropagation()}
           >
             <div class="axis-modal-topbar">
-              <button type="button" class="axis-modal-back-btn" onClick={closeFplMenu}>
+              <button
+                type="button"
+                class="axis-modal-back-btn"
+                onClick={() => (fplCatalogOpen ? setFplCatalogOpen(false) : closeFplMenu())}
+              >
                 <svg width="24" height="20" viewBox="0 0 24 20">
                   <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
                 </svg>
               </button>
-              <span class="axis-modal-title">Flight Plan Menu</span>
+              <span class="axis-modal-title">{fplCatalogOpen ? 'Flight Plan Catalog' : 'Flight Plan Menu'}</span>
               <span style={{ width: '26px' }} />
             </div>
 
+            {fplCatalogOpen ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, overflowY: 'auto' }}>
+                {fplCatalog.length === 0 ? (
+                  <div class="axis-card" style={{ padding: '14px', fontSize: '14px', color: '#aeb5c0', textAlign: 'center' }}>
+                    No stored flight plans yet. Build a route and tap &ldquo;Store Flight Plan&rdquo; to save it here.
+                  </div>
+                ) : (
+                  fplCatalog.map((entry) => (
+                    <div
+                      key={entry.id}
+                      class="axis-card"
+                      style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '10px 12px' }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                        <span style={{ fontSize: '17px', fontWeight: 600, color: '#00ffff' }}>{entry.name}</span>
+                        <span style={{ fontSize: '12px', color: '#9ea5b0' }}>{entry.waypoints.length} WPTs</span>
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#cfd4dc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {entry.waypoints.map((w) => w.ident).join(' → ')}
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          class="axis-pill-btn cyan-outline"
+                          style={{ flex: 1, height: '36px', fontSize: '13px', fontWeight: 600 }}
+                          onClick={() => {
+                            onCommand({ type: 'FPL_CLEAR' });
+                            for (const wp of entry.waypoints) {
+                              onCommand({ type: 'FPL_APPEND_WAYPOINT', waypoint: wp });
+                            }
+                            closeFplMenu();
+                          }}
+                        >
+                          Load
+                        </button>
+                        <button
+                          type="button"
+                          class="axis-pill-btn"
+                          style={{ flex: 1, height: '36px', fontSize: '13px' }}
+                          onClick={() => {
+                            onCommand({ type: 'FPL_CLEAR' });
+                            for (const wp of [...entry.waypoints].reverse()) {
+                              onCommand({ type: 'FPL_APPEND_WAYPOINT', waypoint: wp });
+                            }
+                            closeFplMenu();
+                          }}
+                        >
+                          Invert &amp; Load
+                        </button>
+                        <button
+                          type="button"
+                          class="axis-pill-btn"
+                          style={{ width: '38px', height: '36px', padding: 0, fontSize: '13px', color: '#ff6b6b' }}
+                          onClick={() => saveCatalogList(fplCatalog.filter((c) => c.id !== entry.id))}
+                          title="Delete saved route"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : (
             <div class="axis-menu-stack" style={{ overflowY: 'auto', flex: 1 }}>
               <div class="axis-menu-group">
                 <button
@@ -1539,8 +1663,28 @@ export function FplAppView({
                 <button
                   type="button"
                   class="axis-menu-row"
-                  style={{ opacity: 0.6 }}
-                  onClick={closeFplMenu}
+                  style={{ opacity: fpl.waypoints.length < 2 ? 0.5 : 1 }}
+                  onClick={() => {
+                    if (fpl.waypoints.length >= 2) {
+                      const first = fpl.waypoints[0].ident;
+                      const last = fpl.waypoints[fpl.waypoints.length - 1].ident;
+                      const name = `${first} / ${last}`;
+                      const wpts: FplWaypointInput[] = fpl.waypoints.map((w) => ({
+                        ident: w.ident,
+                        name: w.name,
+                        kind: w.kind,
+                        lat: w.lat,
+                        lon: w.lon,
+                        elevFt: w.elevFt,
+                      }));
+                      const next = [
+                        { id: `${Date.now()}`, name, waypoints: wpts, savedAtMs: Date.now() },
+                        ...fplCatalog.filter((c) => c.name !== name),
+                      ].slice(0, 15);
+                      saveCatalogList(next);
+                      setFplCatalogOpen(true);
+                    }
+                  }}
                 >
                   <span class="axis-menu-row-left">
                     <svg width="20" height="20" viewBox="0 0 24 24">
@@ -1550,7 +1694,7 @@ export function FplAppView({
                     <span>Store Flight Plan</span>
                   </span>
                 </button>
-                <button type="button" class="axis-menu-row" onClick={closeFplMenu}>
+                <button type="button" class="axis-menu-row" onClick={() => setFplCatalogOpen(true)}>
                   <span class="axis-menu-row-left">
                     <svg width="20" height="20" viewBox="0 0 24 24">
                       <rect x="5" y="3" width="14" height="18" rx="2" fill="#d0d6df" />
@@ -1558,6 +1702,7 @@ export function FplAppView({
                     </svg>
                     <span>Flight Plan Catalog</span>
                   </span>
+                  {fplCatalog.length > 0 && <span class="axis-menu-row-val">{fplCatalog.length}</span>}
                 </button>
               </div>
 
@@ -1609,12 +1754,21 @@ export function FplAppView({
                     <span>VNAV Defaults</span>
                   </span>
                 </button>
-                <button type="button" class="axis-menu-row" onClick={closeFplMenu}>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() =>
+                    setFplDataField((f) => (f === 'CUM' ? 'ETE' : f === 'ETE' ? 'FUEL' : 'CUM'))
+                  }
+                >
                   <span class="axis-menu-row-left">
                     <svg width="20" height="20" viewBox="0 0 24 24">
                       <path d="M5 19l2-6L16 4l4 4-9 9-6 2z" fill="#3aa8ff" />
                     </svg>
                     <span>Edit Data Fields</span>
+                  </span>
+                  <span class="axis-menu-row-val">
+                    {fplDataField === 'CUM' ? 'DIS (CUM)' : fplDataField === 'ETE' ? 'ETE (CUM)' : 'FUEL REM'}
                   </span>
                 </button>
               </div>
@@ -1663,6 +1817,7 @@ export function FplAppView({
                 )}
               </div>
             </div>
+            )}
           </div>
         </div>
       )}

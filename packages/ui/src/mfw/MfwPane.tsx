@@ -1763,6 +1763,19 @@ export function MfwPane({
                       {pfwPrefs?.fdStyle === 'DUAL' ? 'Dual Cue' : 'Single Cue'}
                     </span>
                   </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() =>
+                      onUpdatePfwPrefs?.({ hdgRef: pfwPrefs?.hdgRef === 'TRUE' ? 'MAG' : 'TRUE' })
+                    }
+                  >
+                    <span>Heading Reference</span>
+                    <span class="axis-menu-row-val">
+                      {pfwPrefs?.hdgRef === 'TRUE' ? 'True (°T)' : 'Magnetic'}
+                    </span>
+                  </button>
                 </div>
               </div>
             )}

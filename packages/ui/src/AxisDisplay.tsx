@@ -505,12 +505,13 @@ export function AxisDisplay({
           altMeters: Boolean(parsed.altMeters),
           baroUnits: parsed.baroUnits === 'HPA' ? 'HPA' : 'IN',
           fdStyle: parsed.fdStyle === 'DUAL' ? 'DUAL' : 'SINGLE',
+          hdgRef: parsed.hdgRef === 'TRUE' ? 'TRUE' : 'MAG',
         };
       }
     } catch {
       // ignore storage errors in Coherent GT
     }
-    return { altMeters: false, baroUnits: 'IN', fdStyle: 'SINGLE' };
+    return { altMeters: false, baroUnits: 'IN', fdStyle: 'SINGLE', hdgRef: 'MAG' };
   });
 
   const updatePfwPrefs = (patch: Partial<PfwDisplayPrefs>) => {
@@ -556,7 +557,9 @@ export function AxisDisplay({
   // Effective display state (identical to live state unless ?auditState / ?auditScreen=full_pfd is active)
   const effectiveState = applyAuditOverrides(state, auditScreen, auditState, displayId);
   const effectivePfwPrefs: PfwDisplayPrefs =
-    auditState === 'metric' ? { altMeters: true, baroUnits: 'HPA', fdStyle: 'DUAL' } : pfwPrefs;
+    auditState === 'metric'
+      ? { altMeters: true, baroUnits: 'HPA', fdStyle: 'DUAL', hdgRef: 'TRUE' }
+      : pfwPrefs;
 
   // Keep latest refs synchronized for the 60fps Canvas 2D loop
   latestStateRef.current = effectiveState;

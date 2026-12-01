@@ -163,6 +163,7 @@ export interface PfwDisplayPrefs {
   altMeters: boolean;
   baroUnits: 'IN' | 'HPA';
   fdStyle: 'SINGLE' | 'DUAL';
+  hdgRef?: 'MAG' | 'TRUE';
 }
 
 export function renderPfwCanvas(
@@ -1743,9 +1744,11 @@ export function renderPfwCanvas(
   ctx.arc(0, 0, innerR, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Rotating compass card
+  // Rotating compass card (Magnetic default, or True North when hdgRef === 'TRUE' per GUID-1E43D65A!)
+  const useTrueHdg = displayPrefs?.hdgRef === 'TRUE';
+  const activeHdgDeg = useTrueHdg ? t.headingTrueDeg : t.headingMagDeg;
   ctx.save();
-  ctx.rotate(-t.headingMagDeg * DEG2RAD);
+  ctx.rotate(-activeHdgDeg * DEG2RAD);
 
   for (let deg = 0; deg < 360; deg += 5) {
     const rad = (deg - 90) * DEG2RAD;
@@ -2021,10 +2024,18 @@ export function renderPfwCanvas(
   ctx.stroke();
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = `500 28px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`${padHeading(t.headingMagDeg)}°`, cx, hdgBoxTop + hdgBoxH * 0.5 + 1);
+  if (useTrueHdg) {
+    // Exact Horizontal_Situation_Indicator__GUID-1E43D65A: "056°T" with compact T suffix!
+    ctx.font = `500 25px ${FONT}`;
+    ctx.fillText(`${padHeading(activeHdgDeg)}°`, cx - 6, hdgBoxTop + hdgBoxH * 0.5 + 1);
+    ctx.font = `600 14px ${FONT}`;
+    ctx.fillText('T', cx + 27, hdgBoxTop + hdgBoxH * 0.5 + 4);
+  } else {
+    ctx.font = `500 28px ${FONT}`;
+    ctx.fillText(`${padHeading(activeHdgDeg)}°`, cx, hdgBoxTop + hdgBoxH * 0.5 + 1);
+  }
 
   // Flanking Rounded Semi-Transparent Corner Pills tucked cleanly beside 346° box (Exact 11_map.png!)
   const pillW = isNarrowPfd ? 54 : 68;
