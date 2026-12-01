@@ -78,6 +78,25 @@ export function MovingMap({
   const [panOffset, setPanOffset] = useState<{ lat: number; lon: number }>({ lat: 0, lon: 0 });
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
   const [tileTick, setTileTick] = useState<number>(0);
+  const [sizeTick, setSizeTick] = useState<number>(0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const bump = () => setSizeTick((n) => n + 1);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(bump);
+      ro.observe(canvas);
+    }
+    window.addEventListener('resize', bump);
+    const raf = requestAnimationFrame(bump);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', bump);
+      ro?.disconnect();
+    };
+  }, []);
   const [showNexrad, setShowNexrad] = useState<boolean>(false);
   const [showTraffic, setShowTraffic] = useState<boolean>(true);
   const [basemap, setBasemap] = useState<'Topo' | 'Dark'>('Topo');
@@ -147,7 +166,7 @@ export function MovingMap({
       () => setTileTick((n) => n + 1)
     );
     ctx.restore();
-  }, [state, world, topoCanvas, basemap, rangeNm, orientation, panOffset, showGlideRange, showNexrad, showTraffic, selected, tileTick, vsdOpen]);
+  }, [state, world, topoCanvas, basemap, rangeNm, orientation, panOffset, showGlideRange, showNexrad, showTraffic, selected, tileTick, sizeTick, vsdOpen]);
 
   // Render Vertical Situation Display (VSD) when split drawer is open
   useEffect(() => {
@@ -164,11 +183,11 @@ export function MovingMap({
     }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.save();
-    ctx.scale(dpr, dpr);
     renderVsdCanvas(ctx, rect.width, rect.height, state, world, rangeNm);
     ctx.restore();
-  }, [vsdOpen, compact, state, world, rangeNm]);
+  }, [vsdOpen, compact, state, world, rangeNm, sizeTick]);
 
   const stepZoom = (delta: number) => {
     setZoomIdx((prev) => Math.max(0, Math.min(ZOOM_STEPS.length - 1, prev + delta)));

@@ -44,27 +44,30 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: '3px',
-            width: '92px',
-            height: '62px',
+            gap: '4px',
+            width: '96px',
+            height: '72px',
             borderRadius: '10px 10px 0 0',
-            border: tab === 'MAIN' ? '2px solid #23a8ff' : '1px solid #353940',
-            borderBottom: tab === 'MAIN' ? '2px solid #040507' : '1px solid #23a8ff',
+            border: tab === 'MAIN' ? '2px solid #00ffff' : '1px solid #353940',
+            borderBottom: tab === 'MAIN' ? '2px solid #040507' : '1px solid #2870e8',
             background:
               tab === 'MAIN'
-                ? 'linear-gradient(180deg, #1676d2 0%, #0e3f73 55%, #06090e 100%)'
+                ? 'linear-gradient(180deg, #1f64d6 0%, #124090 70%, #091d42 100%)'
                 : 'linear-gradient(180deg, #2a2d32 0%, #17191c 100%)',
-            color: tab === 'MAIN' ? '#ffffff' : '#b2b8c2',
-            fontSize: '13px',
-            fontWeight: 700,
+            color: tab === 'MAIN' ? '#ffffff' : '#cfd4dc',
+            fontSize: '17px',
+            fontWeight: 500,
             cursor: 'pointer',
           }}
         >
-          <svg width="26" height="22" viewBox="0 0 24 20">
-            <rect x="2" y="2" width="4" height="10" fill="currentColor" />
-            <rect x="8" y="4" width="4" height="12" fill="currentColor" />
-            <rect x="14" y="2" width="4" height="14" fill="currentColor" />
-            <rect x="20" y="5" width="3" height="8" fill="currentColor" />
+          <svg width="28" height="24" viewBox="0 0 24 24">
+            <rect x="9.5" y="3" width="5" height="18" rx="1.2" fill="currentColor" />
+            <rect x="2.5" y="5" width="5.5" height="3.4" rx="0.8" fill="currentColor" />
+            <rect x="2.5" y="10.2" width="5.5" height="3.4" rx="0.8" fill="currentColor" />
+            <rect x="2.5" y="15.4" width="5.5" height="3.4" rx="0.8" fill="currentColor" />
+            <rect x="16" y="5" width="5.5" height="3.4" rx="0.8" fill="currentColor" />
+            <rect x="16" y="10.2" width="5.5" height="3.4" rx="0.8" fill="currentColor" />
+            <rect x="16" y="15.4" width="5.5" height="3.4" rx="0.8" fill="currentColor" />
           </svg>
           <span>Main</span>
         </button>
@@ -77,27 +80,27 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: '3px',
-            width: '92px',
-            height: '62px',
+            gap: '4px',
+            width: '96px',
+            height: '72px',
             borderRadius: '10px 10px 0 0',
-            border: tab === 'FUEL' ? '2px solid #23a8ff' : '1px solid #353940',
-            borderBottom: tab === 'FUEL' ? '2px solid #040507' : '1px solid #23a8ff',
+            border: tab === 'FUEL' ? '2px solid #00ffff' : '1px solid #353940',
+            borderBottom: tab === 'FUEL' ? '2px solid #040507' : '1px solid #2870e8',
             background:
               tab === 'FUEL'
-                ? 'linear-gradient(180deg, #1676d2 0%, #0e3f73 55%, #06090e 100%)'
+                ? 'linear-gradient(180deg, #1f64d6 0%, #124090 70%, #091d42 100%)'
                 : 'linear-gradient(180deg, #2a2d32 0%, #17191c 100%)',
-            color: tab === 'FUEL' ? '#ffffff' : '#b2b8c2',
-            fontSize: '13px',
-            fontWeight: 700,
+            color: tab === 'FUEL' ? '#ffffff' : '#cfd4dc',
+            fontSize: '17px',
+            fontWeight: 500,
             cursor: 'pointer',
           }}
         >
-          <svg width="24" height="20" viewBox="0 0 24 20">
-            <rect x="4" y="2" width="7" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6" />
-            <rect x="13" y="2" width="7" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6" />
-            <line x1="6" y1="8" x2="9" y2="8" stroke="currentColor" stroke-width="1.4" />
-            <line x1="15" y1="8" x2="18" y2="8" stroke="currentColor" stroke-width="1.4" />
+          <svg width="26" height="24" viewBox="0 0 24 22">
+            <rect x="3" y="2" width="7.5" height="18" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <rect x="13.5" y="2" width="7.5" height="18" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <line x1="5" y1="9" x2="8.5" y2="9" stroke="currentColor" stroke-width="1.6" />
+            <line x1="15.5" y1="9" x2="19" y2="9" stroke="currentColor" stroke-width="1.6" />
           </svg>
           <span>Fuel</span>
         </button>
@@ -156,17 +159,19 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                       ? 'linear-gradient(180deg, #1b598a 0%, #0e3252 100%)'
                       : 'linear-gradient(180deg, #2d3138 0%, #181a1f 100%)',
                     border: isLean ? '1.5px solid #00ffff' : '1px solid #484f58',
-                    borderRadius: '8px',
-                    padding: '6px 16px',
+                    borderRadius: '9px',
+                    padding: '8px 18px',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
+                    justifyContent: 'center',
                     cursor: 'pointer',
-                    minWidth: '104px',
+                    minWidth: '110px',
+                    height: '62px',
                   }}
                 >
-                  <span style={{ fontSize: '11px', color: '#c4cad4', fontWeight: 600 }}>Mode</span>
-                  <span style={{ fontSize: '17px', color: '#00ffff', fontWeight: 700, lineHeight: 1.15 }}>
+                  <span style={{ fontSize: '14px', color: '#cfd4dc', fontWeight: 500 }}>Mode</span>
+                  <span style={{ fontSize: '21px', color: '#00ffff', fontWeight: 500, lineHeight: 1.1 }}>
                     {isLean ? 'Lean' : 'Monitor'}
                   </span>
                 </button>
@@ -175,7 +180,7 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                   <button
                     type="button"
                     class="axis-pill-btn"
-                    style={{ padding: '6px 10px', fontSize: '11.5px' }}
+                    style={{ height: '62px', padding: '0 16px', fontSize: '18px', fontWeight: 500 }}
                     onClick={() => onCommand({ type: 'EIS_RESET_LEAN' })}
                   >
                     Reset
@@ -186,16 +191,16 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                   style={{
                     display: 'grid',
                     gridTemplateColumns: 'auto 68px',
-                    rowGap: '4px',
-                    columnGap: '40px',
-                    fontSize: '13.5px',
-                    fontWeight: 700,
+                    rowGap: '6px',
+                    columnGap: '48px',
+                    fontSize: '17px',
+                    fontWeight: 500,
                     marginLeft: '12px',
                   }}
                 >
-                  <span style={{ color: '#cfd4dc', fontWeight: 600 }}>CHTΔ°F</span>
+                  <span style={{ color: '#cfd4dc', fontWeight: 500 }}>CHTΔ°F</span>
                   <span style={{ color: '#27db27', textAlign: 'right' }}>{eis.chtSpreadF}</span>
-                  <span style={{ color: '#cfd4dc', fontWeight: 600 }}>EGTΔ°F</span>
+                  <span style={{ color: '#cfd4dc', fontWeight: 500 }}>EGTΔ°F</span>
                   <span style={{ color: '#38ccff', textAlign: 'right' }}>{eis.egtSpreadF}</span>
                 </div>
 
@@ -252,10 +257,10 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                           <span
                             style={{
                               display: 'inline-block',
-                              padding: '0 4px',
+                              padding: '0 6px',
                               borderRadius: '2px',
-                              fontSize: '12px',
-                              fontWeight: 800,
+                              fontSize: '17px',
+                              fontWeight: 600,
                               background: isHot ? '#27db27' : 'transparent',
                               color: isHot ? '#000000' : '#27db27',
                             }}
@@ -312,14 +317,14 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                               position: 'relative',
                             }}
                           >
-                            {/* Redline & Yellow Caution Ticks above each bar */}
+                            {/* Individual per-cylinder Redline & Yellow Caution Ticks (Exact 04_eis.png!) */}
                             <div
                               style={{
                                 position: 'absolute',
                                 top: '10%',
-                                left: '8%',
-                                right: '8%',
-                                height: '2px',
+                                left: '16%',
+                                right: '16%',
+                                height: '2.5px',
                                 background: '#ff2b2b',
                               }}
                             />
@@ -327,9 +332,9 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                               style={{
                                 position: 'absolute',
                                 top: '28%',
-                                left: '8%',
-                                right: '8%',
-                                height: '2px',
+                                left: '16%',
+                                right: '16%',
+                                height: '2.5px',
                                 background: '#ffd000',
                               }}
                             />
@@ -397,8 +402,8 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                                 bottom: '2px',
                                 left: '50%',
                                 transform: 'translateX(-50%)',
-                                fontSize: '11px',
-                                fontWeight: 800,
+                                fontSize: '15px',
+                                fontWeight: 600,
                                 color: '#ffffff',
                                 textShadow: '0 1px 2px #000',
                               }}

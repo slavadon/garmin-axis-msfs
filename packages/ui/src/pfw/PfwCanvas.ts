@@ -5,6 +5,29 @@ import { renderSvtLayer } from './SvtRenderer.js';
 const DEG2RAD = Math.PI / 180;
 const FONT = '"Bahnschrift SemiCondensed", "Arial Narrow", "Roboto Condensed", Arial, sans-serif';
 
+// Smoothed per-display airspeed acceleration (kt/s) for 6-second Garmin magenta trend vector
+const iasTrendState = new Map<string, { lastIas: number; lastMs: number; rateKtPerSec: number }>();
+
+function sampleIasRateKtPerSec(displayId: string, iasKt: number, nowMs: number): number {
+  const prev = iasTrendState.get(displayId);
+  if (!prev) {
+    iasTrendState.set(displayId, { lastIas: iasKt, lastMs: nowMs, rateKtPerSec: 0 });
+    return 0;
+  }
+  const dtSec = (nowMs - prev.lastMs) / 1000;
+  if (dtSec >= 0.04 && dtSec <= 1.5) {
+    const inst = (iasKt - prev.lastIas) / dtSec;
+    prev.rateKtPerSec = prev.rateKtPerSec * 0.82 + Math.max(-15, Math.min(15, inst)) * 0.18;
+    prev.lastIas = iasKt;
+    prev.lastMs = nowMs;
+  } else if (dtSec > 1.5) {
+    prev.lastIas = iasKt;
+    prev.lastMs = nowMs;
+    prev.rateKtPerSec = 0;
+  }
+  return prev.rateKtPerSec;
+}
+
 function padHeading(deg: number): string {
   const n = ((Math.round(deg) % 360) + 360) % 360;
   const display = n === 0 ? 360 : n;
@@ -120,9 +143,14 @@ export function renderPfwCanvas(
     renderSvtLayer(ctx, width, height, cx, adiCy, pxPerDegPitch, t, world);
   }
 
-  // Exact 1:1 Trainer calibration measured from 11_map.png (566x640 PFD):
-  const rollRadius = Math.min(width * 0.252, height * 0.2225); // 142.4px -> roll arc top at 74.4px!
-  const hsiR = Math.min(width * 0.271, height * 0.239); // 153px exact outer compass ring!
+  // Exact 1:1 Trainer calibration measured from 11_map.png (566x640 Split PFD) & 01_full_pfd.png (Full PFD):
+  // In Full PFD mode, instruments stay centered in a 574px band around cx while SVT fills the full width!
+  const pfdClusterW = Math.min(width, 574);
+  const pfdLeft = cx - pfdClusterW * 0.5;
+  const pfdRight = cx + pfdClusterW * 0.5;
+
+  const rollRadius = Math.min(pfdClusterW * 0.252, height * 0.2225); // 142.4px -> roll arc top at 74.4px!
+  const hsiR = Math.min(pfdClusterW * 0.271, height * 0.239); // 153px exact outer compass ring!
   const hsiCy = height * 0.795; // 509px exact HSI center (0px delta on 346° box, outer ring, inner circle & dots!)
   const hdgBoxW = 78;
   const hdgBoxH = 34;
@@ -134,7 +162,7 @@ export function renderPfwCanvas(
   const pitchClipBot = Math.max(adiCy + 42, latDevY - 10);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(cx - width * 0.22, pitchClipTop, width * 0.44, pitchClipBot - pitchClipTop);
+  ctx.rect(cx - pfdClusterW * 0.22, pitchClipTop, pfdClusterW * 0.44, pitchClipBot - pitchClipTop);
   ctx.clip();
 
   ctx.translate(cx, adiCy);
@@ -144,9 +172,33 @@ export function renderPfwCanvas(
   ctx.font = `500 18px ${FONT}`;
   ctx.textBaseline = 'middle';
 
-  for (let deg = -25; deg <= 25; deg += 2.5) {
+  for (let deg = -60; deg <= 60; deg += 2.5) {
     if (deg === 0) continue;
+    // Above 25 deg pitch only show 5-deg/10-deg lines + extreme pitch red recovery chevrons!
+    if (Math.abs(deg) > 25 && deg % 5 !== 0) continue;
     const y = -deg * pxPerDegPitch;
+    if (Math.abs(y + pitchOffset) > height * 0.65) continue;
+
+    // Exact Garmin AXIS Unusual-Attitude Red Recovery Chevrons (SVT_Unusual_Attitudes__GUID-17AA6E04!)
+    if ((deg >= 30 || deg <= -20) && deg % 10 === 0) {
+      const pointDir = deg > 0 ? 1 : -1; // +1 points DOWN toward horizon (nose high), -1 points UP (nose low)
+      const tipY = y + pointDir * 4;
+      const baseY = y - pointDir * 42;
+      ctx.fillStyle = '#ff0000';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, tipY);
+      ctx.lineTo(-42, baseY);
+      ctx.lineTo(-24, baseY);
+      ctx.lineTo(0, tipY - pointDir * 16);
+      ctx.lineTo(24, baseY);
+      ctx.lineTo(42, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
     const isTen = deg % 10 === 0;
     const isFive = deg % 5 === 0 && !isTen;
     const halfLen = isTen ? 44 : isFive ? 28 : 13;
@@ -379,14 +431,16 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 4. FLOATING TRANSLUCENT NAVY AFCS STATUS BOX (Exact AFCS_Status_Box Match!)
+  // 4. FLOATING TRANSLUCENT NAVY AFCS STATUS BOX (Exact AFCS_Status_Box & 01_full_pfd Match!)
+  //    Empty dark-navy divided bar when FD & AP are both OFF; bright green active modes when ON!
   // =========================================================================
-  const fmaW = Math.min(352, width * 0.49);
+  const fmaW = Math.min(340, pfdClusterW * 0.56);
   const fmaH = 38;
   const fmaX = cx - fmaW * 0.5;
+  const afcsVisible = afcs.fdActive || afcs.apEngaged || afcs.uspActive || afcs.espActive;
   ctx.save();
   drawRoundedRect(ctx, fmaX, -4, fmaW, fmaH + 4, 6);
-  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? 'rgba(0, 22, 54, 0.78)' : 'rgba(0, 32, 84, 0.36)';
+  ctx.fillStyle = afcsVisible ? 'rgba(0, 22, 54, 0.80)' : 'rgba(0, 32, 84, 0.42)';
   ctx.fill();
 
   // Crisp vertical black dividers
@@ -394,62 +448,61 @@ export function renderPfwCanvas(
   ctx.fillRect(fmaX + fmaW * 0.30, 3, 2, fmaH - 6);
   ctx.fillRect(fmaX + fmaW * 0.60, 3, 2, fmaH - 6);
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `700 14.5px ${FONT}`;
+  if (afcsVisible) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 16px ${FONT}`;
 
-  // Lateral active + armed
-  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : 'rgba(150,166,189,0.55)';
-  ctx.fillText(afcs.lateralActive, fmaX + fmaW * 0.15, 13);
-  if (afcs.lateralArmed) {
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 10.5px ${FONT}`;
-    ctx.fillText(afcs.lateralArmed, fmaX + fmaW * 0.15, 29);
-  }
+    // Lateral active + armed
+    if (afcs.fdActive || afcs.apEngaged) {
+      ctx.fillStyle = '#00ff00';
+      ctx.fillText(afcs.lateralActive, fmaX + fmaW * 0.15, 13);
+      if (afcs.lateralArmed) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 11px ${FONT}`;
+        ctx.fillText(afcs.lateralArmed, fmaX + fmaW * 0.15, 29);
+      }
+    }
 
-  // AP / YD / ESP / USP center
-  ctx.font = `700 14.5px ${FONT}`;
-  const apWarn = afcs.uspActive || afcs.espActive;
-  ctx.fillStyle = apWarn
-    ? '#ffd000'
-    : afcs.apEngaged
-      ? '#00ff00'
-      : afcs.fdActive
-        ? '#d8e0eb'
-        : 'rgba(130,145,165,0.45)';
-  const apText = afcs.uspActive
-    ? 'USP'
-    : afcs.espActive
-      ? 'ESP'
-      : afcs.apEngaged
-        ? afcs.ydEngaged
-          ? 'AP  YD'
-          : 'AP'
-        : afcs.fdActive
-          ? 'FD'
-          : '';
-  ctx.fillText(apText, fmaX + fmaW * 0.45, 14);
+    // AP / YD / ESP / USP center
+    ctx.font = `700 16px ${FONT}`;
+    const apWarn = afcs.uspActive || afcs.espActive;
+    ctx.fillStyle = apWarn ? '#ffd000' : afcs.apEngaged ? '#00ff00' : '#d8e0eb';
+    const apText = afcs.uspActive
+      ? 'USP'
+      : afcs.espActive
+        ? 'ESP'
+        : afcs.apEngaged
+          ? afcs.ydEngaged
+            ? 'AP  YD'
+            : 'AP'
+          : afcs.fdActive
+            ? 'FD'
+            : '';
+    ctx.fillText(apText, fmaX + fmaW * 0.45, 14);
 
-  // Vertical active + live reference (VS ↑600FPM, IAS 74KT, ALT 3500FT) + armed below
-  ctx.font = `700 13.5px ${FONT}`;
-  ctx.fillStyle = afcs.fdActive || afcs.apEngaged ? '#00ff00' : 'rgba(150,166,189,0.55)';
-  const vertText =
-    (afcs.fdActive || afcs.apEngaged) && afcs.verticalRefLabel
-      ? `${afcs.verticalActive} ${afcs.verticalRefLabel}`
-      : afcs.verticalActive;
-  ctx.fillText(vertText, fmaX + fmaW * 0.80, 13);
-  if (afcs.verticalArmed && (afcs.fdActive || afcs.apEngaged)) {
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 10.5px ${FONT}`;
-    ctx.fillText(afcs.verticalArmed, fmaX + fmaW * 0.80, 29);
+    // Vertical active + live reference (VS ↑600FPM, IAS 74KT, ALT 3500FT) + armed below
+    if (afcs.fdActive || afcs.apEngaged) {
+      ctx.font = `700 15px ${FONT}`;
+      ctx.fillStyle = '#00ff00';
+      const vertText = afcs.verticalRefLabel
+        ? `${afcs.verticalActive} ${afcs.verticalRefLabel}`
+        : afcs.verticalActive;
+      ctx.fillText(vertText, fmaX + fmaW * 0.80, 13);
+      if (afcs.verticalArmed) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 11px ${FONT}`;
+        ctx.fillText(afcs.verticalArmed, fmaX + fmaW * 0.80, 29);
+      }
+    }
   }
   ctx.restore();
 
   // =========================================================================
-  // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact 11_map.png 1:1 Alignment!)
+  // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact 11_map.png & 01_full_pfd.png 1:1 Alignment!)
   // =========================================================================
-  const marginX = Math.round(width * 0.048); // 27px on 566px PFD (exact Trainer match!)
-  const tapeW = Math.max(94, Math.min(108, Math.round(width * 0.184))); // 104px on 566px PFD
+  const marginX = Math.round(pfdLeft + pfdClusterW * 0.048); // 27px on 566px Split PFD; centered in Full PFD!
+  const tapeW = Math.max(94, Math.min(108, Math.round(pfdClusterW * 0.184))); // 104px exact!
   const tapeTop = Math.max(40, Math.round(height * 0.072)); // 46px on 640px PFD
   const headerH = 30;
   const iasBodyY = tapeTop + headerH;
@@ -556,6 +609,15 @@ export function renderPfwCanvas(
     if (isMajor) {
       ctx.fillText(String(kt), marginX + tapeW - 22, y + 1);
     }
+  }
+
+  // 6-Second Magenta Airspeed Trend Vector (Exact Airspeed_Indicator__GUID-93D73E3E!)
+  const iasRate = sampleIasRateKtPerSec(displayId, t.iasKt, state.serverTimeMs || Date.now());
+  const trendDeltaKt = iasRate * 6.0;
+  if (t.iasKt >= 20 && Math.abs(trendDeltaKt) >= 1.2) {
+    const trendPx = Math.max(-(tapeH * 0.46), Math.min(tapeH * 0.46, -trendDeltaKt * pxPerKt));
+    ctx.fillStyle = '#f265ff';
+    ctx.fillRect(marginX + tapeW - 4, trendPx < 0 ? tapeMidY + trendPx : tapeMidY, 4, Math.abs(trendPx));
   }
 
   // Cyan Selected IAS bug on tape edge
@@ -861,11 +923,11 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 6. FLOATING BORDERLESS ALTIMETER + CHAMFERED VSI TAPE (RIGHT — Exact 11_map.png 1:1 Match!)
+  // 6. FLOATING BORDERLESS ALTIMETER + CHAMFERED VSI TAPE (RIGHT — Exact 11_map.png & 01_full_pfd.png 1:1 Match!)
   // =========================================================================
   const vsiW = 28;
-  const altW = Math.max(94, Math.min(106, Math.round(width * 0.177))); // 100px on 566px PFD
-  const altX = width - 4 - vsiW - altW; // 434px on 566px PFD (exact match to altL=433.9!)
+  const altW = Math.max(94, Math.min(106, Math.round(pfdClusterW * 0.177))); // 100px exact!
+  const altX = Math.round(pfdRight - 4 - vsiW - altW); // 434px on 566px Split PFD; centered in Full PFD!
   const vsiX = altX + altW; // 534px -> rightEnd=562px (exact match to 561.3!)
   const altBodyY = tapeTop + headerH;
   const pxPerFt = tapeH / 1350; // ~0.208 px/ft -> 20.8px per 100ft, 104px per 500ft (Exact Trainer 11_map.png!)
@@ -1055,6 +1117,14 @@ export function renderPfwCanvas(
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // 6-Second Magenta Altitude Trend Vector along left edge of Altimeter tape (Exact Garmin AXIS!)
+  const altTrendFt = (t.verticalSpeedFpm / 60) * 6.0;
+  if (Math.abs(altTrendFt) >= 12) {
+    const aTrendPx = Math.max(-(tapeH * 0.46), Math.min(tapeH * 0.46, -altTrendFt * pxPerFt));
+    ctx.fillStyle = '#f265ff';
+    ctx.fillRect(altX, aTrendPx < 0 ? tapeMidY + aTrendPx : tapeMidY, 4, Math.abs(aTrendPx));
   }
 
   // Cyan Selected Altitude bug on left edge of tape
@@ -1276,6 +1346,19 @@ export function renderPfwCanvas(
     if (isMajor) {
       ctx.fillText(String(Math.abs(fpm / 1000)), vsiX + 11, y + 0.5);
     }
+  }
+
+  // Magenta VNAV Required Vertical Speed (VSR) "<" Chevron on VSI Scale (Exact PFW_Navigation_Status!)
+  if (fplNav.vsrFpm !== null && Math.abs(fplNav.vsrFpm) >= 100) {
+    const clampedVsr = Math.max(-vsMax, Math.min(vsMax, fplNav.vsrFpm));
+    const vsrY = tapeMidY - (clampedVsr / vsMax) * vsHalfH;
+    ctx.strokeStyle = '#f265ff';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(vsiX + 10, vsrY - 6);
+    ctx.lineTo(vsiX + 2, vsrY);
+    ctx.lineTo(vsiX + 10, vsrY + 6);
+    ctx.stroke();
   }
 
   // Exact Garmin AXIS Vertical Speed Chevron (Solid crisp white left-pointing triangle at rest matching 11_map.png / 02_split_pfd.png; pointed readout flag when climbing/descending!)
@@ -1762,45 +1845,53 @@ export function renderPfwCanvas(
   ctx.font = `500 22px ${FONT}`;
   ctx.fillText(`${padHeading(bugs.selectedCourseDeg)}°`, rightPillX + pillW * 0.5, pillY + 32);
 
-  // Bottom Navigation Source, XTK & Active Leg Banner on HSI (Exact 07_fpl.png spacing!)
-  const navPillW = Math.min(266, Math.max(210, hsiR * 1.65));
+  // Exact Garmin AXIS Bottom HSI Navigation Status Banner (PFW_Navigation_Status__GUID-4D0E818A!)
+  const navPillW = Math.min(278, Math.max(220, hsiR * 1.72));
   const navPillX = cx - navPillW * 0.5;
-  const navPillY = height - 22;
+  const hasActiveNav = state.cdiSource === 'GPS' && Boolean(nav.activeIdent);
+  const navBarH = hasActiveNav ? 38 : 22;
+  const navBarY = height - navBarH;
 
-  // XTK pill tucked neatly above FMS bar when off-course >= 0.05 NM
-  if (state.cdiSource === 'GPS' && nav.activeIdent && Math.abs(nav.xtkNm) >= 0.05) {
+  // XTK pill tucked neatly above FMS source strip when off-course >= 0.05 NM
+  if (hasActiveNav && Math.abs(nav.xtkNm) >= 0.05) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.fillRect(cx - 56, navPillY - 36, 112, 16);
+    ctx.fillRect(cx - 56, navBarY - 34, 112, 16);
     ctx.fillStyle = '#f265ff';
     ctx.font = `700 10.5px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText(`XTK  ${Math.abs(nav.xtkNm).toFixed(2)}NM`, cx, navPillY - 28);
+    ctx.fillText(`XTK  ${Math.abs(nav.xtkNm).toFixed(2)}NM`, cx, navBarY - 26);
   }
 
-  // FMS / RNP / Active Leg bar
+  // Top narrow Navigation Source strip ("FMS   RNP1.00")
+  const srcW = Math.min(180, navPillW * 0.68);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.90)';
-  ctx.fillRect(navPillX, navPillY - 18, navPillW, 17);
+  ctx.fillRect(cx - srcW * 0.5, navBarY - 17, srcW, 17);
   ctx.fillStyle = cdiColor;
-  ctx.font = `700 11px ${FONT}`;
+  ctx.font = `600 12px ${FONT}`;
   ctx.textAlign = 'center';
   const rnpTag = state.flightPlan.obsActive
-    ? 'FMS  OBS'
+    ? 'FMS   OBS'
     : state.flightPlan.suspended
-      ? 'FMS  SUSP'
-      : `FMS  RNP${nav.rnpNm.toFixed(2)}`;
-  const legLabel = nav.activeIdent
-    ? `  ·  ${state.flightPlan.isDirectTo ? 'D→ ' : `${nav.fromIdent ?? ''}→`}${nav.activeIdent}`
-    : '';
-  ctx.fillText(
-    state.cdiSource === 'GPS' ? `${rnpTag}${legLabel}` : `${state.cdiSource}   ACTIVE`,
-    cx,
-    navPillY - 9.5
-  );
+      ? 'FMS   SUSP'
+      : `FMS   RNP${nav.rnpNm.toFixed(2)}`;
+  ctx.fillText(state.cdiSource === 'GPS' ? rnpTag : `${state.cdiSource}   ACTIVE`, cx, navBarY - 8);
 
-  // Clean single-line DIS / ETE / ETA footer matching 07_fpl.png
+  // Main black bottom Navigation Status Bar (2 lines when active: Leg + DIS/ETE/ETA!)
   ctx.fillStyle = '#000000';
-  ctx.fillRect(navPillX - 16, navPillY, navPillW + 32, 22);
-  if (nav.activeIdent) {
+  ctx.fillRect(navPillX - 10, navBarY, navPillW + 20, navBarH);
+  if (hasActiveNav) {
+    // Line 1: Bold magenta Active Leg / Direct-To / Hold
+    const legStr = state.flightPlan.hold
+      ? `↺ ${state.flightPlan.hold.ident}`
+      : state.flightPlan.isDirectTo
+        ? `D→ ${nav.activeIdent}`
+        : `${nav.fromIdent ?? '----'} → ${nav.activeIdent}`;
+    ctx.fillStyle = '#f265ff';
+    ctx.font = `600 16px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(legStr, cx, navBarY + 11);
+
+    // Line 2: DIS / ETE / ETA (crisp white labels + magenta values matching PFW_Navigation_Status!)
     const disStr = nav.disNm !== null ? `${nav.disNm.toFixed(1)}NM` : '----NM';
     const eteStr =
       nav.eteSec !== null
@@ -1814,29 +1905,34 @@ export function renderPfwCanvas(
           })()
         : '--:--UTC';
 
-    ctx.font = `600 10.5px ${FONT}`;
+    const row2Y = navBarY + 29;
+    ctx.font = `500 12px ${FONT}`;
     ctx.fillStyle = '#d0d5dd';
     ctx.textAlign = 'left';
-    ctx.fillText('DIS ', navPillX - 10, navPillY + 11);
+    ctx.fillText('DIS ', navPillX - 4, row2Y);
     ctx.fillStyle = '#f265ff';
-    ctx.fillText(disStr, navPillX + 14, navPillY + 11);
+    ctx.fillText(disStr, navPillX + 18, row2Y);
 
     ctx.fillStyle = '#d0d5dd';
     ctx.textAlign = 'center';
-    ctx.fillText(`ETE ${eteStr}`, cx, navPillY + 11);
+    ctx.fillText(`ETE `, cx - 18, row2Y);
+    ctx.fillStyle = '#f265ff';
+    ctx.fillText(eteStr, cx + 10, row2Y);
 
     ctx.fillStyle = '#f265ff';
     ctx.textAlign = 'right';
-    ctx.fillText(`ETA ${etaStr}`, navPillX + navPillW + 12, navPillY + 11);
+    ctx.fillText(etaStr, navPillX + navPillW + 6, row2Y);
+    ctx.fillStyle = '#d0d5dd';
+    ctx.fillText('ETA', navPillX + navPillW - 50, row2Y);
   } else {
-    ctx.font = `600 11px ${FONT}`;
+    ctx.font = `500 12px ${FONT}`;
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'left';
-    ctx.fillText(`DIS ----NM`, navPillX - 8, navPillY + 11);
+    ctx.fillText(`DIS ----NM`, navPillX - 4, navBarY + 11);
     ctx.textAlign = 'center';
-    ctx.fillText(`ETE --:--`, cx, navPillY + 11);
+    ctx.fillText(`ETE --:--`, cx, navBarY + 11);
     ctx.textAlign = 'right';
-    ctx.fillText(`ETA --:--UTC`, navPillX + navPillW + 8, navPillY + 11);
+    ctx.fillText(`ETA --:--UTC`, navPillX + navPillW + 4, navBarY + 11);
   }
 
   ctx.restore(); // end HSI

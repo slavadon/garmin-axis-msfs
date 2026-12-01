@@ -2549,11 +2549,11 @@ export function WptInfoView({
               key={id}
               type="button"
               class={`axis-vtab ${subTab === id ? 'active' : ''}`}
-              style={{ flex: 1, minHeight: '54px', fontSize: '14px', gap: '3px' }}
+              style={{ flex: 1, minHeight: '56px', fontSize: '15px', gap: '4px' }}
               onClick={() => setSubTab(id)}
             >
               {id === 'INFO' && (
-                <svg width="22" height="22" viewBox="0 0 24 24">
+                <svg width="28" height="28" viewBox="0 0 24 24">
                   <circle cx="11" cy="11" r="6" fill="none" stroke="#ffffff" stroke-width="2" />
                   <path d="M11 2v3M11 17v3M2 11h3M17 11h3" stroke="#ffffff" stroke-width="2" />
                   <circle cx="17" cy="17" r="4.5" fill="#1e88e5" />
@@ -2563,31 +2563,31 @@ export function WptInfoView({
                 </svg>
               )}
               {id === 'FREQ' && (
-                <svg width="22" height="18" viewBox="0 0 28 20">
+                <svg width="30" height="24" viewBox="0 0 28 20">
                   <path d="M3 10h6M5 7c1.5 1.5 1.5 4.5 0 6M22 10l-9-5v3l-4 2 4 2v3z" fill="#ffffff" />
                 </svg>
               )}
               {id === 'RWY' && (
-                <svg width="20" height="20" viewBox="0 0 24 24">
+                <svg width="28" height="28" viewBox="0 0 24 24">
                   <path d="M8 3 L4 21 M16 3 L20 21" stroke="#cfd4dc" stroke-width="2" />
                   <path d="M12 5v3M12 11v3M12 17v3" stroke="#ffffff" stroke-width="2" />
                 </svg>
               )}
               {id === 'WX' && (
-                <svg width="22" height="20" viewBox="0 0 24 22">
+                <svg width="28" height="26" viewBox="0 0 24 22">
                   <circle cx="15" cy="7" r="4" fill="#ffd43b" />
                   <path d="M5 17h12a3.5 3.5 0 0 0 0-7 4.5 4.5 0 0 0-8.5-1A3.5 3.5 0 0 0 5 17z" fill="#e6eaf0" />
                 </svg>
               )}
               {id === 'NOTAM' && (
-                <svg width="20" height="20" viewBox="0 0 24 24">
+                <svg width="28" height="28" viewBox="0 0 24 24">
                   <polygon points="12,3 22,20 2,20" fill="#d0d6df" />
                   <rect x="11" y="9" width="2" height="6" fill="#141619" />
                   <circle cx="12" cy="17.5" r="1.2" fill="#141619" />
                 </svg>
               )}
               {id === 'DIR' && (
-                <svg width="20" height="20" viewBox="0 0 24 24">
+                <svg width="28" height="28" viewBox="0 0 24 24">
                   <circle cx="9" cy="15" r="4" fill="none" stroke="#d0d6df" stroke-width="2" />
                   <path d="M12 12 L19 5 M16 5h3v3" fill="none" stroke="#d0d6df" stroke-width="2" />
                 </svg>

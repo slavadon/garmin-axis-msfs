@@ -153,6 +153,7 @@ export function MfwPane({
   const [pfwSettingsSubOpen, setPfwSettingsSubOpen] = useState<boolean>(false);
   const [showGlideRange, setShowGlideRange] = useState<boolean>(false);
   const [selectedNearestIdent, setSelectedNearestIdent] = useState<string | null>(null);
+  const [nearestType, setNearestType] = useState<'Airport' | 'VOR' | 'Intersection' | 'Airspace'>('Airport');
   const [nearestSurface, setNearestSurface] = useState<'Hard/Soft' | 'Hard Only' | 'Soft Only'>('Hard/Soft');
   const [nearestMinRwyFt, setNearestMinRwyFt] = useState<number>(2000);
   const [nearestMenuLocalOpen, setNearestMenuLocalOpen] = useState<boolean>(false);
@@ -256,7 +257,7 @@ export function MfwPane({
         )}
 
         {activeApp === 'NEAREST' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0, overflowX: 'hidden' }}>
             <MovingMap
               state={state}
               world={world}
@@ -264,161 +265,335 @@ export function MfwPane({
               onRangeChange={onMapRangeChange}
               initialRangeNm={15}
               compact
-              compactHeight="235px"
+              compactHeight="256px"
               showGlideRange={showGlideRange}
             />
 
-            {/* Type: Airport + Glide Range toggle (exact 08_nearest.png!) */}
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <div
+            {/* Type: Airport / VOR / Intersection / Airspace + Glide Range toggle (Exact 08_nearest.png & Nearest_Airspaces!) */}
+            <div style={{ display: 'flex', gap: '8px', padding: '0 6px', flexShrink: 0 }}>
+              <button
+                type="button"
                 class="axis-card"
-                style={{ flex: 1, padding: '5px 10px', textAlign: 'center', lineHeight: 1.15 }}
+                style={{
+                  flex: 1,
+                  height: '62px',
+                  padding: '6px 12px',
+                  textAlign: 'center',
+                  lineHeight: 1.12,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: nearestType === 'Airspace' ? '2px solid #00ffff' : '1px solid #353940',
+                }}
+                onClick={() => {
+                  const order: Array<'Airport' | 'VOR' | 'Intersection' | 'Airspace'> = [
+                    'Airport',
+                    'VOR',
+                    'Intersection',
+                    'Airspace',
+                  ];
+                  setNearestType(order[(order.indexOf(nearestType) + 1) % order.length]);
+                }}
+                title="Tap to cycle Nearest Type (Airport / VOR / Intersection / Airspace)"
               >
-                <div style={{ fontSize: '10px', color: 'var(--axis-muted)' }}>Type</div>
-                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>Airport</div>
-              </div>
+                <div style={{ fontSize: '13px', color: '#cfd4dc', fontWeight: 500 }}>Type</div>
+                <div style={{ fontSize: '21px', fontWeight: 500, color: 'var(--axis-cyan)' }}>{nearestType}</div>
+              </button>
               <button
                 type="button"
                 class={`axis-pill-btn ${showGlideRange ? 'cyan-outline' : ''}`}
-                style={{ width: '116px', flexDirection: 'column', gap: '2px' }}
+                style={{
+                  width: '132px',
+                  height: '62px',
+                  flexDirection: 'column',
+                  gap: '4px',
+                  fontSize: '17px',
+                  fontWeight: 500,
+                  opacity: nearestType === 'Airport' ? 1 : 0.45,
+                }}
                 onClick={() => setShowGlideRange((v) => !v)}
               >
                 <span>Glide Range</span>
                 <span
                   style={{
-                    width: '28px',
-                    height: '3px',
+                    width: '34px',
+                    height: '4px',
                     borderRadius: '2px',
-                    background: showGlideRange ? '#00ff00' : '#3a3f46',
+                    background: showGlideRange ? '#00ff00' : '#2a2f37',
                   }}
                 />
               </button>
             </div>
 
-            {/* Real Nearest Airports List with Live 1-Tap CTAF/TWR Tuning + Nearest Menu Filters! */}
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px' }}>
-              {world.navdata.airports
-                .filter((apt) => {
-                  if (apt.type === 'heliport') return false;
-                  if (apt.longestRunwayFt > 0 && apt.longestRunwayFt < nearestMinRwyFt) return false;
-                  if (nearestSurface === 'Hard Only') {
-                    return apt.runways.some((r) => /ASP|CON|PEM|BIT/i.test(r.surface));
-                  }
-                  if (nearestSurface === 'Soft Only') {
-                    return apt.runways.some((r) => /GRS|TURF|DIRT|GRAV|SAND|WATER/i.test(r.surface));
-                  }
-                  return true;
-                })
-                .slice(0, 12)
-                .map((apt, idx) => {
-                  const isSel = selectedNearestIdent ? selectedNearestIdent === apt.ident : idx === 0;
-                  const freq = apt.towerMhz ?? apt.ctafMhz;
-                  return (
-                    <div
-                      key={apt.ident}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 82px 94px',
-                        alignItems: 'stretch',
-                        gap: '8px',
-                      }}
-                    >
+            {/* Real Nearest List: Airports, VORs, Intersections, or FAA Airspaces! */}
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: '8px', padding: '0 6px 6px' }}>
+              {nearestType === 'Airport' &&
+                world.navdata.airports
+                  .filter((apt) => {
+                    if (apt.type === 'heliport') return false;
+                    if (apt.longestRunwayFt > 0 && apt.longestRunwayFt < nearestMinRwyFt) return false;
+                    if (nearestSurface === 'Hard Only') {
+                      return apt.runways.some((r) => /ASP|CON|PEM|BIT/i.test(r.surface));
+                    }
+                    if (nearestSurface === 'Soft Only') {
+                      return apt.runways.some((r) => /GRS|TURF|DIRT|GRAV|SAND|WATER/i.test(r.surface));
+                    }
+                    return true;
+                  })
+                  .slice(0, 12)
+                  .map((apt, idx) => {
+                    const isSel = selectedNearestIdent ? selectedNearestIdent === apt.ident : idx === 0;
+                    const freq = apt.towerMhz ?? apt.ctafMhz;
+                    return (
                       <div
-                        class={`axis-card ${isSel ? 'active' : ''}`}
+                        key={apt.ident}
                         style={{
-                          padding: '8px 12px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '10px',
-                          minWidth: 0,
+                          display: 'grid',
+                          gridTemplateColumns: 'minmax(0, 1fr) 82px 98px',
+                          alignItems: 'stretch',
+                          gap: '8px',
                         }}
-                        onClick={() => setSelectedNearestIdent(apt.ident)}
                       >
-                        <span
+                        <div
+                          class={`axis-card ${isSel ? 'active' : ''}`}
                           style={{
-                            width: '16px',
-                            height: '16px',
-                            borderRadius: '50%',
-                            background: apt.towered ? '#2986ff' : '#c8429e',
-                            display: 'inline-flex',
+                            minHeight: '72px',
+                            padding: '8px 12px',
+                            cursor: 'pointer',
+                            display: 'flex',
                             alignItems: 'center',
+                            gap: '10px',
+                            minWidth: 0,
+                          }}
+                          onClick={() => setSelectedNearestIdent(apt.ident)}
+                        >
+                          <span
+                            style={{
+                              width: '20px',
+                              height: '20px',
+                              borderRadius: '50%',
+                              background: apt.towered ? '#2986ff' : '#c8429e',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <span style={{ width: '11px', height: '2.2px', background: '#ffffff' }} />
+                          </span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
+                              <span style={{ fontSize: '21px', fontWeight: 500, color: '#ffffff' }}>
+                                {apt.ident}
+                              </span>
+                              <span style={{ fontSize: '14.5px', color: '#e4e8ee', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                                {apt.longestRunwayFt > 0 ? `RWY ${apt.longestRunwayFt}FT` : ''}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', color: '#aeb5c0', gap: '6px' }}>
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {apt.name}
+                              </span>
+                              <span style={{ color: '#e4e8ee', fontWeight: 500, flexShrink: 0 }}>
+                                {apt.towered ? 'ILS' : 'VFR'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
                             justifyContent: 'center',
-                            flexShrink: 0,
+                            textAlign: 'center',
+                            lineHeight: 1.15,
                           }}
                         >
-                          <span style={{ width: '9px', height: '2px', background: '#ffffff' }} />
-                        </span>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
-                            <span style={{ fontSize: '18px', fontWeight: 500, color: '#ffffff' }}>
-                              {apt.ident}
-                            </span>
-                            <span style={{ fontSize: '13px', color: '#e4e8ee', fontWeight: 500 }}>
-                              {apt.longestRunwayFt > 0 ? `RWY ${apt.longestRunwayFt}FT` : ''}
-                            </span>
+                          <div style={{ color: '#aeb5c0', fontSize: '11.5px' }}>BRG / DIS</div>
+                          <div style={{ fontSize: '17px', fontWeight: 500, color: '#ffffff' }}>
+                            ↗ {String(apt.bearingDeg ?? 0).padStart(3, '0')}°
                           </div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: 'var(--axis-muted)' }}>
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {apt.name}
-                            </span>
-                            <span style={{ color: '#e4e8ee', fontWeight: 500 }}>
-                              {apt.towered ? 'ILS' : 'VFR'}
-                            </span>
+                          <div style={{ fontSize: '15px', color: '#e2e6ed' }}>
+                            {(apt.distanceNm ?? 0).toFixed(1)}
+                            <span style={{ fontSize: '11px' }}>NM</span>
                           </div>
                         </div>
-                      </div>
 
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'center',
-                          textAlign: 'center',
-                          lineHeight: 1.15,
-                          fontSize: '12px',
-                        }}
-                      >
-                        <div style={{ color: 'var(--axis-muted)', fontSize: '10.5px' }}>BRG / DIS</div>
-                        <div style={{ fontSize: '15px', fontWeight: 500, color: '#ffffff' }}>
-                          ↗ {String(apt.bearingDeg ?? 0).padStart(3, '0')}°
-                        </div>
-                        <div style={{ fontSize: '13px', color: '#cfd4dc' }}>
-                          {(apt.distanceNm ?? 0).toFixed(1)}
-                          <span style={{ fontSize: '9.5px' }}>NM</span>
+                        <button
+                          type="button"
+                          class="axis-pill-btn"
+                          disabled={!freq}
+                          style={{
+                            minHeight: '72px',
+                            padding: '6px 4px',
+                            flexDirection: 'column',
+                            gap: '1px',
+                            opacity: freq ? 1 : 0.45,
+                          }}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            if (freq) {
+                              onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(freq * 1000) });
+                            }
+                          }}
+                          title={freq ? `Load ${freq.toFixed(3)} into COM1 Standby` : 'No frequency'}
+                        >
+                          <span style={{ fontSize: '12.5px', color: '#cfd4dc', fontWeight: 500 }}>
+                            {apt.towerMhz ? 'TWR' : 'CTAF'}
+                          </span>
+                          <span style={{ fontSize: '18px', fontWeight: 500 }}>
+                            {freq ? freq.toFixed(3) : '----'}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+
+              {nearestType === 'VOR' &&
+                world.navdata.navaids.slice(0, 12).map((nav, idx) => (
+                  <div
+                    key={`${nav.ident}_${nav.lat}`}
+                    style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 82px 98px', alignItems: 'stretch', gap: '8px' }}
+                  >
+                    <div class={`axis-card ${idx === 0 ? 'active' : ''}`} style={{ minHeight: '70px', padding: '8px 12px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                        <span style={{ fontSize: '20px', fontWeight: 500, color: '#ffffff' }}>{nav.ident}</span>
+                        <span style={{ fontSize: '13px', color: '#00ffff' }}>{nav.type}</span>
+                      </div>
+                      <div style={{ fontSize: '13.5px', color: '#aeb5c0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nav.name}</div>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', textAlign: 'center', lineHeight: 1.15 }}>
+                      <div style={{ color: '#aeb5c0', fontSize: '11.5px' }}>BRG / DIS</div>
+                      <div style={{ fontSize: '17px', color: '#ffffff' }}>↗ {String(nav.bearingDeg ?? 0).padStart(3, '0')}°</div>
+                      <div style={{ fontSize: '15px', color: '#e2e6ed' }}>{(nav.distanceNm ?? 0).toFixed(1)}<span style={{ fontSize: '11px' }}>NM</span></div>
+                    </div>
+                    <button
+                      type="button"
+                      class="axis-pill-btn"
+                      style={{ minHeight: '70px', flexDirection: 'column', gap: '1px' }}
+                      onClick={() => {
+                        if (nav.freqKhz >= 108000 && nav.freqKhz <= 117950) {
+                          onCommand({ type: 'NAV_SET_STANDBY', radio: 1, freqKhz: Math.round(nav.freqKhz) });
+                        }
+                      }}
+                    >
+                      <span style={{ fontSize: '12px', color: '#cfd4dc' }}>{nav.type === 'NDB' ? 'NDB' : 'NAV1'}</span>
+                      <span style={{ fontSize: '18px' }}>
+                        {nav.freqKhz > 0
+                          ? nav.freqKhz >= 10000
+                            ? (nav.freqKhz / 1000).toFixed(2)
+                            : String(Math.round(nav.freqKhz))
+                          : '----'}
+                      </span>
+                    </button>
+                  </div>
+                ))}
+
+              {nearestType === 'Intersection' &&
+                (world.navdata.fixes ?? []).slice(0, 12).map((fx, idx) => {
+                  const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+                  const dN = (fx.lat - t.latDeg) * 60;
+                  const dE = (fx.lon - t.lonDeg) * 60 * cosLat;
+                  const distNm = Math.hypot(dN, dE);
+                  const brg = ((Math.round((Math.atan2(dE, dN) * 180) / Math.PI) % 360) + 360) % 360 || 360;
+                  return (
+                    <div key={`${fx.ident}_${idx}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 86px 96px', alignItems: 'stretch', gap: '8px' }}>
+                      <div class={`axis-card ${idx === 0 ? 'active' : ''}`} style={{ minHeight: '66px', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span style={{ color: '#00d8ff', fontSize: '18px' }}>▲</span>
+                        <div>
+                          <div style={{ fontSize: '20px', fontWeight: 500, color: '#ffffff' }}>{fx.ident}</div>
+                          <div style={{ fontSize: '13px', color: '#aeb5c0' }}>RNAV Intersection</div>
                         </div>
                       </div>
-
+                      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', textAlign: 'center', lineHeight: 1.15 }}>
+                        <div style={{ fontSize: '17px', color: '#ffffff' }}>↗ {String(brg).padStart(3, '0')}°</div>
+                        <div style={{ fontSize: '15px', color: '#e2e6ed' }}>{distNm.toFixed(1)}<span style={{ fontSize: '11px' }}>NM</span></div>
+                      </div>
                       <button
                         type="button"
                         class="axis-pill-btn"
-                        disabled={!freq}
-                        style={{
-                          padding: '6px 4px',
-                          flexDirection: 'column',
-                          gap: '1px',
-                          opacity: freq ? 1 : 0.45,
-                        }}
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          if (freq) {
-                            onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(freq * 1000) });
-                          }
-                        }}
-                        title={freq ? `Load ${freq.toFixed(3)} into COM1 Standby` : 'No frequency'}
+                        style={{ minHeight: '66px', fontSize: '15px', color: '#f265ff' }}
+                        onClick={() =>
+                          onCommand({
+                            type: 'FPL_DIRECT_TO',
+                            waypoint: { ident: fx.ident, name: fx.ident, kind: 'FIX', lat: fx.lat, lon: fx.lon },
+                          })
+                        }
                       >
-                        <span style={{ fontSize: '11px', color: '#cfd4dc', fontWeight: 500 }}>
-                          {apt.towerMhz ? 'TWR' : 'CTAF'}
-                        </span>
-                        <span style={{ fontSize: '16px', fontWeight: 500 }}>
-                          {freq ? freq.toFixed(3) : '----'}
-                        </span>
+                        D→
                       </button>
                     </div>
                   );
                 })}
+
+              {nearestType === 'Airspace' &&
+                (world.navdata.airspaces ?? []).slice(0, 12).map((as, idx) => {
+                  const pts = as.rings?.[0] ?? [];
+                  let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+                  for (const [lo, la] of pts) {
+                    if (la < minLat) minLat = la;
+                    if (la > maxLat) maxLat = la;
+                    if (lo < minLon) minLon = lo;
+                    if (lo > maxLon) maxLon = lo;
+                  }
+                  const inside =
+                    pts.length >= 3 &&
+                    t.latDeg >= minLat &&
+                    t.latDeg <= maxLat &&
+                    t.lonDeg >= minLon &&
+                    t.lonDeg <= maxLon;
+                  const cLat = as.centerLat ?? (minLat + maxLat) * 0.5;
+                  const cLon = as.centerLon ?? (minLon + maxLon) * 0.5;
+                  const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+                  const distNm = Math.hypot((cLat - t.latDeg) * 60, (cLon - t.lonDeg) * 60 * cosLat);
+                  return (
+                    <div
+                      key={`${as.name}_${idx}`}
+                      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 108px 104px', alignItems: 'center', gap: '8px' }}
+                    >
+                      <div class="axis-card" style={{ minHeight: '72px', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <svg width="24" height="24" viewBox="0 0 24 24" style={{ flexShrink: 0 }}>
+                          <rect x="4" y="4" width="16" height="4" rx="1.5" fill="#cfd4dc" />
+                          <rect x="6" y="10" width="12" height="4" rx="1.5" fill="#9ea5b0" />
+                          <rect x="8" y="16" width="8" height="4" rx="1.5" fill="#7c8490" />
+                        </svg>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '18px', fontWeight: 500, color: '#ffffff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {as.name}
+                          </div>
+                          <div style={{ fontSize: '13px', color: '#aeb5c0', textTransform: 'uppercase' }}>
+                            CLASS {as.airspaceClass}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'center', fontSize: '15.5px', fontWeight: 500, color: '#ffffff', lineHeight: 1.2 }}>
+                        {inside ? (
+                          <>
+                            <div>Inside</div>
+                            <div>Airspace</div>
+                          </>
+                        ) : (
+                          <>
+                            <div>Ahead {distNm < 2 ? '< 2NM' : `${distNm.toFixed(0)}NM`}</div>
+                          </>
+                        )}
+                      </div>
+                      <div style={{ textAlign: 'center', fontSize: '14.5px', fontWeight: 500, color: '#ffffff', lineHeight: 1.25 }}>
+                        <div style={{ borderBottom: '1.5px solid #cfd4dc', paddingBottom: '2px' }}>
+                          {as.upperFt > 0 ? `${as.upperFt}FT MSL` : 'UNL'}
+                        </div>
+                        <div style={{ paddingTop: '2px' }}>
+                          {as.lowerFt <= 0 ? 'Surface' : `${as.lowerFt}FT MSL`}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               {!world.navdata.ready && (
-                <div class="axis-card" style={{ fontSize: '12px', color: 'var(--axis-cyan)', textAlign: 'center' }}>
+                <div class="axis-card" style={{ fontSize: '13px', color: 'var(--axis-cyan)', textAlign: 'center' }}>
                   Loading worldwide airports &amp; runways database…
                 </div>
               )}

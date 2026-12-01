@@ -673,17 +673,17 @@ export function CnsDataBar({
                   <button
                     type="button"
                     class="axis-pill-btn"
-                    style={{ height: '66px', flexDirection: 'column', gap: '1px', padding: '4px' }}
+                    style={{ height: '68px', flexDirection: 'column', gap: '2px', padding: '4px' }}
                   >
-                    <span style={{ fontSize: '16px', fontWeight: 500 }}>Volume</span>
-                    <span style={{ fontSize: '17px', color: 'var(--axis-cyan)', fontWeight: 500, lineHeight: 1 }}>
+                    <span style={{ fontSize: '19px', fontWeight: 500 }}>Volume</span>
+                    <span style={{ fontSize: '19px', color: 'var(--axis-cyan)', fontWeight: 500, lineHeight: 1 }}>
                       {modal.kind === 'COM' ? '----' : '0%'}
                     </span>
                   </button>
                   <button
                     type="button"
                     class="axis-pill-btn"
-                    style={{ height: '66px', flexDirection: 'column', gap: '5px', padding: '4px' }}
+                    style={{ height: '68px', flexDirection: 'column', gap: '6px', padding: '4px' }}
                     onClick={() => {
                       if (modal.kind === 'NAV') {
                         onCommand({
@@ -696,7 +696,7 @@ export function CnsDataBar({
                       }
                     }}
                   >
-                    <span style={{ fontSize: '16px', fontWeight: 500 }}>
+                    <span style={{ fontSize: '19px', fontWeight: 500 }}>
                       {modal.kind === 'COM' ? 'Squelch' : 'ID'}
                     </span>
                     <span

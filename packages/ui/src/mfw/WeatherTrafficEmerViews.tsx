@@ -36,6 +36,7 @@ export function WeatherAppView({
   onExternalMenuClose?: () => void;
 }) {
   const [rangeNm, setRangeNm] = useState<number>(15);
+  const [sizeTick, setSizeTick] = useState<number>(0);
   const [altitudeFt, setAltitudeFt] = useState<number>(1000);
   const [showRadar, setShowRadar] = useState<boolean>(true);
   const [showTurb, setShowTurb] = useState<boolean>(false);
@@ -61,6 +62,24 @@ export function WeatherAppView({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const bump = () => setSizeTick((n) => n + 1);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(bump);
+      ro.observe(canvas);
+    }
+    window.addEventListener('resize', bump);
+    const raf = requestAnimationFrame(bump);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', bump);
+      ro?.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
     const tw = Math.max(1, Math.floor(rect.width * dpr));
@@ -76,7 +95,7 @@ export function WeatherAppView({
     const h = rect.height;
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const ringR = Math.min(w, h) * 0.255;
+    const ringR = Math.min(w, h) * 0.305;
     const pxPerNm = ringR / rangeNm;
     const ownLat = state.telemetry.latDeg;
     const ownLon = state.telemetry.lonDeg;
@@ -218,7 +237,7 @@ export function WeatherAppView({
     ctx.stroke();
 
     ctx.restore();
-  }, [state.telemetry.latDeg, state.telemetry.lonDeg, world.terrain, world.navdata.airports, reports, rangeNm, showRadar, showMetars, showLightning]);
+  }, [state.telemetry.latDeg, state.telemetry.lonDeg, world.terrain, world.navdata.airports, reports, rangeNm, showRadar, showMetars, showLightning, sizeTick]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -519,6 +538,25 @@ export function TrafficAppView({
   };
 
   const targets = world.traffic ?? [];
+  const [sizeTick, setSizeTick] = useState(0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const bump = () => setSizeTick((n) => n + 1);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(bump);
+      ro.observe(canvas);
+    }
+    window.addEventListener('resize', bump);
+    const raf = requestAnimationFrame(bump);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', bump);
+      ro?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -537,8 +575,8 @@ export function TrafficAppView({
     const w = rect.width;
     const h = rect.height;
     const cx = w * 0.5;
-    const cy = h * 0.48;
-    const outerR = Math.min(w, h) * 0.445;
+    const cy = h * 0.495;
+    const outerR = Math.min(w, h) * 0.405;
     const innerR = outerR * (1 / 3);
     const pxPerNm = outerR / rangeNm;
     const hdgDeg = state.telemetry.headingTrueDeg;
@@ -668,7 +706,7 @@ export function TrafficAppView({
     ctx.fill();
 
     ctx.restore();
-  }, [state.telemetry.headingTrueDeg, targets, rangeNm, motionMode, motionDurSec, targetAltMode, showFlightIds, selectedIdx]);
+  }, [state.telemetry.headingTrueDeg, targets, rangeNm, motionMode, motionDurSec, targetAltMode, showFlightIds, selectedIdx, sizeTick]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#000000' }}>
@@ -678,26 +716,32 @@ export function TrafficAppView({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '4px 10px 2px',
-          gap: '8px',
+          padding: '6px 10px 4px 12px',
+          gap: '10px',
           flexShrink: 0,
         }}
       >
         <div
-          style={{ display: 'flex', gap: '36px', alignItems: 'flex-start', cursor: 'pointer' }}
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flex: 1, maxWidth: '390px', paddingRight: '18px', cursor: 'pointer' }}
           onClick={() => setLocalMenuOpen(true)}
         >
           <div style={{ lineHeight: 1.15 }}>
-            <div style={{ fontSize: '13px', color: '#9ea5b0' }}>Motion</div>
-            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>{motionMode}</div>
+            <div style={{ fontSize: '14px', color: '#aeb5c0' }}>Motion</div>
+            <div style={{ fontSize: '20px', color: '#ffffff', fontWeight: 500 }}>{motionMode}</div>
           </div>
           <div style={{ lineHeight: 1.15 }}>
-            <div style={{ fontSize: '13px', color: '#9ea5b0' }}>Altitude Range</div>
-            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>{altRange}</div>
+            <div style={{ fontSize: '14px', color: '#aeb5c0' }}>Altitude Range</div>
+            <div style={{ fontSize: '20px', color: '#ffffff', fontWeight: 500 }}>{altRange}</div>
           </div>
           <div style={{ lineHeight: 1.15 }}>
-            <div style={{ fontSize: '13px', color: '#9ea5b0' }}>ADS-B</div>
-            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>On</div>
+            <div style={{ fontSize: '14px', color: '#aeb5c0', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <span>ADS-B</span>
+              <svg width="16" height="14" viewBox="0 0 18 16">
+                <circle cx="9" cy="11" r="1.8" fill="#aeb5c0" />
+                <path d="M5.5 7.5 A5 5 0 0 1 12.5 7.5 M3 5 A8.5 8.5 0 0 1 15 5" fill="none" stroke="#aeb5c0" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+            </div>
+            <div style={{ fontSize: '20px', color: '#ffffff', fontWeight: 500 }}>On</div>
           </div>
         </div>
 

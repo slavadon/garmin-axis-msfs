@@ -295,7 +295,7 @@ export function renderMovingMapCanvas(
   const centerLon = t.lonDeg + view.panOffsetLon;
   const rotationDeg = view.orientation === 'TRACK_UP' ? t.trackTrueDeg : 0;
 
-  const ringRadiusPx = Math.min(width, height) * 0.36;
+  const ringRadiusPx = Math.min(width, height) * 0.295;
   const pxPerNm = ringRadiusPx / Math.max(0.25, view.rangeNm);
 
   ctx.save();
