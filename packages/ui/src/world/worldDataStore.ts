@@ -83,9 +83,12 @@ export class WorldDataClient {
   private lastTerrainCenter: { lat: number; lon: number; radiusNm: number } | null = null;
   private lastNearCenter: { lat: number; lon: number } | null = null;
   private lastNavCenter: { lat: number; lon: number; radiusNm: number } | null = null;
+  private lastLocalNavCenter: { lat: number; lon: number } | null = null;
+  private localAirportsCache: NearbyWorldNavdata['airports'] = [];
   private terrainFetching = false;
   private nearFetching = false;
   private navFetching = false;
+  private localNavFetching = false;
   private weatherFetching = false;
   private trafficFetching = false;
   private lastWeatherMs = 0;
@@ -207,15 +210,39 @@ export class WorldDataClient {
                 this.ensureFresh(tLat, tLon, mapRadiusNm);
               }, 2500);
             }
+            const incomingAirports = data.airports ?? [];
+            const keepPrev = !data.ready && this.snapshot.navdata.airports.length > 0 && incomingAirports.length === 0;
+            // Merge cached local airports (<= 12 NM) at the front so SVT runways never vanish on wide map zooms!
+            const mergedAirports = keepPrev
+              ? this.snapshot.navdata.airports
+              : (() => {
+                  const seen = new Set<string>();
+                  const out: NearbyWorldNavdata['airports'] = [];
+                  for (const a of this.localAirportsCache) {
+                    if (!seen.has(a.ident)) {
+                      seen.add(a.ident);
+                      out.push(a);
+                    }
+                  }
+                  for (const a of incomingAirports) {
+                    if (!seen.has(a.ident)) {
+                      seen.add(a.ident);
+                      out.push(a);
+                    }
+                  }
+                  return out;
+                })();
             this.snapshot = {
               ...this.snapshot,
-              navdata: {
-                ready: data.ready,
-                airports: data.airports ?? [],
-                navaids: data.navaids ?? [],
-                fixes: data.fixes ?? [],
-                airspaces: data.airspaces ?? [],
-              },
+              navdata: keepPrev
+                ? this.snapshot.navdata
+                : {
+                    ready: data.ready,
+                    airports: mergedAirports,
+                    navaids: data.navaids ?? [],
+                    fixes: data.fixes ?? [],
+                    airspaces: data.airspaces ?? [],
+                  },
               version: this.snapshot.version + 1,
             };
             this.emit();
@@ -225,6 +252,37 @@ export class WorldDataClient {
         .catch(() => {})
         .finally(() => {
           this.navFetching = false;
+        });
+    }
+
+    // 3B. Dedicated local-radius (12 NM) airport/runway lock so SVT runways NEVER vanish when zoomed out!
+    const needsLocalNav =
+      !this.lastLocalNavCenter ||
+      approxDistNm(lat, lon, this.lastLocalNavCenter.lat, this.lastLocalNavCenter.lon) > 3.0;
+    if (needsLocalNav && !this.localNavFetching) {
+      this.localNavFetching = true;
+      const lLat = lat;
+      const lLon = lon;
+      const lUrl = `${this.httpBase}/api/navdata/nearby?lat=${lLat.toFixed(5)}&lon=${lLon.toFixed(5)}&radiusNm=12&maxAirports=25&maxNavaids=10`;
+      fetch(lUrl)
+        .then((r) => (r.ok ? (r.json() as Promise<NearbyWorldNavdata>) : null))
+        .then((d) => {
+          if (d?.ready && Array.isArray(d.airports) && d.airports.length > 0) {
+            this.lastLocalNavCenter = { lat: lLat, lon: lLon };
+            this.localAirportsCache = d.airports;
+            const seen = new Set<string>(d.airports.map((a) => a.ident));
+            const merged = [...d.airports, ...this.snapshot.navdata.airports.filter((a) => !seen.has(a.ident))];
+            this.snapshot = {
+              ...this.snapshot,
+              navdata: { ...this.snapshot.navdata, ready: true, airports: merged },
+              version: this.snapshot.version + 1,
+            };
+            this.emit();
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.localNavFetching = false;
         });
     }
 

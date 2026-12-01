@@ -335,7 +335,14 @@ export function CnsDataBar({
             {rightFieldIdx === 0 ? (
               <>
                 <span class="axis-databar-lbl">TRK</span>
-                <span class="axis-databar-val">{padDeg(state.telemetry.trackTrueDeg)}°</span>
+                <span class="axis-databar-val">
+                  {padDeg(
+                    state.telemetry.groundSpeedKt >= 3
+                      ? state.telemetry.trackTrueDeg -
+                          (state.telemetry.headingTrueDeg - state.telemetry.headingMagDeg)
+                      : state.telemetry.headingMagDeg
+                  )}°
+                </span>
               </>
             ) : rightFieldIdx === 1 ? (
               <>

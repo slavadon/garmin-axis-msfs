@@ -1302,24 +1302,24 @@ export function renderPfwCanvas(
   // Rolling 20-ft wheel with smooth top/bottom drum shadow vignette (20 / 00 / 80 clearly visible!)
   ctx.save();
   ctx.beginPath();
-  ctx.rect(aDrumLeft + 1, tapeMidY - 35, aDrumW - 2, 70);
+  ctx.rect(aDrumLeft + 1, tapeMidY - 33, aDrumW - 2, 66);
   ctx.clip();
   ctx.textAlign = 'center';
-  ctx.font = `500 24px ${FONT}`;
+  ctx.font = `500 23px ${FONT}`;
   const aDrumCx = aDrumLeft + aDrumW * 0.5;
   for (let off = -1; off <= 1; off++) {
     const val20 = (((Math.floor(absBase / 20) + off) * 20) % 100 + 100) % 100;
-    const dy = (alt20Frac - off) * 25;
+    const dy = (alt20Frac - off) * 22;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(String(val20).padStart(2, '0'), aDrumCx, tapeMidY + dy + 1);
   }
-  const altFade = ctx.createLinearGradient(0, tapeMidY - 35, 0, tapeMidY + 35);
+  const altFade = ctx.createLinearGradient(0, tapeMidY - 33, 0, tapeMidY + 33);
   altFade.addColorStop(0, 'rgba(0,0,0,0.88)');
   altFade.addColorStop(0.26, 'rgba(0,0,0,0)');
   altFade.addColorStop(0.74, 'rgba(0,0,0,0)');
   altFade.addColorStop(1, 'rgba(0,0,0,0.88)');
   ctx.fillStyle = altFade;
-  ctx.fillRect(aDrumLeft + 1, tapeMidY - 35, aDrumW - 2, 70);
+  ctx.fillRect(aDrumLeft + 1, tapeMidY - 33, aDrumW - 2, 66);
   ctx.restore();
   ctx.restore();
 
@@ -1741,8 +1741,11 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // Dashed gray Track line + Hollow/Crisp Magenta Track Diamond Bug riding cleanly on outer rim
+  // Convert true track to magnetic track on the magnetic HSI card, and align to headingMag when GS < 3 KT!
+  const magVarDeg = normalizeDeltaDeg(t.headingTrueDeg, t.headingMagDeg);
+  const trackMagDeg = t.groundSpeedKt >= 3 ? (t.trackTrueDeg - magVarDeg + 360) % 360 : t.headingMagDeg;
   ctx.save();
-  ctx.rotate(t.trackTrueDeg * DEG2RAD);
+  ctx.rotate(trackMagDeg * DEG2RAD);
   ctx.strokeStyle = 'rgba(200, 205, 212, 0.65)';
   ctx.lineWidth = 1.8;
   ctx.setLineDash([5, 5]);
@@ -1978,7 +1981,13 @@ export function renderPfwCanvas(
     : state.flightPlan.suspended
       ? 'FMS   SUSP'
       : `FMS   RNP${nav.rnpNm.toFixed(2)}`;
-  ctx.fillText(state.cdiSource === 'GPS' ? rnpTag : `${state.cdiSource}   ACTIVE`, cx, navBarY - 8);
+  const navSourceTag =
+    state.cdiSource === 'GPS'
+      ? rnpTag
+      : state.cdiSource === 'VOR2'
+        ? `VOR2  ${t.radios.nav2Ident || (t.radios.nav2ActiveKhz / 1000).toFixed(2)}`
+        : `${state.cdiSource}  ${t.radios.nav1Ident || ''}  ${(t.radios.nav1ActiveKhz / 1000).toFixed(2)}`.trim();
+  ctx.fillText(navSourceTag, cx, navBarY - 8);
 
   // Main black bottom Navigation Status Bar (2 lines when active: Leg + DIS/ETE/ETA!)
   ctx.fillStyle = '#000000';

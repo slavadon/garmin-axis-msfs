@@ -188,9 +188,13 @@ export class NavdataService {
       }
     }
 
-    // Prioritize larger airports when zoomed out, nearest when zoomed in
+    // ALWAYS prioritize local airports (<= 15 NM) first so SVT runways & Nearest NEVER drop the
+    // aircraft's current airport when zoomed out on Moving Map / FPL / Nearest!
     airports.sort((a, b) => {
-      if (radiusNm > 25) {
+      const aLocal = (a.distanceNm ?? 999) <= 15;
+      const bLocal = (b.distanceNm ?? 999) <= 15;
+      if (aLocal !== bLocal) return aLocal ? -1 : 1;
+      if (!aLocal && radiusNm > 25) {
         const rank = (t: NavAirport['type']) => (t === 'large' ? 0 : t === 'medium' ? 1 : t === 'small' ? 2 : 3);
         const rDiff = rank(a.type) - rank(b.type);
         if (rDiff !== 0) return rDiff;

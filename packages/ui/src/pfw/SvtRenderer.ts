@@ -1,5 +1,5 @@
 import type { SimTelemetry, WorldAirport } from '@axis/protocol';
-import { sampleBestElevFt, type WorldSnapshot } from '../world/worldDataStore.js';
+import { approxDistNm, sampleBestElevFt, type WorldSnapshot } from '../world/worldDataStore.js';
 
 const DEG2RAD = Math.PI / 180;
 const NM_TO_FT = 6076.115;
@@ -209,7 +209,9 @@ export function renderSvtLayer(
   const cosLat = Math.max(0.2, Math.cos(acLat * DEG2RAD));
 
   const groundUnderAc = sampleBestElevFt(world, acLat, acLon);
-  const nearestApt = world.navdata.airports.find((a) => (a.distanceNm ?? 99) < 1.5 && a.runways.length > 0);
+  const nearestApt = world.navdata.airports.find(
+    (a) => approxDistNm(acLat, acLon, a.lat, a.lon) < 2.0 && a.runways.length > 0
+  );
   const aptBaseElev = nearestApt ? nearestApt.elevFt : groundUnderAc;
 
   // Authentic cockpit eye height (~7.5 ft above runway pavement on ground; smooth AGL climb transition)
@@ -352,10 +354,11 @@ export function renderSvtLayer(
   const runwayJobs: RunwayRenderJob[] = [];
 
   for (const apt of airports) {
-    if ((apt.distanceNm ?? 99) > 10 || apt.runways.length === 0) continue;
+    const liveDistNm = approxDistNm(acLat, acLon, apt.lat, apt.lon);
+    if (liveDistNm > 12 || apt.runways.length === 0) continue;
     const rawRwyElev = apt.elevFt || sampleBestElevFt(world, apt.lat, apt.lon);
     // On the ground at this airport, lock runway plane precisely 7.5 ft below cockpit eye!
-    const isLocalApt = (apt.distanceNm ?? 99) < 1.5;
+    const isLocalApt = liveDistNm < 2.0;
     const rwyElev =
       telemetry.onGround && isLocalApt
         ? eyeAltFt - 7.5
@@ -380,7 +383,7 @@ export function renderSvtLayer(
   // Draw distant / crossing runways first, and the runway we're currently ON last (on top)!
   runwayJobs.sort((a, b) => b.distToCenterlineFt - a.distToCenterlineFt);
 
-  const RWY_NEAR_Z = 8;
+  const RWY_NEAR_Z = 2;
   for (const job of runwayJobs) {
     const { pLe, pHe } = job;
     const dx = pHe.eastFt - pLe.eastFt;
@@ -485,7 +488,10 @@ export function renderSvtLayer(
 
     const bx = cx + (bCam.x * focalPx) / bCam.z;
     const by = adiCy - (bCam.y * focalPx) / bCam.z;
-    if (bx < 45 || bx > width - 45 || by < 45 || by > height * 0.72) continue;
+    // Keep airport flag signs cleanly inside the clear ADI window (never overlapping IAS/ALT tapes!)
+    const signMinX = width > 720 ? 45 : Math.max(45, cx - 122);
+    const signMaxX = width > 720 ? width - 45 : Math.min(width - 45, cx + 122);
+    if (bx < signMinX || bx > signMaxX || by < 45 || by > height * 0.72) continue;
 
     const postHeightFt = Math.max(180, dist * 95);
     const tCam = toCameraSpace(rel.eastFt, rel.upFt + postHeightFt, rel.northFt, cosH, sinH, cosP, sinP, cosB, sinB);
@@ -576,7 +582,9 @@ export function renderSvtLayer(
     if (driftDeg < -180) driftDeg += 360;
 
     const relPitch = fpaDeg - telemetry.pitchDeg;
-    const fpmX = cx + Math.max(-width * 0.25, Math.min(width * 0.25, driftDeg * pxPerDegPitch));
+    // Keep FPM birdie cleanly inside center clear ADI window (never overlapping IAS or ALT tapes!)
+    const maxFpmHalfW = Math.min(110, width * 0.20);
+    const fpmX = cx + Math.max(-maxFpmHalfW, Math.min(maxFpmHalfW, driftDeg * pxPerDegPitch));
     const fpmY = adiCy - Math.max(-height * 0.2, Math.min(height * 0.2, relPitch * pxPerDegPitch));
 
     ctx.save();

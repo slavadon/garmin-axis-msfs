@@ -293,7 +293,8 @@ export function renderMovingMapCanvas(
 
   const centerLat = t.latDeg + view.panOffsetLat;
   const centerLon = t.lonDeg + view.panOffsetLon;
-  const rotationDeg = view.orientation === 'TRACK_UP' ? t.trackTrueDeg : 0;
+  const effectiveTrackTrue = t.groundSpeedKt >= 3 ? t.trackTrueDeg : t.headingTrueDeg;
+  const rotationDeg = view.orientation === 'TRACK_UP' ? effectiveTrackTrue : 0;
 
   const ringRadiusPx = Math.min(width, height) * 0.295;
   const pxPerNm = ringRadiusPx / Math.max(0.25, view.rangeNm);
@@ -980,16 +981,19 @@ export function renderMovingMapCanvas(
   ctx.textBaseline = 'middle';
   ctx.fillText(rngLabel, pillX, pillY + 0.5);
 
-  ctx.save();
-  ctx.translate(own.x, own.y);
-  ctx.rotate((t.trackTrueDeg - rotationDeg) * DEG2RAD);
-  ctx.strokeStyle = '#00ffff';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, -12);
-  ctx.lineTo(0, -ringRadiusPx);
-  ctx.stroke();
-  ctx.restore();
+  // Draw cyan Track Vector only when moving (GS >= 3 KT); suppresses MSFS stale sideways track when parked!
+  if (t.groundSpeedKt >= 3) {
+    ctx.save();
+    ctx.translate(own.x, own.y);
+    ctx.rotate((t.trackTrueDeg - rotationDeg) * DEG2RAD);
+    ctx.strokeStyle = '#00ffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -12);
+    ctx.lineTo(0, -ringRadiusPx);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.translate(own.x, own.y);

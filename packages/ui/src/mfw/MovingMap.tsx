@@ -216,7 +216,8 @@ export function MovingMap({
     const rect = canvasRef.current.getBoundingClientRect();
     const ringRadiusPx = Math.min(rect.width, rect.height) * 0.295;
     const pxPerNm = ringRadiusPx / Math.max(0.25, rangeNm);
-    const rotRad = (orientation === 'TRACK_UP' ? state.telemetry.trackTrueDeg : 0) * (Math.PI / 180);
+    const effTrk = state.telemetry.groundSpeedKt >= 3 ? state.telemetry.trackTrueDeg : state.telemetry.headingTrueDeg;
+    const rotRad = (orientation === 'TRACK_UP' ? effTrk : 0) * (Math.PI / 180);
 
     const rx = -dx / pxPerNm;
     const ry = dy / pxPerNm;
@@ -268,7 +269,8 @@ export function MovingMap({
     } else {
       const ringRadiusPx = Math.min(rect.width, rect.height) * 0.295;
       const pxPerNm = ringRadiusPx / Math.max(0.25, rangeNm);
-      const rotDeg = orientation === 'TRACK_UP' ? state.telemetry.trackTrueDeg : 0;
+      const effTrk = state.telemetry.groundSpeedKt >= 3 ? state.telemetry.trackTrueDeg : state.telemetry.headingTrueDeg;
+      const rotDeg = orientation === 'TRACK_UP' ? effTrk : 0;
       const pos = mapScreenToLatLon(
         lx,
         ly,
