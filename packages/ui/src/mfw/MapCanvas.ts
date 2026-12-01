@@ -88,7 +88,10 @@ function requestOverlayTile(
  * using Garmin AXIS's exact map palette (deep blue water, lush olive/green lowlands,
  * warm tan foothills, brown mountain peaks with NW hillshade lighting).
  */
-export function buildTopoTerrainCanvas(grid: TerrainGridData): HTMLCanvasElement {
+export function buildTopoTerrainCanvas(
+  grid: TerrainGridData,
+  relativeAltFt?: number | null
+): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = grid.cols;
   canvas.height = grid.rows;
@@ -97,6 +100,7 @@ export function buildTopoTerrainCanvas(grid: TerrainGridData): HTMLCanvasElement
 
   const img = ctx.createImageData(grid.cols, grid.rows);
   const dLatFt = ((grid.latMax - grid.latMin) / Math.max(1, grid.rows - 1)) * 60 * 6076;
+  const useRelTerrain = typeof relativeAltFt === 'number' && Number.isFinite(relativeAltFt);
 
   for (let r = 0; r < grid.rows; r++) {
     for (let c = 0; c < grid.cols; c++) {
@@ -104,11 +108,11 @@ export function buildTopoTerrainCanvas(grid: TerrainGridData): HTMLCanvasElement
       const elev = grid.elevFt[idx];
       const pIdx = idx * 4;
 
-      if (elev <= 2) {
-        // Garmin AXIS deep water blue (Puget Sound / oceans / bays)
-        img.data[pIdx] = 18;
-        img.data[pIdx + 1] = 62;
-        img.data[pIdx + 2] = 142;
+      if (elev <= 0.5) {
+        // Authentic Garmin AXIS aviation-chart slate-blue water (matches 11_map.png / 14_waypoint_menu.png!)
+        img.data[pIdx] = 42;
+        img.data[pIdx + 1] = 102;
+        img.data[pIdx + 2] = 146;
         img.data[pIdx + 3] = 255;
         continue;
       }
@@ -119,31 +123,47 @@ export function buildTopoTerrainCanvas(grid: TerrainGridData): HTMLCanvasElement
       const eD = grid.elevFt[Math.min(grid.rows - 1, r + 1) * grid.cols + c];
       const slopeX = (eR - eL) / Math.max(240, dLatFt * 2);
       const slopeY = (eD - eU) / Math.max(240, dLatFt * 2);
-      const shade = Math.max(0.55, Math.min(1.4, 1.0 - slopeX * 2.6 - slopeY * 2.6));
+      const shade = Math.max(0.58, Math.min(1.36, 1.0 - slopeX * 2.5 - slopeY * 2.5));
 
       let red: number;
       let grn: number;
       let blu: number;
-      if (elev < 600) {
+      if (useRelTerrain) {
+        // Garmin AXIS Relative Terrain (GUID-53C7D8A2): Red <= 100ft below / above acft, Yellow 100..1000ft below!
+        const clearanceFt = relativeAltFt! - elev;
+        if (clearanceFt <= 100) {
+          red = 212;
+          grn = 28;
+          blu = 28;
+        } else if (clearanceFt <= 1000) {
+          red = 214;
+          grn = 178;
+          blu = 18;
+        } else {
+          red = 28;
+          grn = 34;
+          blu = 30;
+        }
+      } else if (elev < 600) {
         const t = elev / 600;
-        red = 74 + t * 26;
-        grn = 110 + t * 14;
-        blu = 50 + t * 12;
+        red = 68 + t * 24;
+        grn = 98 + t * 14;
+        blu = 46 + t * 10;
       } else if (elev < 2200) {
         const t = (elev - 600) / 1600;
-        red = 100 + t * 52;
-        grn = 124 + t * 6;
-        blu = 62 + t * 14;
+        red = 92 + t * 50;
+        grn = 112 + t * 8;
+        blu = 56 + t * 14;
       } else if (elev < 5500) {
         const t = (elev - 2200) / 3300;
-        red = 152 + t * 14;
-        grn = 130 - t * 24;
-        blu = 76 - t * 6;
+        red = 142 + t * 18;
+        grn = 120 - t * 22;
+        blu = 70 - t * 6;
       } else {
         const t = Math.min(1, (elev - 5500) / 6000);
-        red = 166 + t * 44;
-        grn = 106 + t * 76;
-        blu = 70 + t * 102;
+        red = 160 + t * 44;
+        grn = 98 + t * 76;
+        blu = 64 + t * 98;
       }
 
       img.data[pIdx] = Math.round(Math.max(0, Math.min(255, red * shade)));

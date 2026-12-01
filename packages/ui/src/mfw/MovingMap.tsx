@@ -109,7 +109,7 @@ export function MovingMap({
   }, []);
   const [showNexrad, setShowNexrad] = useState<boolean>(false);
   const [showTraffic, setShowTraffic] = useState<boolean>(true);
-  const [basemap, setBasemap] = useState<'Topo' | 'Dark'>('Topo');
+  const [basemap, setBasemap] = useState<'Topo' | 'Rel Terrain' | 'Dark'>('Topo');
   const [localMenuOpen, setLocalMenuOpen] = useState<boolean>(false);
   const [legendOpen, setLegendOpen] = useState<boolean>(false);
   const [vsdOpen, setVsdOpen] = useState<boolean>(() => {
@@ -135,11 +135,12 @@ export function MovingMap({
     onRangeChange?.(rangeNm);
   }, [rangeNm, onRangeChange]);
 
-  // Rebuild shaded topographic raster ONLY when new DEM terrain arrives (zero per-frame overhead!)
+  // Rebuild shaded topographic (or Relative Terrain TAWS) raster only when DEM or quantized 200-ft altitude changes
+  const relAltBucketFt = basemap === 'Rel Terrain' ? Math.round(state.telemetry.indicatedAltFt / 200) * 200 : null;
   const topoCanvas = useMemo(() => {
     if (!world.terrain || world.terrain.source !== 'terrarium') return null;
-    return buildTopoTerrainCanvas(world.terrain);
-  }, [world.terrain]);
+    return buildTopoTerrainCanvas(world.terrain, relAltBucketFt);
+  }, [world.terrain, relAltBucketFt]);
 
   // Render Moving Map canvas whenever telemetry, terrain, navdata, pan, or zoom updates
   useEffect(() => {
@@ -164,7 +165,7 @@ export function MovingMap({
       rect.height,
       state,
       world,
-      basemap === 'Topo' ? topoCanvas : null,
+      basemap === 'Dark' ? null : topoCanvas,
       {
         rangeNm,
         orientation: effectiveOrientation,
@@ -532,7 +533,9 @@ export function MovingMap({
                   <button
                     type="button"
                     class="axis-menu-row"
-                    onClick={() => setBasemap((b) => (b === 'Topo' ? 'Dark' : 'Topo'))}
+                    onClick={() =>
+                      setBasemap((b) => (b === 'Topo' ? 'Rel Terrain' : b === 'Rel Terrain' ? 'Dark' : 'Topo'))
+                    }
                   >
                     <span class="axis-menu-row-left">
                       <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
