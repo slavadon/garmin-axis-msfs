@@ -70,7 +70,7 @@ export function renderPfwCanvas(
 
   const cx = width * 0.5;
   // Exact 1:1 Trainer calibration measured from 11_map.png (566x640 PFD):
-  const adiCy = height * 0.3333;
+  const adiCy = height * 0.3388; // 216.8px exact Trainer horizon
   const pxPerDegPitch = Math.max(8.5, height * 0.0176);
 
   // =========================================================================
@@ -121,16 +121,16 @@ export function renderPfwCanvas(
   }
 
   // Exact 1:1 Trainer calibration measured from 11_map.png (566x640 PFD):
-  const rollRadius = Math.min(width * 0.285, height * 0.252);
-  const hsiR = Math.min(width * 0.285, height * 0.248);
-  const hsiCy = height * 0.795;
+  const rollRadius = Math.min(width * 0.252, height * 0.2225); // 142.4px -> roll arc top at 74.4px!
+  const hsiR = Math.min(width * 0.271, height * 0.239); // 153px exact outer compass ring!
+  const hsiCy = height * 0.795; // 509px exact HSI center (0px delta on 346° box, outer ring, inner circle & dots!)
   const hdgBoxW = 78;
   const hdgBoxH = 34;
-  const hdgBoxTop = hsiCy - hsiR - 35;
+  const hdgBoxTop = hsiCy - hsiR - 36;
   const latDevY = hdgBoxTop - 16;
 
-  // Clip pitch ladder strictly inside the clear ADI window (below roll pointer, above NO DTK bar)
-  const pitchClipTop = adiCy - rollRadius + 28;
+  // Clip pitch ladder strictly inside the clear ADI window (below slip/skid bar, above NO DTK bar)
+  const pitchClipTop = adiCy - rollRadius + 36;
   const pitchClipBot = Math.max(adiCy + 42, latDevY - 10);
   ctx.save();
   ctx.beginPath();
@@ -218,14 +218,14 @@ export function renderPfwCanvas(
   const rollTicks = [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60];
   for (const rDeg of rollTicks) {
     if (rDeg === 0) {
-      // Fixed white downward apex triangle (Exact 02_split_pfd.png size!)
+      // Fixed white downward apex triangle (Exact 11_map.png measured pfdY=58..72!)
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(0, -rollRadius + 1);
-      ctx.lineTo(-9, -rollRadius - 14);
-      ctx.lineTo(9, -rollRadius - 14);
+      ctx.moveTo(0, -rollRadius - 1.5);
+      ctx.lineTo(-8.5, -rollRadius - 15.5);
+      ctx.lineTo(8.5, -rollRadius - 15.5);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -273,26 +273,26 @@ export function renderPfwCanvas(
     ctx.stroke();
   }
 
-  // Moving roll pointer + trapezoidal slip/skid bar (Exact 02_split_pfd.png size!)
+  // Moving roll pointer + trapezoidal slip/skid bar (Exact 11_map.png measured pfdY=79..93 & 95..100!)
   ctx.save();
   ctx.rotate(bankRad);
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#000000';
   ctx.lineWidth = 1.3;
   ctx.beginPath();
-  ctx.moveTo(0, -rollRadius + 2);
-  ctx.lineTo(-9, -rollRadius + 16);
-  ctx.lineTo(9, -rollRadius + 16);
+  ctx.moveTo(0, -rollRadius + 3.5);
+  ctx.lineTo(-8.5, -rollRadius + 18);
+  ctx.lineTo(8.5, -rollRadius + 18);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
   const slipPx = Math.max(-22, Math.min(22, t.slipSkidBall * 22));
   ctx.beginPath();
-  ctx.moveTo(-9 + slipPx, -rollRadius + 18);
-  ctx.lineTo(9 + slipPx, -rollRadius + 18);
-  ctx.lineTo(11.5 + slipPx, -rollRadius + 24.5);
-  ctx.lineTo(-11.5 + slipPx, -rollRadius + 24.5);
+  ctx.moveTo(-9 + slipPx, -rollRadius + 20.5);
+  ctx.lineTo(9 + slipPx, -rollRadius + 20.5);
+  ctx.lineTo(11.5 + slipPx, -rollRadius + 26);
+  ctx.lineTo(-11.5 + slipPx, -rollRadius + 26);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -454,8 +454,9 @@ export function renderPfwCanvas(
   const headerH = 30;
   const iasBodyY = tapeTop + headerH;
   const tapeMidY = adiCy; // Align airspeed & altimeter centers EXACTLY with the horizon line!
-  const tapeH = Math.max(210, Math.round((tapeMidY - iasBodyY) * 2)); // 274px symmetric around horizon!
-  const pxPerKt = tapeH / 52;
+  const tapeH = Math.max(210, Math.round((tapeMidY - iasBodyY) * 2)); // ~282px symmetric around horizon!
+  const displayIas = Math.max(20, t.iasKt); // Real Garmin AXIS parks airspeed tape at 20 KT below 20 KT!
+  const pxPerKt = tapeH / 59; // ~4.78px/kt exact 0px-delta match to Trainer 30/40/50 KT spacing!
 
   // Selected IAS rounded header (borderless satin dark pill)
   ctx.save();
@@ -495,24 +496,49 @@ export function renderPfwCanvas(
   ctx.rect(marginX, iasBodyY, tapeW, tapeH);
   ctx.clip();
 
-  // V-speed color bars along right edge of airspeed tape
-  const vBandX = marginX + tapeW - 5;
-  const drawSpeedBand = (lo: number, hi: number, color: string, xOff = 0, bw = 5) => {
-    const y1 = tapeMidY - (hi - t.iasKt) * pxPerKt;
-    const y2 = tapeMidY - (lo - t.iasKt) * pxPerKt;
+  // Aircraft-dependent V-speed color bands along right edge of airspeed tape (Exact 10px Trainer width!)
+  const bandW = 10;
+  const vBandX = marginX + tapeW - bandW;
+  const drawSpeedBand = (lo: number, hi: number, color: string, xOff = 0, bw = bandW) => {
+    const y1 = tapeMidY - (hi - displayIas) * pxPerKt;
+    const y2 = tapeMidY - (lo - displayIas) * pxPerKt;
     if (y2 > y1) {
       ctx.fillStyle = color;
       ctx.fillRect(vBandX + xOff, y1, bw, y2 - y1);
     }
   };
-  drawSpeedBand(airframe.vSpeeds.vs1, airframe.vSpeeds.vno, '#00e600');
-  drawSpeedBand(airframe.vSpeeds.vno, airframe.vSpeeds.vne, '#ffbe00');
-  drawSpeedBand(airframe.vSpeeds.vne, airframe.vSpeeds.vne + 80, '#ff2b2b');
-  drawSpeedBand(airframe.vSpeeds.vs0, airframe.vSpeeds.vfe, '#ffffff', -3, 3);
+  // Low-speed stall red band (20 KT -> Vs1), Green normal (Vs1 -> Vno), Yellow caution (Vno -> Vne)
+  drawSpeedBand(20, airframe.vSpeeds.vs1, '#ff1a1a');
+  drawSpeedBand(airframe.vSpeeds.vs1, airframe.vSpeeds.vno, '#00d800');
+  drawSpeedBand(airframe.vSpeeds.vno, airframe.vSpeeds.vne, '#ffd000');
 
-  // Ticks & numerals
-  const iasMin = Math.max(20, Math.floor((t.iasKt - 45) / 5) * 5);
-  const iasMax = Math.ceil((t.iasKt + 45) / 5) * 5;
+  // Red & White Vne Overspeed Barber Pole above Vne
+  const vneTopY = tapeMidY - (airframe.vSpeeds.vne + 120 - displayIas) * pxPerKt;
+  const vneBotY = tapeMidY - (airframe.vSpeeds.vne - displayIas) * pxPerKt;
+  if (vneBotY > iasBodyY && vneTopY < iasBodyY + tapeH) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(vBandX, Math.max(iasBodyY, vneTopY), bandW, Math.min(iasBodyY + tapeH, vneBotY) - Math.max(iasBodyY, vneTopY));
+    ctx.clip();
+    ctx.fillStyle = '#ff1a1a';
+    ctx.fillRect(vBandX, vneTopY, bandW, vneBotY - vneTopY);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3.5;
+    for (let sy = Math.max(iasBodyY, vneTopY) - 12; sy < Math.min(iasBodyY + tapeH, vneBotY) + 12; sy += 10) {
+      ctx.beginPath();
+      ctx.moveTo(vBandX - 2, sy + 6);
+      ctx.lineTo(vBandX + bandW + 2, sy - 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // White Flap Operating Arc (Vs0 -> Vfe) flush on outermost right 4px edge (exact Garmin AXIS/G1000!)
+  drawSpeedBand(airframe.vSpeeds.vs0, airframe.vSpeeds.vfe, '#ffffff', bandW - 4, 4);
+
+  // Ticks & numerals drawn cleanly OVER the color bands (Exact 11_map.png!)
+  const iasMin = Math.max(20, Math.floor((displayIas - 45) / 5) * 5);
+  const iasMax = Math.ceil((displayIas + 45) / 5) * 5;
   ctx.strokeStyle = '#ffffff';
   ctx.fillStyle = '#ffffff';
   ctx.font = `500 25px ${FONT}`;
@@ -520,22 +546,22 @@ export function renderPfwCanvas(
   ctx.textBaseline = 'middle';
 
   for (let kt = iasMin; kt <= iasMax; kt += 5) {
-    const y = tapeMidY - (kt - t.iasKt) * pxPerKt;
+    const y = tapeMidY - (kt - displayIas) * pxPerKt;
     const isMajor = kt % 10 === 0;
     ctx.lineWidth = isMajor ? 2.2 : 1.6;
     ctx.beginPath();
-    ctx.moveTo(marginX + tapeW - 6, y);
-    ctx.lineTo(marginX + tapeW - (isMajor ? 20 : 14), y);
+    ctx.moveTo(marginX + tapeW, y);
+    ctx.lineTo(marginX + tapeW - (isMajor ? 18 : 11), y);
     ctx.stroke();
     if (isMajor) {
-      ctx.fillText(String(kt), marginX + tapeW - 23, y + 1);
+      ctx.fillText(String(kt), marginX + tapeW - 22, y + 1);
     }
   }
 
   // Cyan Selected IAS bug on tape edge
   const iasBugY = Math.max(
     iasBodyY + 6,
-    Math.min(iasBodyY + tapeH - 6, tapeMidY - (bugs.selectedIasKt - t.iasKt) * pxPerKt)
+    Math.min(iasBodyY + tapeH - 6, tapeMidY - (bugs.selectedIasKt - displayIas) * pxPerKt)
   );
   ctx.fillStyle = '#00ffff';
   ctx.strokeStyle = '#000000';
@@ -561,7 +587,7 @@ export function renderPfwCanvas(
   ctx.font = `700 10px ${FONT}`;
   ctx.textAlign = 'center';
   for (const [tag, spd] of vSpeedBugs) {
-    const y = tapeMidY - (spd - t.iasKt) * pxPerKt;
+    const y = tapeMidY - (spd - displayIas) * pxPerKt;
     if (y >= iasBodyY + 8 && y <= iasBodyY + tapeH - 8) {
       ctx.fillStyle = '#000000';
       ctx.fillRect(marginX + 3, y - 7, 13, 14);
@@ -574,31 +600,41 @@ export function renderPfwCanvas(
   }
   ctx.restore();
 
-  // Classic Garmin AXIS Notched Rolling-Drum Airspeed Box (Exact 11_map.png Scale, Zero Overlap!)
+  // Exact Garmin AXIS Notched Rolling-Drum Airspeed Chevron (Measured 11_map.png: left=41, drum=77..107, tip=122!)
   const spdVal = Math.max(0, t.iasKt);
   const spdInt = Math.floor(spdVal);
   const spdFrac = spdVal - spdInt;
-  const boxX = marginX + 4;
-  const boxW = tapeW - 14;
-  const drumW = 28;
-  const ptrTipX = marginX + tapeW + 2;
+  const boxX = marginX + 13; // 40px on 566px PFD (exact Trainer left edge!)
+  const drumW = 30;
+  const drumRight = marginX + tapeW - 24; // 107px (15px sharp pointer triangle to 122px!)
+  const drumLeft = drumRight - drumW; // 77px
+  const ptrTipX = marginX + tapeW - 9; // 122px (touches left edge of 10px color bar without covering it!)
 
   ctx.save();
   ctx.fillStyle = '#000000';
-  ctx.strokeStyle = '#e0e5ec';
+  ctx.strokeStyle = '#e4e8ef';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(boxX, tapeMidY - 21);
-  ctx.lineTo(boxX + boxW - drumW, tapeMidY - 21);
-  ctx.lineTo(boxX + boxW - drumW, tapeMidY - 32);
-  ctx.lineTo(boxX + boxW, tapeMidY - 32);
-  ctx.lineTo(boxX + boxW, tapeMidY - 10);
+  ctx.moveTo(boxX + 3, tapeMidY - 22);
+  ctx.lineTo(drumLeft - 2, tapeMidY - 22);
+  ctx.quadraticCurveTo(drumLeft, tapeMidY - 22, drumLeft, tapeMidY - 24);
+  ctx.lineTo(drumLeft, tapeMidY - 35);
+  ctx.quadraticCurveTo(drumLeft, tapeMidY - 37, drumLeft + 2, tapeMidY - 37);
+  ctx.lineTo(drumRight - 2, tapeMidY - 37);
+  ctx.quadraticCurveTo(drumRight, tapeMidY - 37, drumRight, tapeMidY - 35);
+  ctx.lineTo(drumRight, tapeMidY - 12);
   ctx.lineTo(ptrTipX, tapeMidY);
-  ctx.lineTo(boxX + boxW, tapeMidY + 10);
-  ctx.lineTo(boxX + boxW, tapeMidY + 32);
-  ctx.lineTo(boxX + boxW - drumW, tapeMidY + 32);
-  ctx.lineTo(boxX + boxW - drumW, tapeMidY + 21);
-  ctx.lineTo(boxX, tapeMidY + 21);
+  ctx.lineTo(drumRight, tapeMidY + 12);
+  ctx.lineTo(drumRight, tapeMidY + 35);
+  ctx.quadraticCurveTo(drumRight, tapeMidY + 37, drumRight - 2, tapeMidY + 37);
+  ctx.lineTo(drumLeft + 2, tapeMidY + 37);
+  ctx.quadraticCurveTo(drumLeft, tapeMidY + 37, drumLeft, tapeMidY + 35);
+  ctx.lineTo(drumLeft, tapeMidY + 24);
+  ctx.quadraticCurveTo(drumLeft, tapeMidY + 22, drumLeft - 2, tapeMidY + 22);
+  ctx.lineTo(boxX + 3, tapeMidY + 22);
+  ctx.quadraticCurveTo(boxX, tapeMidY + 22, boxX, tapeMidY + 19);
+  ctx.lineTo(boxX, tapeMidY - 19);
+  ctx.quadraticCurveTo(boxX, tapeMidY - 22, boxX + 3, tapeMidY - 22);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -609,35 +645,35 @@ export function renderPfwCanvas(
     ctx.font = `500 30px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('---', boxX + boxW * 0.48, tapeMidY + 1);
+    ctx.fillText('---', (boxX + drumRight) * 0.52, tapeMidY + 1);
   } else {
     const tensStr = String(Math.floor(spdInt / 10));
     ctx.fillStyle = '#ffffff';
-    ctx.font = `500 29px ${FONT}`;
+    ctx.font = `500 30px ${FONT}`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-    ctx.fillText(tensStr, boxX + boxW - drumW - 5, tapeMidY + 1);
+    ctx.fillText(tensStr, drumLeft - 4, tapeMidY + 1);
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(boxX + boxW - drumW + 1, tapeMidY - 30, drumW - 2, 60);
+    ctx.rect(drumLeft + 1, tapeMidY - 35, drumW - 2, 70);
     ctx.clip();
     ctx.textAlign = 'center';
-    ctx.font = `500 26px ${FONT}`;
-    const onesCx = boxX + boxW - drumW * 0.5;
+    ctx.font = `500 28px ${FONT}`;
+    const onesCx = drumLeft + drumW * 0.5;
     for (let off = -1; off <= 1; off++) {
       const digit = (((spdInt + off) % 10) + 10) % 10;
-      const dy = (spdFrac - off) * 24;
+      const dy = (spdFrac - off) * 26;
       ctx.fillStyle = '#ffffff';
       ctx.fillText(String(digit), onesCx, tapeMidY + dy + 1);
     }
-    const spdFade = ctx.createLinearGradient(0, tapeMidY - 30, 0, tapeMidY + 30);
+    const spdFade = ctx.createLinearGradient(0, tapeMidY - 35, 0, tapeMidY + 35);
     spdFade.addColorStop(0, 'rgba(0,0,0,0.88)');
-    spdFade.addColorStop(0.28, 'rgba(0,0,0,0)');
-    spdFade.addColorStop(0.72, 'rgba(0,0,0,0)');
+    spdFade.addColorStop(0.26, 'rgba(0,0,0,0)');
+    spdFade.addColorStop(0.74, 'rgba(0,0,0,0)');
     spdFade.addColorStop(1, 'rgba(0,0,0,0.88)');
     ctx.fillStyle = spdFade;
-    ctx.fillRect(boxX + boxW - drumW + 1, tapeMidY - 30, drumW - 2, 60);
+    ctx.fillRect(drumLeft + 1, tapeMidY - 35, drumW - 2, 70);
     ctx.restore();
   }
   ctx.restore();
@@ -832,7 +868,8 @@ export function renderPfwCanvas(
   const altX = width - 4 - vsiW - altW; // 434px on 566px PFD (exact match to altL=433.9!)
   const vsiX = altX + altW; // 534px -> rightEnd=562px (exact match to 561.3!)
   const altBodyY = tapeTop + headerH;
-  const pxPerFt = tapeH / 720;
+  const pxPerFt = tapeH / 1350; // ~0.208 px/ft -> 20.8px per 100ft, 104px per 500ft (Exact Trainer 11_map.png!)
+  const aglFt = Math.max(0, t.radarAltFt);
 
   ctx.save();
   // Selected Altitude rounded header (borderless dark pill)
@@ -949,39 +986,75 @@ export function renderPfwCanvas(
   ctx.rect(altX, altBodyY, altW, tapeH);
   ctx.clip();
 
-  const altMin = Math.floor((t.indicatedAltFt - 460) / 20) * 20;
-  const altMax = Math.ceil((t.indicatedAltFt + 460) / 20) * 20;
+  // Exact Garmin AXIS Altimeter Scaling: ticks ONLY every 100 ft (10px minor, 22px major + label every 500 ft!)
+  const altMin = Math.floor((t.indicatedAltFt - 850) / 100) * 100;
+  const altMax = Math.ceil((t.indicatedAltFt + 850) / 100) * 100;
   ctx.strokeStyle = '#ffffff';
   ctx.fillStyle = '#ffffff';
   ctx.textBaseline = 'middle';
 
-  for (let alt = altMin; alt <= altMax; alt += 20) {
+  for (let alt = altMin; alt <= altMax; alt += 100) {
     const y = tapeMidY - (alt - t.indicatedAltFt) * pxPerFt;
-    const isMajor = alt % 100 === 0;
     const is500 = alt % 500 === 0;
-    ctx.lineWidth = isMajor ? 2 : 1.3;
+    ctx.lineWidth = is500 ? 2.2 : 1.8;
     ctx.beginPath();
     ctx.moveTo(altX, y);
-    ctx.lineTo(altX + (is500 ? 18 : isMajor ? 12 : 7), y);
+    ctx.lineTo(altX + (is500 ? 22 : 10), y);
     ctx.stroke();
 
-    if (isMajor) {
-      // Garmin AXIS style: larger condensed thousands digit + slightly smaller 3-digit hundreds
+    if (is500) {
+      // Garmin AXIS style: larger condensed thousands digit + slightly smaller 3-digit hundreds (only on 500ft multiples!)
       const absAlt = Math.abs(alt);
       const sign = alt < 0 ? '-' : '';
       const thou = Math.floor(absAlt / 1000);
       const hund = String(absAlt % 1000).padStart(3, '0');
       ctx.textAlign = 'right';
       if (thou > 0) {
-        ctx.font = `500 20px ${FONT}`;
-        ctx.fillText(hund, altX + altW - 5, y + 1);
-        ctx.font = `500 25px ${FONT}`;
-        ctx.fillText(`${sign}${thou}`, altX + altW - 35, y);
-      } else {
         ctx.font = `500 22px ${FONT}`;
+        ctx.fillText(hund, altX + altW - 5, y + 1);
+        ctx.font = `500 27px ${FONT}`;
+        ctx.fillText(`${sign}${thou}`, altX + altW - 38, y);
+      } else {
+        ctx.font = `500 23px ${FONT}`;
         ctx.fillText(`${sign}${absAlt}`, altX + altW - 5, y + 1);
       }
     }
+  }
+
+  // Exact Garmin AXIS Striped Brown Ground-Level Indicator on Bottom of Altitude Tape (masks subterranean ticks/labels!)
+  const yGround = tapeMidY + aglFt * pxPerFt;
+  if (yGround < altBodyY + tapeH) {
+    const gTop = Math.max(altBodyY, yGround);
+    const gH = altBodyY + tapeH - gTop;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(altX, gTop, altW, gH);
+    ctx.clip();
+
+    // Warm brown terrain elevation fill (opaque enough to cleanly mask below-ground tape labels)
+    ctx.fillStyle = '#6b4722';
+    ctx.fillRect(altX, gTop, altW, gH);
+
+    // Diagonal tan hazard stripes (exact Trainer 11_map.png ~26 deg down-right!)
+    ctx.strokeStyle = 'rgba(182, 144, 98, 0.72)';
+    ctx.lineWidth = 2.4;
+    for (let sy = gTop - 40; sy < altBodyY + tapeH + 60; sy += 13) {
+      ctx.beginPath();
+      ctx.moveTo(altX - 4, sy);
+      ctx.lineTo(altX + altW + 4, sy + altW * 0.44);
+      ctx.stroke();
+    }
+
+    // Crisp tan/amber top ground-level boundary line
+    if (yGround >= altBodyY) {
+      ctx.strokeStyle = '#d4a86e';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(altX, yGround);
+      ctx.lineTo(altX + altW, yGround);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Cyan Selected Altitude bug on left edge of tape
@@ -1005,30 +1078,40 @@ export function renderPfwCanvas(
   ctx.stroke();
   ctx.restore();
 
-  // Classic Garmin AXIS Notched Rolling-Drum Altitude Box (Exact 11_map.png Scale, Zero Overlap!)
+  // Exact Garmin AXIS Notched Rolling-Drum Altitude Chevron (Measured 11_map.png: tip=443, body=458..502, drum=502..534!)
   const altRounded = t.indicatedAltFt;
   const alt20Base = Math.floor(altRounded / 20) * 20;
   const alt20Frac = (altRounded - alt20Base) / 20;
-  const aBoxLeft = altX + 8;
-  const aBoxRight = altX + altW - 2;
+  const aPtrTipX = altX + 8; // 442px (cleanly points onto tick axis & cyan bug!)
+  const aBoxLeft = altX + 22; // 456px (crisp 14px left-pointing chevron!)
+  const aBoxRight = altX + altW; // 534px (flush with VSI edge!)
   const aDrumW = 33;
+  const aDrumLeft = aBoxRight - aDrumW; // 501px
 
   ctx.save();
   ctx.fillStyle = '#000000';
-  ctx.strokeStyle = '#e0e5ec';
+  ctx.strokeStyle = '#e4e8ef';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(altX - 1, tapeMidY);
-  ctx.lineTo(aBoxLeft, tapeMidY - 10);
-  ctx.lineTo(aBoxLeft, tapeMidY - 21);
-  ctx.lineTo(aBoxRight - aDrumW, tapeMidY - 21);
-  ctx.lineTo(aBoxRight - aDrumW, tapeMidY - 32);
-  ctx.lineTo(aBoxRight, tapeMidY - 32);
-  ctx.lineTo(aBoxRight, tapeMidY + 32);
-  ctx.lineTo(aBoxRight - aDrumW, tapeMidY + 32);
-  ctx.lineTo(aBoxRight - aDrumW, tapeMidY + 21);
-  ctx.lineTo(aBoxLeft, tapeMidY + 21);
-  ctx.lineTo(aBoxLeft, tapeMidY + 10);
+  ctx.moveTo(aPtrTipX, tapeMidY);
+  ctx.lineTo(aBoxLeft, tapeMidY - 12);
+  ctx.lineTo(aBoxLeft, tapeMidY - 20);
+  ctx.quadraticCurveTo(aBoxLeft, tapeMidY - 22, aBoxLeft + 2, tapeMidY - 22);
+  ctx.lineTo(aDrumLeft - 2, tapeMidY - 22);
+  ctx.quadraticCurveTo(aDrumLeft, tapeMidY - 22, aDrumLeft, tapeMidY - 24);
+  ctx.lineTo(aDrumLeft, tapeMidY - 35);
+  ctx.quadraticCurveTo(aDrumLeft, tapeMidY - 37, aDrumLeft + 2, tapeMidY - 37);
+  ctx.lineTo(aBoxRight - 2, tapeMidY - 37);
+  ctx.quadraticCurveTo(aBoxRight, tapeMidY - 37, aBoxRight, tapeMidY - 35);
+  ctx.lineTo(aBoxRight, tapeMidY + 35);
+  ctx.quadraticCurveTo(aBoxRight, tapeMidY + 37, aBoxRight - 2, tapeMidY + 37);
+  ctx.lineTo(aDrumLeft + 2, tapeMidY + 37);
+  ctx.quadraticCurveTo(aDrumLeft, tapeMidY + 37, aDrumLeft, tapeMidY + 35);
+  ctx.lineTo(aDrumLeft, tapeMidY + 24);
+  ctx.quadraticCurveTo(aDrumLeft, tapeMidY + 22, aDrumLeft - 2, tapeMidY + 22);
+  ctx.lineTo(aBoxLeft + 2, tapeMidY + 22);
+  ctx.quadraticCurveTo(aBoxLeft, tapeMidY + 22, aBoxLeft, tapeMidY + 20);
+  ctx.lineTo(aBoxLeft, tapeMidY + 12);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -1041,34 +1124,34 @@ export function renderPfwCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'right';
-  ctx.font = `500 24px ${FONT}`;
-  ctx.fillText(String(aHund), aBoxRight - aDrumW - 5, tapeMidY + 1);
+  ctx.font = `500 25px ${FONT}`;
+  ctx.fillText(String(aHund), aDrumLeft - 4, tapeMidY + 1);
   if (aThou > 0 || signAlt) {
-    ctx.font = `500 29px ${FONT}`;
-    ctx.fillText(`${signAlt}${aThou}`, aBoxRight - aDrumW - 19, tapeMidY + 1);
+    ctx.font = `500 30px ${FONT}`;
+    ctx.fillText(`${signAlt}${aThou}`, aDrumLeft - 19, tapeMidY + 1);
   }
 
-  // Rolling 20-ft wheel with smooth top/bottom drum shadow vignette
+  // Rolling 20-ft wheel with smooth top/bottom drum shadow vignette (20 / 00 / 80 clearly visible!)
   ctx.save();
   ctx.beginPath();
-  ctx.rect(aBoxRight - aDrumW + 1, tapeMidY - 30, aDrumW - 2, 60);
+  ctx.rect(aDrumLeft + 1, tapeMidY - 35, aDrumW - 2, 70);
   ctx.clip();
   ctx.textAlign = 'center';
-  ctx.font = `500 22px ${FONT}`;
-  const aDrumCx = aBoxRight - aDrumW * 0.5;
+  ctx.font = `500 24px ${FONT}`;
+  const aDrumCx = aDrumLeft + aDrumW * 0.5;
   for (let off = -1; off <= 1; off++) {
     const val20 = (((Math.floor(absBase / 20) + off) * 20) % 100 + 100) % 100;
-    const dy = (alt20Frac - off) * 23;
+    const dy = (alt20Frac - off) * 25;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(String(val20).padStart(2, '0'), aDrumCx, tapeMidY + dy + 1);
   }
-  const altFade = ctx.createLinearGradient(0, tapeMidY - 30, 0, tapeMidY + 30);
+  const altFade = ctx.createLinearGradient(0, tapeMidY - 35, 0, tapeMidY + 35);
   altFade.addColorStop(0, 'rgba(0,0,0,0.88)');
-  altFade.addColorStop(0.28, 'rgba(0,0,0,0)');
-  altFade.addColorStop(0.72, 'rgba(0,0,0,0)');
+  altFade.addColorStop(0.26, 'rgba(0,0,0,0)');
+  altFade.addColorStop(0.74, 'rgba(0,0,0,0)');
   altFade.addColorStop(1, 'rgba(0,0,0,0.88)');
   ctx.fillStyle = altFade;
-  ctx.fillRect(aBoxRight - aDrumW + 1, tapeMidY - 30, aDrumW - 2, 60);
+  ctx.fillRect(aDrumLeft + 1, tapeMidY - 35, aDrumW - 2, 70);
   ctx.restore();
   ctx.restore();
 
@@ -1089,23 +1172,43 @@ export function renderPfwCanvas(
     ctx.fillText('IN', altX + altW * 0.5 + 26, baroY + 18);
   }
 
-  // DALT readout below baro
-  ctx.fillStyle = 'rgba(0,0,0,0.68)';
-  ctx.fillRect(altX, baroY + 37, altW, 23);
+  // Exact Garmin AXIS DALT + AGL Stacked Dark Box below Baro (Matches 11_map.png: DALT 800 / AGL 360!)
+  const showAgl = aglFt <= 2500;
+  const daltBoxH = showAgl ? 44 : 23;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+  ctx.fillRect(altX, baroY + 36, altW, daltBoxH);
+  ctx.textBaseline = 'middle';
+
+  // Row 1: DALT
   ctx.fillStyle = '#cfd4dc';
   ctx.font = `500 15px ${FONT}`;
   ctx.textAlign = 'left';
-  ctx.fillText('DALT', altX + 5, baroY + 49);
+  ctx.fillText('DALT', altX + 5, baroY + 47);
   ctx.fillStyle = '#ffffff';
+  ctx.font = `500 16.5px ${FONT}`;
   ctx.textAlign = 'right';
   const dalt = Math.round(t.pressureAltFt + 120 * (t.oatC - (15 - 2 * (t.pressureAltFt / 1000))));
-  ctx.fillText(String(dalt), altX + altW - 5, baroY + 49);
+  ctx.fillText(String(dalt), altX + altW - 5, baroY + 47);
+
+  // Row 2: AGL (shown <= 2500 FT AGL, rounded to nearest 5 FT like real Garmin AXIS radar/terrain AGL)
+  if (showAgl) {
+    ctx.fillStyle = '#cfd4dc';
+    ctx.font = `500 15px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('AGL', altX + 5, baroY + 68);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `500 16.5px ${FONT}`;
+    ctx.textAlign = 'right';
+    const aglDisplay = aglFt < 10 ? 0 : Math.round(aglFt / 5) * 5;
+    ctx.fillText(String(aglDisplay), altX + altW - 5, baroY + 68);
+  }
 
   // Baro Minimums Bug & Readout Pill (Cyan above minimums, Amber when at/below!)
+  let nextAltFooterY = baroY + 36 + daltBoxH + 4;
   if (bugs.minimumsFt !== null) {
     const belowMin = !t.onGround && t.indicatedAltFt <= bugs.minimumsFt;
     const minCol = belowMin ? '#ffbe00' : '#00ffff';
-    const minY = tapeMidY - (bugs.minimumsFt - t.indicatedAltFt) * (tapeH / 640);
+    const minY = tapeMidY - (bugs.minimumsFt - t.indicatedAltFt) * pxPerFt;
     if (minY >= altBodyY + 4 && minY <= altBodyY + tapeH - 4) {
       ctx.save();
       ctx.strokeStyle = minCol;
@@ -1118,27 +1221,26 @@ export function renderPfwCanvas(
       ctx.restore();
     }
 
-    const minBoxY = baroY + 54;
     ctx.fillStyle = 'rgba(0,0,0,0.78)';
-    ctx.fillRect(altX, minBoxY, altW, 18);
+    ctx.fillRect(altX, nextAltFooterY, altW, 18);
     ctx.fillStyle = minCol;
     ctx.font = `700 10px ${FONT}`;
     ctx.textAlign = 'left';
-    ctx.fillText('MIN', altX + 4, minBoxY + 9);
+    ctx.fillText('MIN', altX + 4, nextAltFooterY + 9);
     ctx.textAlign = 'right';
-    ctx.fillText(`${bugs.minimumsFt}`, altX + altW - 4, minBoxY + 9);
+    ctx.fillText(`${bugs.minimumsFt}`, altX + altW - 4, nextAltFooterY + 9);
+    nextAltFooterY += 22;
   }
 
-  // Amber XPDR STBY CAS pill (exact 01_full_pfd.png positioning below DALT!)
+  // Amber XPDR STBY CAS pill (exact 11_map.png positioning cleanly below DALT/AGL!)
   if (t.radios.xpdrMode === 'STBY' || t.radios.xpdrMode === 'OFF') {
-    const casY = bugs.minimumsFt !== null ? baroY + 76 : baroY + 58;
-    drawRoundedRect(ctx, altX, casY, altW + vsiW * 0.5, 20, 5);
+    drawRoundedRect(ctx, altX, nextAltFooterY, altW + vsiW * 0.5, 22, 5);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
     ctx.fill();
     ctx.fillStyle = '#ffbe00';
-    ctx.font = `700 11px ${FONT}`;
+    ctx.font = `700 12px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText(`XPDR ${t.radios.xpdrMode}`, altX + (altW + vsiW * 0.5) * 0.5, casY + 10.5);
+    ctx.fillText(`XPDR ${t.radios.xpdrMode}`, altX + (altW + vsiW * 0.5) * 0.5, nextAltFooterY + 11.5);
   }
 
   // Chamfered VSI Tape docked on right edge of Altimeter (exact AXIS cutout shape!)
@@ -1176,27 +1278,38 @@ export function renderPfwCanvas(
     }
   }
 
-  // Pointed black-with-white-outline VSI flag
+  // Exact Garmin AXIS Vertical Speed Chevron (Solid crisp white left-pointing triangle at rest matching 11_map.png / 02_split_pfd.png; pointed readout flag when climbing/descending!)
   const clampedVs = Math.max(-vsMax, Math.min(vsMax, t.verticalSpeedFpm));
   const vsY = tapeMidY - (clampedVs / vsMax) * vsHalfH;
-  ctx.fillStyle = '#000000';
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(vsiX + 1, vsY);
-  ctx.lineTo(vsiX + 11, vsY - 9);
-  ctx.lineTo(vsiX + vsiW + 4, vsY - 9);
-  ctx.lineTo(vsiX + vsiW + 4, vsY + 9);
-  ctx.lineTo(vsiX + 11, vsY + 9);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  if (Math.abs(t.verticalSpeedFpm) >= 50) {
+  if (Math.abs(t.verticalSpeedFpm) < 50) {
     ctx.fillStyle = '#ffffff';
-    ctx.font = `700 10px ${FONT}`;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(vsiX + 6, vsY);
+    ctx.lineTo(vsiX + vsiW - 1, vsY - 12);
+    ctx.lineTo(vsiX + vsiW - 1, vsY + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#000000';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(vsiX + 2, vsY);
+    ctx.lineTo(vsiX + 11, vsY - 10);
+    ctx.lineTo(vsiX + vsiW + 1, vsY - 10);
+    ctx.lineTo(vsiX + vsiW + 1, vsY + 10);
+    ctx.lineTo(vsiX + 11, vsY + 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `600 10.5px ${FONT}`;
     ctx.textAlign = 'right';
-    ctx.fillText(String(Math.round(Math.abs(t.verticalSpeedFpm) / 50) * 50), vsiX + vsiW + 2, vsY + 0.5);
+    ctx.fillText(String(Math.round(Math.abs(t.verticalSpeedFpm) / 50) * 50), vsiX + vsiW - 1, vsY + 0.5);
   }
   ctx.restore();
   ctx.restore();
@@ -1258,8 +1371,21 @@ export function renderPfwCanvas(
   }
   ctx.restore();
 
-  // Inner white range ring + HSI Map Inset (Exact 02_split_pfd.png 2.5NM mini-map!)
-  const innerR = drawR * 0.56;
+  // Outer fixed white 45°/90°/135° lubber index ticks outside rotating compass ring (Exact 11_map.png & HSI Guide!)
+  ctx.save();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.0;
+  for (const lubDeg of [-135, -90, -45, 45, 90, 135]) {
+    const rad = (-90 + lubDeg) * DEG2RAD;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(rad) * (drawR + 4), Math.sin(rad) * (drawR + 4));
+    ctx.lineTo(Math.cos(rad) * (drawR + 15), Math.sin(rad) * (drawR + 15));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Inner white range ring + HSI Map Inset (Exact 11_map.png measured innerR = 81px = drawR * 0.53!)
+  const innerR = drawR * 0.53;
   if (state.pfwOptions?.hsiMapInset && world) {
     const insetRangeNm = 2.5;
     const insetPxPerNm = innerR / insetRangeNm;
@@ -1458,33 +1584,33 @@ export function renderPfwCanvas(
   ctx.save();
   ctx.rotate(bugs.selectedCourseDeg * DEG2RAD);
 
-  // Hollow white CDI dots (2 left, 2 right)
+  // Hollow white CDI dots (2 left, 2 right — seated cleanly inside innerR = 81px matching 11_map.png!)
   for (const dotIdx of [-2, -1, 1, 2]) {
-    const dx = dotIdx * (drawR * 0.2);
+    const dx = dotIdx * (innerR * 0.30);
     ctx.beginPath();
-    ctx.arc(dx, 0, 5.2, 0, Math.PI * 2);
+    ctx.arc(dx, 0, 4.4, 0, Math.PI * 2);
     ctx.fillStyle = '#000000';
     ctx.fill();
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.3;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
   }
 
-  // Course pointer shaft + bold solid arrowhead (Exact 02_split_pfd.png proportions!)
+  // Course pointer shaft + bold solid arrowhead (Exact 11_map.png / HSI Guide proportions!)
   ctx.fillStyle = cdiColor;
   ctx.strokeStyle = '#000000';
   ctx.lineWidth = 1.3;
-  // Upper shaft
-  ctx.fillRect(-3, -(drawR - 22), 6, drawR * 0.38);
-  ctx.strokeRect(-3, -(drawR - 22), 6, drawR * 0.38);
+  // Upper shaft (from arrowhead down to inner ring edge)
+  ctx.fillRect(-3, -(drawR - 22), 6, drawR - 22 - innerR * 0.72);
+  ctx.strokeRect(-3, -(drawR - 22), 6, drawR - 22 - innerR * 0.72);
   // Lower tail
-  ctx.fillRect(-3, drawR * 0.44, 6, drawR * 0.44);
-  ctx.strokeRect(-3, drawR * 0.44, 6, drawR * 0.44);
+  ctx.fillRect(-3, innerR * 0.78, 6, drawR - 14 - innerR * 0.78);
+  ctx.strokeRect(-3, innerR * 0.78, 6, drawR - 14 - innerR * 0.78);
   // Wide bold Arrowhead
   ctx.beginPath();
-  ctx.moveTo(0, -(drawR - 2));
-  ctx.lineTo(-11.5, -(drawR - 24));
-  ctx.lineTo(11.5, -(drawR - 24));
+  ctx.moveTo(0, -(drawR - 4));
+  ctx.lineTo(-11, -(drawR - 24));
+  ctx.lineTo(11, -(drawR - 24));
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -1493,15 +1619,15 @@ export function renderPfwCanvas(
   const toFromDir = state.cdiSource === 'GPS' ? (nav.toFrom === 'FROM' ? -1 : 1) : 1;
   if (state.cdiSource !== 'GPS' || nav.toFrom !== 'NONE') {
     ctx.beginPath();
-    ctx.moveTo(0, -toFromDir * drawR * 0.38);
-    ctx.lineTo(-7, -toFromDir * drawR * 0.25);
-    ctx.lineTo(7, -toFromDir * drawR * 0.25);
+    ctx.moveTo(0, -toFromDir * (innerR * 0.70));
+    ctx.lineTo(-7, -toFromDir * (innerR * 0.48));
+    ctx.lineTo(7, -toFromDir * (innerR * 0.48));
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
   }
 
-  // Lateral Deviation Bar (driven by live FlightPlanEngine XTK / RNP in GPS mode!)
+  // Lateral Deviation Bar (full-scale = ±2 dots = ±0.60 * innerR, driven by live XTK / RNP!)
   const defl =
     state.cdiSource === 'GPS'
       ? nav.activeIdent
@@ -1510,9 +1636,9 @@ export function renderPfwCanvas(
       : state.cdiSource === 'VOR2'
         ? t.radios.nav2CdiDeflection
         : t.radios.nav1CdiDeflection;
-  const barX = Math.max(-1, Math.min(1, defl)) * (drawR * 0.4);
-  ctx.fillRect(barX - 2.5, -drawR * 0.42, 5, drawR * 0.84);
-  ctx.strokeRect(barX - 2.5, -drawR * 0.42, 5, drawR * 0.84);
+  const barX = Math.max(-1, Math.min(1, defl)) * (innerR * 0.60);
+  ctx.fillRect(barX - 2.5, -innerR * 0.74, 5, innerR * 1.48);
+  ctx.strokeRect(barX - 2.5, -innerR * 0.74, 5, innerR * 1.48);
   ctx.restore();
 
   ctx.restore(); // end compass rotation
