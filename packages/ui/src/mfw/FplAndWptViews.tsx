@@ -138,11 +138,27 @@ export interface FplAppViewProps {
   world: WorldSnapshot;
   onMapRangeChange: (r: number) => void;
   onCommand: (cmd: DisplayCommand) => void;
+  externalMenuOpen?: boolean;
+  onExternalMenuClose?: () => void;
+  externalProcOpen?: boolean;
+  onExternalProcClose?: () => void;
 }
 
-export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplAppViewProps) {
+export function FplAppView({
+  state,
+  world,
+  onMapRangeChange,
+  onCommand,
+  externalMenuOpen = false,
+  onExternalMenuClose,
+  externalProcOpen = false,
+  onExternalProcClose,
+}: FplAppViewProps) {
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [procModalOpen, setProcModalOpen] = useState(false);
+  const [localProcOpen, setLocalProcOpen] = useState(false);
+  const [localFplMenuOpen, setLocalFplMenuOpen] = useState(false);
+  const [procSubView, setProcSubView] = useState<'LANDING' | 'PICK'>('LANDING');
+  const [insetType, setInsetType] = useState<'Map' | 'Off'>('Map');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [procTab, setProcTab] = useState<'APPROACH' | 'DEPARTURE' | 'ARRIVAL'>('APPROACH');
@@ -151,6 +167,18 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
   const [wtProcLoading, setWtProcLoading] = useState(false);
   const [selectedWtProcIdx, setSelectedWtProcIdx] = useState<number | null>(null);
   const [selectedWtTransIdx, setSelectedWtTransIdx] = useState<number>(-1);
+
+  const procModalOpen = localProcOpen || externalProcOpen;
+  const fplMenuOpen = localFplMenuOpen || externalMenuOpen;
+  const closeProcModal = () => {
+    setLocalProcOpen(false);
+    setProcSubView('LANDING');
+    onExternalProcClose?.();
+  };
+  const closeFplMenu = () => {
+    setLocalFplMenuOpen(false);
+    onExternalMenuClose?.();
+  };
 
   const fpl = state.flightPlan;
   const t = state.telemetry;
@@ -204,29 +232,34 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, minHeight: 0, position: 'relative' }}>
       {/* Top Split Moving Map showing live Magenta Active Route (Exact 07_fpl.png!) */}
-      <MovingMap
-        state={state}
-        world={world}
-        onCommand={onCommand}
-        onRangeChange={onMapRangeChange}
-        initialRangeNm={15}
-        compact
-      />
+      {insetType === 'Map' && (
+        <MovingMap
+          state={state}
+          world={world}
+          onCommand={onCommand}
+          onRangeChange={onMapRangeChange}
+          initialRangeNm={15}
+          compact
+        />
+      )}
 
       {/* Quick FPL Action Row */}
-      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', alignItems: 'center' }}>
         <button
           type="button"
           class="axis-pill-btn cyan-outline"
-          style={{ padding: '4px 9px', fontSize: '11px' }}
-          onClick={() => setProcModalOpen(true)}
+          style={{ padding: '4px 9px', fontSize: '12px' }}
+          onClick={() => {
+            setProcSubView('LANDING');
+            setLocalProcOpen(true);
+          }}
         >
           PROC
         </button>
         <button
           type="button"
           class={`axis-pill-btn ${fpl.obsActive ? 'selected' : ''}`}
-          style={{ padding: '4px 9px', fontSize: '11px' }}
+          style={{ padding: '4px 9px', fontSize: '12px' }}
           onClick={() => onCommand({ type: 'FPL_TOGGLE_OBS' })}
         >
           OBS
@@ -234,19 +267,10 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
         <button
           type="button"
           class={`axis-pill-btn ${fpl.suspended ? 'selected' : ''}`}
-          style={{ padding: '4px 9px', fontSize: '11px' }}
+          style={{ padding: '4px 9px', fontSize: '12px' }}
           onClick={() => onCommand({ type: 'FPL_TOGGLE_SUSP' })}
         >
           SUSP
-        </button>
-        <button
-          type="button"
-          class="axis-pill-btn"
-          style={{ padding: '4px 9px', fontSize: '11px' }}
-          onClick={() => onCommand({ type: 'FPL_INVERT' })}
-          disabled={fpl.waypoints.length < 2}
-        >
-          Invert
         </button>
         {state.wtSync?.connected && (
           <button
@@ -254,7 +278,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
             class="axis-pill-btn"
             style={{
               padding: '4px 8px',
-              fontSize: '10.5px',
+              fontSize: '11px',
               borderColor: wtActive ? '#00d800' : '#565c66',
               color: wtActive ? '#00ff00' : '#aeb5c0',
             }}
@@ -270,12 +294,12 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
         )}
         <button
           type="button"
-          class="axis-pill-btn danger"
-          style={{ padding: '4px 9px', fontSize: '11px', marginLeft: 'auto' }}
-          onClick={() => onCommand({ type: 'FPL_CLEAR' })}
-          disabled={fpl.waypoints.length === 0}
+          class="axis-pill-btn"
+          style={{ padding: '4px 9px', fontSize: '12px', marginLeft: 'auto' }}
+          onClick={() => setLocalFplMenuOpen(true)}
+          title="Flight Plan Menu"
         >
-          Clear
+          Menu
         </button>
       </div>
 
@@ -562,7 +586,12 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
           VSR <strong>{fpl.nav.vsrFpm !== null ? `${fpl.nav.vsrFpm}FPM` : '----FPM'}</strong>
         </span>
         <span>
-          VDEV <strong>{fpl.nav.vertDevFt !== null ? `${fpl.nav.vertDevFt}FT` : '----FT'}</strong>
+          VDEV{' '}
+          <strong>
+            {fpl.nav.vertDevFt !== null && Math.abs(fpl.nav.vertDevFt) < 99999
+              ? `${Math.round(fpl.nav.vertDevFt)}FT`
+              : '----FT'}
+          </strong>
         </span>
         <span>
           FPA <strong>{fpl.nav.fpaDeg.toFixed(1)}°</strong>
@@ -663,42 +692,253 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
         </div>
       )}
 
+      {/* Exact 26_fpl_menu.png Flight Plan Menu Modal */}
+      {fplMenuOpen && (
+        <div class="axis-right-modal-backdrop" onClick={closeFplMenu}>
+          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={closeFplMenu}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Flight Plan Menu</span>
+              <span style={{ width: '26px' }} />
+            </div>
+
+            <div class="axis-menu-stack">
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row focused"
+                  style={{ opacity: fpl.waypoints.length === 0 ? 0.5 : 1 }}
+                  onClick={() => {
+                    onCommand({ type: 'FPL_CLEAR' });
+                    closeFplMenu();
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg width="20" height="20" viewBox="0 0 24 24">
+                      <circle cx="12" cy="12" r="9" fill="#6b7280" />
+                      <path d="M8.5 8.5 L15.5 15.5 M15.5 8.5 L8.5 15.5" stroke="#121316" stroke-width="2.4" stroke-linecap="round" />
+                    </svg>
+                    <span>Delete Flight Plan</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  style={{ opacity: fpl.waypoints.length < 2 ? 0.5 : 1 }}
+                  onClick={() => {
+                    onCommand({ type: 'FPL_INVERT' });
+                    closeFplMenu();
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg width="20" height="20" viewBox="0 0 24 24">
+                      <path d="M8 4v14M8 4l-3 3M8 4l3 3M16 20V6M16 20l-3-3M16 20l3-3" fill="none" stroke="#cfd6e0" stroke-width="2" stroke-linecap="round" />
+                    </svg>
+                    <span>Invert Flight Plan</span>
+                  </span>
+                </button>
+              </div>
+
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  style={{ opacity: 0.6 }}
+                  onClick={closeFplMenu}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg width="20" height="20" viewBox="0 0 24 24">
+                      <rect x="4" y="3" width="16" height="18" rx="2" fill="none" stroke="#9aa1ad" stroke-width="1.8" />
+                      <rect x="8" y="3" width="8" height="6" fill="#9aa1ad" />
+                    </svg>
+                    <span>Store Flight Plan</span>
+                  </span>
+                </button>
+                <button type="button" class="axis-menu-row" onClick={closeFplMenu}>
+                  <span class="axis-menu-row-left">
+                    <svg width="20" height="20" viewBox="0 0 24 24">
+                      <rect x="5" y="3" width="14" height="18" rx="2" fill="#d0d6df" />
+                      <line x1="8" y1="3" x2="8" y2="21" stroke="#181a1f" stroke-width="1.8" />
+                    </svg>
+                    <span>Flight Plan Catalog</span>
+                  </span>
+                </button>
+              </div>
+
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => setInsetType((t) => (t === 'Map' ? 'Off' : 'Map'))}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg width="22" height="22" viewBox="0 0 24 24">
+                      <circle cx="12" cy="12" r="9" fill="#184a8e" stroke="#64b8ff" stroke-width="1.5" />
+                      <polygon points="12,5 15,15 12,13 9,15" fill="#ffffff" />
+                    </svg>
+                    <span>Inset Type</span>
+                  </span>
+                  <span class="axis-menu-row-val">{insetType}</span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    setSelectedUid(null);
+                    closeFplMenu();
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <span style={{ width: '20px', textAlign: 'center', fontSize: '14px' }}>▶</span>
+                    <span>Collapse All</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    closeFplMenu();
+                    setProcSubView('LANDING');
+                    setLocalProcOpen(true);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg width="20" height="20" viewBox="0 0 24 24">
+                      <path d="M3 8h7l6 8h5" fill="none" stroke="#00d8ff" stroke-width="2" />
+                    </svg>
+                    <span>VNAV Defaults</span>
+                  </span>
+                </button>
+                <button type="button" class="axis-menu-row" onClick={closeFplMenu}>
+                  <span class="axis-menu-row-left">
+                    <svg width="20" height="20" viewBox="0 0 24 24">
+                      <path d="M5 19l2-6L16 4l4 4-9 9-6 2z" fill="#3aa8ff" />
+                    </svg>
+                    <span>Edit Data Fields</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Exact 09_procedures.png Procedures Modal */}
       {procModalOpen && (
-        <div class="axis-modal-backdrop" onClick={() => setProcModalOpen(false)}>
-          <div class="axis-trainer-modal" style={{ width: '92%', maxWidth: '400px' }} onClick={(e) => e.stopPropagation()}>
+        <div class="axis-right-modal-backdrop proc-aligned" onClick={closeProcModal}>
+          <div class="axis-trainer-modal" style={{ width: '372px' }} onClick={(e) => e.stopPropagation()}>
             <div class="axis-modal-topbar">
-              <button type="button" class="axis-modal-back-btn" onClick={() => setProcModalOpen(false)}>
-                <svg width="22" height="18" viewBox="0 0 24 20">
+              <button
+                type="button"
+                class="axis-modal-back-btn"
+                onClick={() => {
+                  if (procSubView === 'PICK') setProcSubView('LANDING');
+                  else closeProcModal();
+                }}
+              >
+                <svg width="24" height="20" viewBox="0 0 24 20">
                   <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
                 </svg>
               </button>
               <span class="axis-modal-title">
-                Procedures {procTargetIdent ? `— ${procTargetIdent}` : ''}
-                {wtProcCatalog ? ' (G1000 Navdata)' : ''}
+                {procSubView === 'LANDING'
+                  ? 'Procedures'
+                  : `${procTab === 'DEPARTURE' ? 'Departure' : procTab === 'ARRIVAL' ? 'Arrival' : 'Approach'} — ${procTargetIdent || '----'}`}
               </span>
-              <span style={{ width: '24px' }} />
+              <span style={{ width: '26px' }} />
             </div>
 
-            {/* Departure / Arrival / Approach Selector Tabs (Exact 09_procedures.png!) */}
-            <div style={{ display: 'flex', gap: '5px', marginBottom: '8px' }}>
-              {(['DEPARTURE', 'ARRIVAL', 'APPROACH'] as const).map((pt) => (
-                <button
-                  key={pt}
-                  type="button"
-                  class={`axis-pill-btn ${procTab === pt ? 'selected' : ''}`}
-                  style={{ flex: 1, fontSize: '11.5px', padding: '5px 6px' }}
-                  onClick={() => {
-                    setProcTab(pt);
-                    setSelectedWtProcIdx(null);
-                    setSelectedWtTransIdx(-1);
-                  }}
-                >
-                  {pt === 'DEPARTURE' ? 'Departure' : pt === 'ARRIVAL' ? 'Arrival' : 'Approach'}
-                </button>
-              ))}
-            </div>
+            {procSubView === 'LANDING' ? (
+              /* Exact 09_procedures.png 3 stacked cyan-value cards + 3-column bottom row */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {(['DEPARTURE', 'ARRIVAL', 'APPROACH'] as const).map((pt, idx) => (
+                  <button
+                    key={pt}
+                    type="button"
+                    class={`axis-card ${idx === 0 ? 'active' : ''}`}
+                    style={{
+                      width: '100%',
+                      padding: '12px 14px',
+                      textAlign: 'center',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '3px',
+                    }}
+                    onClick={() => {
+                      setProcTab(pt);
+                      setSelectedWtProcIdx(null);
+                      setSelectedWtTransIdx(-1);
+                      setProcSubView('PICK');
+                    }}
+                  >
+                    <span style={{ fontSize: '15px', color: '#cfd4dc', fontWeight: 500 }}>
+                      {pt === 'DEPARTURE' ? 'Departure' : pt === 'ARRIVAL' ? 'Arrival' : 'Approach'}
+                    </span>
+                    <span style={{ fontSize: '19px', color: 'var(--axis-cyan)', fontWeight: 500 }}>
+                      {pt === 'APPROACH' && fpl.activeProcedureName ? fpl.activeProcedureName : '----'}
+                    </span>
+                  </button>
+                ))}
 
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ flexDirection: 'column', padding: '10px 6px', fontSize: '14px', lineHeight: 1.15 }}
+                    onClick={() => {
+                      if (destWorldApt) {
+                        onCommand({
+                          type: 'FPL_DIRECT_TO',
+                          waypoint: {
+                            ident: destWorldApt.ident,
+                            name: destWorldApt.name,
+                            kind: 'AIRPORT',
+                            lat: destWorldApt.lat,
+                            lon: destWorldApt.lon,
+                            elevFt: destWorldApt.elevFt,
+                          },
+                        });
+                      }
+                      closeProcModal();
+                    }}
+                  >
+                    <span>Direct to</span>
+                    <span>{procTargetIdent || '----'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ flexDirection: 'column', padding: '10px 6px', fontSize: '14px', lineHeight: 1.15 }}
+                    onClick={() => {
+                      onCommand({ type: 'FPL_ACTIVATE_VTF' });
+                      closeProcModal();
+                    }}
+                  >
+                    <span>Activate</span>
+                    <span>VTF</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ flexDirection: 'column', padding: '10px 6px', fontSize: '14px', lineHeight: 1.15 }}
+                    onClick={() => {
+                      onCommand({ type: 'FPL_ACTIVATE_MISSED_APPROACH' });
+                      closeProcModal();
+                    }}
+                  >
+                    <span>Missed</span>
+                    <span>Approach</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
             {wtActive && wtProcLoading ? (
               <div class="axis-card" style={{ fontSize: '12px', color: 'var(--axis-cyan)', textAlign: 'center', padding: '14px' }}>
                 Querying WT G1000 NXi / MSFS Navdata for {procTargetIdent}…
@@ -791,7 +1031,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                                           transitionIndex: selectedWtTransIdx,
                                           activate: false,
                                         });
-                                        setProcModalOpen(false);
+                                        closeProcModal();
                                       }}
                                     >
                                       Load
@@ -810,7 +1050,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                                           activate: true,
                                           vtf: procTab === 'APPROACH' && selectedWtTransIdx === -1,
                                         });
-                                        setProcModalOpen(false);
+                                        closeProcModal();
                                       }}
                                     >
                                       Load &amp; Activate
@@ -852,7 +1092,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                                 visualRunwayDesignator: vr.designator,
                                 activate: true,
                               });
-                              setProcModalOpen(false);
+                              closeProcModal();
                             }}
                           >
                             <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#9ee8ff' }}>
@@ -1002,7 +1242,7 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
                             activate: true,
                           });
                         }
-                        setProcModalOpen(false);
+                        closeProcModal();
                       }}
                     >
                       <div style={{ textAlign: 'left' }}>
@@ -1031,32 +1271,8 @@ export function FplAppView({ state, world, onMapRangeChange, onCommand }: FplApp
             </div>
               </>
             )}
-
-            {/* Bottom 09_procedures.png action buttons */}
-            <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                style={{ flex: 1, fontSize: '11px' }}
-                onClick={() => {
-                  onCommand({ type: 'FPL_ACTIVATE_VTF' });
-                  setProcModalOpen(false);
-                }}
-              >
-                Activate VTF
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                style={{ flex: 1, fontSize: '11px' }}
-                onClick={() => {
-                  onCommand({ type: 'FPL_ACTIVATE_MISSED_APPROACH' });
-                  setProcModalOpen(false);
-                }}
-              >
-                Missed Approach
-              </button>
-            </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1068,185 +1284,560 @@ export interface WptInfoViewProps {
   state: AxisState;
   world: WorldSnapshot;
   onCommand: (cmd: DisplayCommand) => void;
+  externalMenuOpen?: boolean;
+  onExternalMenuClose?: () => void;
 }
 
-export function WptInfoView({ state, world, onCommand }: WptInfoViewProps) {
+function formatDmsShort(deg: number, isLat: boolean): string {
+  const hemi = isLat ? (deg >= 0 ? 'N' : 'S') : deg >= 0 ? 'E' : 'W';
+  const abs = Math.abs(deg);
+  const d = Math.floor(abs);
+  const min = (abs - d) * 60;
+  return `${hemi} ${String(d).padStart(isLat ? 2 : 3, ' ')}°${min.toFixed(2).padStart(5, '0')}'`;
+}
+
+export function WptInfoView({
+  state,
+  world,
+  onCommand,
+  externalMenuOpen = false,
+  onExternalMenuClose,
+}: WptInfoViewProps) {
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [selectedApt, setSelectedApt] = useState<WorldAirport | null>(null);
+  const [subTab, setSubTab] = useState<'INFO' | 'FREQ' | 'RWY' | 'WX' | 'NOTAM' | 'DIR'>('INFO');
+  const [localMenuOpen, setLocalMenuOpen] = useState(false);
+
+  const menuOpen = localMenuOpen || externalMenuOpen;
+  const closeMenu = () => {
+    setLocalMenuOpen(false);
+    onExternalMenuClose?.();
+  };
+
   const t = state.telemetry;
   const searchResults = useNavSearch(world.httpBase, query, t.latDeg, t.lonDeg);
 
   const activeApt =
     selectedApt ?? world.navdata.airports.find((a) => a.type !== 'heliport') ?? null;
 
+  const aptMetar = activeApt
+    ? (world.weather ?? []).find((w) => w.icao === activeApt.ident) ?? (world.weather ?? [])[0] ?? null
+    : null;
+
+  const brg = Math.round(activeApt?.bearingDeg ?? 0);
+  const dist = activeApt?.distanceNm ?? 0;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0 }}>
-      <input
-        type="text"
-        placeholder="Search Airport / VOR (e.g. KAWO, KPAE, KSEA, PAE)"
-        value={query}
-        onInput={(e) => setQuery((e.target as HTMLInputElement).value.toUpperCase())}
-        style={{
-          width: '100%',
-          background: '#0a0c10',
-          color: '#00ffff',
-          border: '1.5px solid #2b6be0',
-          borderRadius: '8px',
-          padding: '8px 10px',
-          fontSize: '14px',
-          fontWeight: 700,
-        }}
-      />
-
-      {query.length > 0 && searchResults.length > 0 && (
-        <div
-          class="axis-card"
-          style={{ maxHeight: '150px', overflowY: 'auto', padding: '6px', display: 'flex', flexDirection: 'column', gap: '4px' }}
+      {/* Exact 13_waypoint.png Top Cyan-Bordered Airport Selector Pill + BRG/DIS */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+        <button
+          type="button"
+          class="axis-card active"
+          style={{
+            flex: 1,
+            padding: '7px 12px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            textAlign: 'left',
+            cursor: 'pointer',
+            background: 'linear-gradient(180deg, #272b31 0%, #17191d 100%)',
+          }}
+          onClick={() => setSearchOpen((v) => !v)}
         >
-          {searchResults.map((item) => (
-            <button
-              key={`${item.kind}_${item.ident}_${item.lat}`}
-              type="button"
-              class="axis-pill-btn"
-              style={{ justifyContent: 'space-between', padding: '6px 8px' }}
-              onClick={() => {
-                if (item.airport) setSelectedApt(item.airport);
-                setQuery('');
-              }}
-            >
-              <span>
-                <strong>{item.ident}</strong> · {item.name}
+          <span
+            style={{
+              width: '20px',
+              height: '20px',
+              borderRadius: '50%',
+              background: activeApt?.towered ? '#2986ff' : '#c8429e',
+              border: '1.5px solid #ffffff',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <span style={{ width: '10px', height: '2px', background: '#ffffff' }} />
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
+              <span style={{ fontSize: '20px', fontWeight: 500, color: 'var(--axis-cyan)', lineHeight: 1.08 }}>
+                {activeApt?.ident ?? '----'}
               </span>
-              <span style={{ color: 'var(--axis-cyan)', fontSize: '11px' }}>{item.distanceNm.toFixed(1)}NM</span>
-            </button>
-          ))}
+              <span style={{ fontSize: '14px', color: '#e6eaf0', fontWeight: 500 }}>
+                {activeApt?.towered ? 'Towered Airport' : 'Public Airport'}
+              </span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
+              <span
+                style={{
+                  fontSize: '13px',
+                  color: '#cfd4dc',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {activeApt?.name ?? 'Tap to search waypoint'}
+              </span>
+              <span style={{ fontSize: '12.5px', color: '#cfd4dc', whiteSpace: 'nowrap' }}>
+                {activeApt ? `${activeApt.elevFt} FT MSL` : ''}
+              </span>
+            </div>
+          </div>
+        </button>
+
+        <div style={{ width: '82px', textAlign: 'center', lineHeight: 1.15, flexShrink: 0 }}>
+          <div style={{ fontSize: '11px', color: '#a8b0bc', fontWeight: 500 }}>BRG / DIS</div>
+          <div style={{ fontSize: '16px', color: '#ffffff', fontWeight: 500 }}>
+            <span style={{ color: '#cfd4dc', marginRight: '2px' }}>↗</span>
+            {String(brg).padStart(3, '0')}°
+          </div>
+          <div style={{ fontSize: '13.5px', color: '#e6eaf0', fontWeight: 500 }}>
+            {dist.toFixed(1)}
+            <span style={{ fontSize: '10px', color: '#a8b0bc' }}>NM</span>
+          </div>
+        </div>
+      </div>
+
+      {searchOpen && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', flexShrink: 0 }}>
+          <input
+            type="text"
+            autoFocus
+            placeholder="Search Airport / VOR (e.g. KAWO, KPAE, KSEA, PAE)"
+            value={query}
+            onInput={(e) => setQuery((e.target as HTMLInputElement).value.toUpperCase())}
+            style={{
+              width: '100%',
+              background: '#050608',
+              color: '#00ffff',
+              border: '1.5px solid #00ffff',
+              borderRadius: '7px',
+              padding: '7px 10px',
+              fontSize: '15px',
+              fontWeight: 500,
+            }}
+          />
+          {query.length > 0 && searchResults.length > 0 && (
+            <div
+              class="axis-card"
+              style={{ maxHeight: '140px', overflowY: 'auto', padding: '5px', display: 'flex', flexDirection: 'column', gap: '4px' }}
+            >
+              {searchResults.map((item) => (
+                <button
+                  key={`${item.kind}_${item.ident}_${item.lat}`}
+                  type="button"
+                  class="axis-pill-btn"
+                  style={{ justifyContent: 'space-between', padding: '5px 8px' }}
+                  onClick={() => {
+                    if (item.airport) setSelectedApt(item.airport);
+                    setQuery('');
+                    setSearchOpen(false);
+                  }}
+                >
+                  <span>
+                    <strong style={{ color: '#00ffff' }}>{item.ident}</strong> · {item.name}
+                  </span>
+                  <span style={{ color: '#cfd4dc', fontSize: '11px' }}>{item.distanceNm.toFixed(1)}NM</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {activeApt ? (
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <div class="axis-card active">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: '#ffffff' }}>{activeApt.ident}</div>
-                <div style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>{activeApt.name}</div>
-              </div>
-              <div style={{ textAlign: 'right', fontSize: '12px', color: 'var(--axis-cyan)', fontWeight: 700 }}>
-                <div>ELEV {activeApt.elevFt} FT</div>
-                <div>{activeApt.towered ? 'TOWERED' : 'NON-TOWERED'}</div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '6px', marginTop: '10px' }}>
-              <button
-                type="button"
-                class="axis-pill-btn selected"
-                style={{ flex: 1 }}
-                onClick={() =>
-                  onCommand({
-                    type: 'FPL_DIRECT_TO',
-                    waypoint: {
-                      ident: activeApt.ident,
-                      name: activeApt.name,
-                      kind: 'AIRPORT',
-                      lat: activeApt.lat,
-                      lon: activeApt.lon,
-                      elevFt: activeApt.elevFt,
-                    },
-                  })
-                }
+      {/* Exact 13_waypoint.png Connected Blue-Bordered Body + Right-Side Vertical Icon Tabs */}
+      <div class="axis-vtab-wrap" style={{ flex: 1, minHeight: 0 }}>
+        <div
+          class="axis-vtab-body"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            padding: '8px 10px',
+            borderRadius: '8px 0 8px 8px',
+            overflow: 'hidden',
+          }}
+        >
+          {subTab === 'INFO' && activeApt && (
+            <>
+              {/* Metadata Header Row (Elevation / Fuel / Local Time) */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  fontSize: '13.5px',
+                  lineHeight: 1.2,
+                  flexShrink: 0,
+                }}
               >
-                D→ Direct-To
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                style={{ flex: 1 }}
-                onClick={() =>
-                  onCommand({
-                    type: 'FPL_APPEND_WAYPOINT',
-                    waypoint: {
-                      ident: activeApt.ident,
-                      name: activeApt.name,
-                      kind: 'AIRPORT',
-                      lat: activeApt.lat,
-                      lon: activeApt.lon,
-                      elevFt: activeApt.elevFt,
-                    },
-                  })
-                }
-              >
-                + Add to FPL
-              </button>
-            </div>
-          </div>
+                <div style={{ display: 'flex', gap: '18px' }}>
+                  <div>
+                    <div style={{ fontSize: '11.5px', color: '#9ea5b0' }}>Elevation</div>
+                    <div style={{ fontSize: '15px', color: '#ffffff', fontWeight: 500 }}>
+                      {activeApt.elevFt}
+                      <span style={{ fontSize: '11px', color: '#cfd4dc' }}>FT</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11.5px', color: '#9ea5b0' }}>Fuel</div>
+                    <div style={{ fontSize: '15px', color: '#ffffff', fontWeight: 500 }}>
+                      {activeApt.towered ? '100LL, Jet-A' : '100LL'}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: '13px', color: '#ffffff', fontWeight: 500 }}>NAVDATA</div>
+                  <div style={{ fontSize: '12.5px', color: '#cfd4dc' }}>
+                    {new Date(state.serverTimeMs).toISOString().slice(11, 16)} UTC
+                  </div>
+                </div>
+              </div>
 
-          {/* Frequencies with 1-tap COM1 Standby Load */}
-          <div class="axis-card">
-            <div class="axis-card-header">
-              <span>FREQUENCIES (TAP TO LOAD COM1 STBY)</span>
-            </div>
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {/* Center Live Map + Bottom-Right Black Runway Sketch Box (Exact 13_waypoint.png!) */}
+              <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <MovingMap
+                  state={state}
+                  world={world}
+                  onCommand={onCommand}
+                  onRangeChange={() => {}}
+                  initialRangeNm={5.0}
+                  compact
+                  compactHeight="100%"
+                />
+
+                {/* Corner Runway Orientation Sketch Box */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    right: '8px',
+                    bottom: '8px',
+                    width: '108px',
+                    height: '96px',
+                    borderRadius: '10px',
+                    background: '#000000',
+                    border: '1px solid #2b313a',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <svg width="96" height="84" viewBox="0 0 96 84">
+                    {(activeApt.runways.length > 0 ? activeApt.runways.slice(0, 3) : [{ leHeadingDeg: 90, lengthFt: 4000 }]).map(
+                      (rwy, idx) => {
+                        const rad = ((rwy.leHeadingDeg - 90) * Math.PI) / 180;
+                        const half = Math.min(36, Math.max(20, (rwy.lengthFt || 3500) / 160));
+                        const x1 = 48 - Math.cos(rad) * half;
+                        const y1 = 42 - Math.sin(rad) * half;
+                        const x2 = 48 + Math.cos(rad) * half;
+                        const y2 = 42 + Math.sin(rad) * half;
+                        return (
+                          <line
+                            key={idx}
+                            x1={x1}
+                            y1={y1}
+                            x2={x2}
+                            y2={y2}
+                            stroke="#ffffff"
+                            stroke-width={idx === 0 ? 2.4 : 1.6}
+                            stroke-linecap="round"
+                          />
+                        );
+                      }
+                    )}
+                  </svg>
+                </div>
+              </div>
+
+              {/* Bottom Footer: Current Position + Lat/Lon */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-end',
+                  paddingTop: '2px',
+                  lineHeight: 1.2,
+                  flexShrink: 0,
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '11.5px', color: '#9ea5b0' }}>Current Position</div>
+                  <div style={{ fontSize: '15px', color: '#ffffff', fontWeight: 500 }}>
+                    {dist.toFixed(1)}
+                    <span style={{ fontSize: '11px', color: '#cfd4dc' }}>NM</span> from {activeApt.ident}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', fontSize: '14px', color: '#ffffff', fontWeight: 500 }}>
+                  <div>{formatDmsShort(activeApt.lat, true)}</div>
+                  <div>{formatDmsShort(activeApt.lon, false)}</div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {subTab === 'FREQ' && activeApt && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto' }}>
+              <div style={{ fontSize: '13px', color: '#9ea5b0' }}>Tap any frequency to load COM 1 Standby</div>
               {[
-                { label: 'TOWER', mhz: activeApt.towerMhz },
-                { label: 'CTAF', mhz: activeApt.ctafMhz },
-                { label: 'ATIS/AWOS', mhz: activeApt.atisMhz },
+                { label: 'Tower', mhz: activeApt.towerMhz },
+                { label: 'CTAF / Unicom', mhz: activeApt.ctafMhz },
+                { label: 'ATIS / AWOS', mhz: activeApt.atisMhz },
               ]
                 .filter((f) => f.mhz !== null)
                 .map((f) => (
                   <button
                     key={f.label}
                     type="button"
-                    class="axis-pill-btn cyan-outline"
-                    style={{ flexDirection: 'column', gap: '1px', minWidth: '104px' }}
+                    class="axis-card"
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      cursor: 'pointer',
+                      padding: '10px 12px',
+                      color: '#ffffff',
+                    }}
                     onClick={() =>
-                      onCommand({
-                        type: 'COM_SET_STANDBY',
-                        radio: 1,
-                        freqKhz: Math.round(f.mhz! * 1000),
-                      })
+                      onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(f.mhz! * 1000) })
                     }
                   >
-                    <span style={{ fontSize: '9.5px', color: 'var(--axis-muted)' }}>{f.label}</span>
-                    <span style={{ fontSize: '14px', fontWeight: 700 }}>{f.mhz!.toFixed(3)}</span>
+                    <span style={{ fontSize: '16px', fontWeight: 500 }}>{f.label}</span>
+                    <span style={{ fontSize: '19px', fontWeight: 500, color: 'var(--axis-cyan)' }}>
+                      {f.mhz!.toFixed(3)}
+                    </span>
                   </button>
                 ))}
             </div>
-          </div>
+          )}
 
-          {/* Runways Table */}
-          <div class="axis-card">
-            <div class="axis-card-header">
-              <span>RUNWAYS ({activeApt.runways.length})</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+          {subTab === 'RWY' && activeApt && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', overflowY: 'auto' }}>
+              <div style={{ fontSize: '13px', color: '#9ea5b0' }}>
+                Runways ({activeApt.runways.length}) · Elev {activeApt.elevFt} FT
+              </div>
               {activeApt.runways.map((rwy, i) => (
                 <div
                   key={i}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: '12px',
-                    padding: '4px 6px',
-                    background: '#0d0f12',
-                    borderRadius: '5px',
-                  }}
+                  class="axis-card"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px' }}
                 >
-                  <strong style={{ color: 'var(--axis-cyan)' }}>
+                  <span style={{ fontSize: '17px', fontWeight: 500, color: 'var(--axis-cyan)' }}>
                     {rwy.leIdent} / {rwy.heIdent}
-                  </strong>
-                  <span>
+                  </span>
+                  <span style={{ fontSize: '15px', color: '#ffffff' }}>
                     {rwy.lengthFt} × {rwy.widthFt} FT
                   </span>
-                  <span style={{ color: 'var(--axis-muted)' }}>{rwy.surface}</span>
+                  <span style={{ fontSize: '13px', color: '#9ea5b0' }}>{rwy.surface}</span>
                 </div>
               ))}
             </div>
-          </div>
+          )}
+
+          {subTab === 'WX' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto' }}>
+              <div style={{ fontSize: '13px', color: '#9ea5b0' }}>
+                METAR / TAF ({aptMetar?.icao ?? activeApt?.ident ?? '----'})
+              </div>
+              {aptMetar ? (
+                <>
+                  <div
+                    class="axis-card"
+                    style={{ fontFamily: 'monospace', fontSize: '12.5px', color: '#d8e4f2', lineHeight: 1.45 }}
+                  >
+                    {aptMetar.rawOb}
+                  </div>
+                  {aptMetar.tafRaw && (
+                    <div
+                      class="axis-card"
+                      style={{
+                        fontFamily: 'monospace',
+                        fontSize: '11.5px',
+                        color: '#b8cce0',
+                        lineHeight: 1.4,
+                        whiteSpace: 'pre-wrap',
+                      }}
+                    >
+                      {aptMetar.tafRaw}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div class="axis-card" style={{ fontSize: '13px', color: '#9ea5b0' }}>
+                  No live METAR station report cached for this airport yet.
+                </div>
+              )}
+            </div>
+          )}
+
+          {(subTab === 'NOTAM' || subTab === 'DIR') && activeApt && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ fontSize: '15px', color: '#ffffff', fontWeight: 500 }}>
+                {subTab === 'NOTAM' ? `NOTAMs — ${activeApt.ident}` : `Airport Directory — ${activeApt.ident}`}
+              </div>
+              <div class="axis-card" style={{ fontSize: '13.5px', color: '#cfd4dc', lineHeight: 1.45 }}>
+                {subTab === 'NOTAM'
+                  ? 'No active TFR or runway closure NOTAMs on file for this airport.'
+                  : `${activeApt.name} · ${activeApt.towered ? 'Towered' : 'Non-Towered'} · Longest Runway ${activeApt.longestRunwayFt} FT · Elevation ${activeApt.elevFt} FT MSL.`}
+              </div>
+            </div>
+          )}
         </div>
-      ) : (
-        <div class="axis-card" style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>
-          Search any of the 71,366 worldwide airports &amp; navaids above.
+
+        {/* Right-Side Vertical Icon Tabs (Exact 13_waypoint.png: Info, Frequency, Runway, Weather, NOTAMs, Directory!) */}
+        <div class="axis-vtab-rail" style={{ width: '90px' }}>
+          {(
+            [
+              ['INFO', 'Info'],
+              ['FREQ', 'Frequency'],
+              ['RWY', 'Runway'],
+              ['WX', 'Weather'],
+              ['NOTAM', 'NOTAMs'],
+              ['DIR', 'Directory'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              class={`axis-vtab ${subTab === id ? 'active' : ''}`}
+              style={{ flex: 1, minHeight: '54px', fontSize: '14px', gap: '3px' }}
+              onClick={() => setSubTab(id)}
+            >
+              {id === 'INFO' && (
+                <svg width="22" height="22" viewBox="0 0 24 24">
+                  <circle cx="11" cy="11" r="6" fill="none" stroke="#ffffff" stroke-width="2" />
+                  <path d="M11 2v3M11 17v3M2 11h3M17 11h3" stroke="#ffffff" stroke-width="2" />
+                  <circle cx="17" cy="17" r="4.5" fill="#1e88e5" />
+                  <text x="17" y="19.6" text-anchor="middle" fill="#ffffff" font-size="8" font-weight="700">
+                    i
+                  </text>
+                </svg>
+              )}
+              {id === 'FREQ' && (
+                <svg width="22" height="18" viewBox="0 0 28 20">
+                  <path d="M3 10h6M5 7c1.5 1.5 1.5 4.5 0 6M22 10l-9-5v3l-4 2 4 2v3z" fill="#ffffff" />
+                </svg>
+              )}
+              {id === 'RWY' && (
+                <svg width="20" height="20" viewBox="0 0 24 24">
+                  <path d="M8 3 L4 21 M16 3 L20 21" stroke="#cfd4dc" stroke-width="2" />
+                  <path d="M12 5v3M12 11v3M12 17v3" stroke="#ffffff" stroke-width="2" />
+                </svg>
+              )}
+              {id === 'WX' && (
+                <svg width="22" height="20" viewBox="0 0 24 22">
+                  <circle cx="15" cy="7" r="4" fill="#ffd43b" />
+                  <path d="M5 17h12a3.5 3.5 0 0 0 0-7 4.5 4.5 0 0 0-8.5-1A3.5 3.5 0 0 0 5 17z" fill="#e6eaf0" />
+                </svg>
+              )}
+              {id === 'NOTAM' && (
+                <svg width="20" height="20" viewBox="0 0 24 24">
+                  <polygon points="12,3 22,20 2,20" fill="#d0d6df" />
+                  <rect x="11" y="9" width="2" height="6" fill="#141619" />
+                  <circle cx="12" cy="17.5" r="1.2" fill="#141619" />
+                </svg>
+              )}
+              {id === 'DIR' && (
+                <svg width="20" height="20" viewBox="0 0 24 24">
+                  <circle cx="9" cy="15" r="4" fill="none" stroke="#d0d6df" stroke-width="2" />
+                  <path d="M12 12 L19 5 M16 5h3v3" fill="none" stroke="#d0d6df" stroke-width="2" />
+                </svg>
+              )}
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Exact 14_waypoint_menu.png Waypoint Info Menu Modal */}
+      {menuOpen && (
+        <div class="axis-right-modal-backdrop" onClick={closeMenu}>
+          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={closeMenu}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Waypoint Info Menu</span>
+              <span style={{ width: '26px' }} />
+            </div>
+
+            <div class="axis-menu-stack">
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row focused"
+                  onClick={() => {
+                    if (activeApt) {
+                      onCommand({
+                        type: 'FPL_DIRECT_TO',
+                        waypoint: {
+                          ident: activeApt.ident,
+                          name: activeApt.name,
+                          kind: 'AIRPORT',
+                          lat: activeApt.lat,
+                          lon: activeApt.lon,
+                          elevFt: activeApt.elevFt,
+                        },
+                      });
+                    }
+                    closeMenu();
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="24" height="20" viewBox="0 0 24 18">
+                      <text x="1" y="13" fill="#ffffff" font-size="13" font-weight="700">
+                        D
+                      </text>
+                      <path
+                        d="M1 9 H19 M14 4 L20 9 L14 14"
+                        fill="none"
+                        stroke="#f265ff"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                    <span>Direct To</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    if (activeApt) {
+                      onCommand({
+                        type: 'FPL_APPEND_WAYPOINT',
+                        waypoint: {
+                          ident: activeApt.ident,
+                          name: activeApt.name,
+                          kind: 'AIRPORT',
+                          lat: activeApt.lat,
+                          lon: activeApt.lon,
+                          elevFt: activeApt.elevFt,
+                        },
+                      });
+                    }
+                    closeMenu();
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="22" height="22" viewBox="0 0 24 24">
+                      <path d="M12 4 L19 12 H15 V20 H9 V12 H5 Z" fill="#ffffff" />
+                    </svg>
+                    <span>Insert in Flight Plan</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -1258,12 +1849,34 @@ export interface DirectToModalProps {
   world: WorldSnapshot;
   onClose: () => void;
   onCommand: (cmd: DisplayCommand) => void;
+  onOpenWptInfo?: (ident: string) => void;
+  onMapRangeChange?: (rangeNm: number) => void;
 }
 
-export function DirectToModal({ state, world, onClose, onCommand }: DirectToModalProps) {
-  const [tab, setTab] = useState<'WPT' | 'NRST' | 'FPL'>('WPT');
+export function DirectToModal({
+  state,
+  world,
+  onClose,
+  onCommand,
+  onOpenWptInfo,
+  onMapRangeChange,
+}: DirectToModalProps) {
+  const [tab, setTab] = useState<'WPT' | 'FPL' | 'NRST' | 'RECENT'>('WPT');
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<FplWaypointInput | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [courseEditOpen, setCourseEditOpen] = useState(false);
+  const [selected, setSelected] = useState<{
+    ident: string;
+    name: string;
+    kind: FplWaypointInput['kind'];
+    lat: number;
+    lon: number;
+    elevFt?: number;
+    distNm?: number;
+    brgDeg?: number;
+    towered?: boolean;
+    city?: string;
+  } | null>(null);
   const [courseStr, setCourseStr] = useState('');
 
   const t = state.telemetry;
@@ -1278,6 +1891,8 @@ export function DirectToModal({ state, world, onClose, onCommand }: DirectToModa
     elevFt?: number;
     distNm?: number;
     brgDeg?: number;
+    towered?: boolean;
+    city?: string;
   }> =
     tab === 'FPL'
       ? state.flightPlan.waypoints.map((w) => ({
@@ -1290,10 +1905,10 @@ export function DirectToModal({ state, world, onClose, onCommand }: DirectToModa
           distNm: w.legDistNm ?? undefined,
           brgDeg: w.dtkDeg ?? undefined,
         }))
-      : tab === 'NRST' || query.length === 0
+      : tab === 'NRST' || tab === 'RECENT' || query.length === 0
         ? world.navdata.airports
             .filter((a) => a.type !== 'heliport')
-            .slice(0, 10)
+            .slice(0, 12)
             .map((a) => ({
               ident: a.ident,
               name: a.name,
@@ -1303,6 +1918,8 @@ export function DirectToModal({ state, world, onClose, onCommand }: DirectToModa
               elevFt: a.elevFt,
               distNm: a.distanceNm,
               brgDeg: a.bearingDeg,
+              towered: a.towered,
+              city: `Elev ${a.elevFt} FT`,
             }))
         : searchResults.map((r) => ({
             ident: r.ident,
@@ -1313,213 +1930,405 @@ export function DirectToModal({ state, world, onClose, onCommand }: DirectToModa
             elevFt: r.elevFt,
             distNm: r.distanceNm,
             brgDeg: r.bearingDeg,
+            towered: r.airport?.towered,
+            city: r.airport ? `Elev ${r.airport.elevFt} FT` : '',
           }));
 
-  const target =
-    selected ??
-    (candidates[0]
-      ? {
-          ident: candidates[0].ident,
-          name: candidates[0].name,
-          kind: candidates[0].kind,
-          lat: candidates[0].lat,
-          lon: candidates[0].lon,
-          elevFt: candidates[0].elevFt,
-        }
-      : null);
+  const target = selected ?? candidates[0] ?? null;
+  const computedBrg = target?.brgDeg !== undefined ? Math.round(target.brgDeg) : 0;
+  const displayCourseDeg =
+    courseStr.trim() !== '' && Number.isFinite(Number(courseStr))
+      ? ((Math.round(Number(courseStr)) % 360) + 360) % 360
+      : computedBrg;
 
   const activateDirectTo = () => {
     if (!target) return;
     const parsedCrs = courseStr.trim() !== '' ? Number(courseStr) : NaN;
     onCommand({
       type: 'FPL_DIRECT_TO',
-      waypoint: target,
+      waypoint: {
+        ident: target.ident,
+        name: target.name,
+        kind: target.kind,
+        lat: target.lat,
+        lon: target.lon,
+        elevFt: target.elevFt,
+      },
       inboundCourseDeg: Number.isFinite(parsedCrs) ? ((parsedCrs % 360) + 360) % 360 : undefined,
     });
     onClose();
   };
 
+  const showList = pickerOpen || tab !== 'WPT';
+
   return (
-    <div class="axis-modal-backdrop" onClick={onClose}>
+    <div class="axis-right-modal-backdrop top-aligned" onClick={onClose}>
       <div
         class="axis-trainer-modal"
-        style={{ width: '92%', maxWidth: '430px' }}
+        style={{ width: '454px', padding: '10px 14px 14px' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div class="axis-modal-topbar">
+        <div class="axis-modal-topbar" style={{ marginBottom: '6px' }}>
           <button type="button" class="axis-modal-back-btn" onClick={onClose}>
-            <svg width="22" height="18" viewBox="0 0 24 20">
+            <svg width="24" height="20" viewBox="0 0 24 20">
               <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
             </svg>
           </button>
-          <span class="axis-modal-title">D→ Direct-To</span>
-          <span style={{ width: '24px' }} />
+          <span class="axis-modal-title">Direct To</span>
+          <span style={{ width: '26px' }} />
         </div>
 
-        {/* Source Tabs: Waypoint / Nearest / FPL */}
-        <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
-          {(['WPT', 'NRST', 'FPL'] as const).map((k) => (
+        {/* Exact 19_direct_to.png 4 connected folder tabs */}
+        <div class="axis-htab-row">
+          {(
+            [
+              ['WPT', 'Waypoint'],
+              ['FPL', 'Flight Plan'],
+              ['NRST', 'Nearest'],
+              ['RECENT', 'Recent'],
+            ] as const
+          ).map(([k, label]) => (
             <button
               key={k}
               type="button"
-              class={`axis-pill-btn ${tab === k ? 'selected' : ''}`}
-              style={{ flex: 1, fontSize: '12px', padding: '5px 8px' }}
+              class={`axis-htab ${tab === k ? 'active' : ''}`}
               onClick={() => {
                 setTab(k);
-                setSelected(null);
+                setPickerOpen(false);
               }}
             >
-              {k === 'WPT' ? 'Waypoint' : k === 'NRST' ? 'Nearest' : 'Flight Plan'}
+              {label}
             </button>
           ))}
         </div>
 
-        {tab === 'WPT' && (
-          <input
-            type="text"
-            autoFocus
-            placeholder="Search Ident / City (e.g. KPAE, KSEA, PAE)"
-            value={query}
-            onInput={(e) => {
-              setQuery((e.target as HTMLInputElement).value.toUpperCase());
-              setSelected(null);
-            }}
-            style={{
-              width: '100%',
-              background: '#000000',
-              color: '#00ffff',
-              border: '2px solid #00ffff',
-              borderRadius: '6px',
-              padding: '7px 10px',
-              fontSize: '15px',
-              fontWeight: 700,
-              marginBottom: '8px',
-            }}
-          />
-        )}
-
-        {/* Selected Target + Optional Inbound Course */}
-        {target && (
-          <div
-            class="axis-card active"
-            style={{
-              padding: '8px 10px',
-              marginBottom: '8px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '16px', fontWeight: 800, color: '#ff7aff' }}>D→ {target.ident}</div>
-              <div
+        {/* Connected #2870e8 blue-bordered folder panel */}
+        <div
+          class="axis-folder-panel"
+          style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '10px' }}
+        >
+          {/* Top Airport Card + BRG/DIS (exact 19_direct_to.png!) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              type="button"
+              class="axis-card"
+              style={{
+                flex: 1,
+                padding: '7px 10px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                textAlign: 'left',
+                cursor: 'pointer',
+                background: 'linear-gradient(180deg, #272b31 0%, #17191d 100%)',
+                borderColor: pickerOpen ? '#00f0ff' : '#3a404a',
+              }}
+              onClick={() => {
+                setTab('WPT');
+                setPickerOpen((v) => !v);
+              }}
+            >
+              <span
                 style={{
-                  fontSize: '11px',
-                  color: 'var(--axis-muted)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '50%',
+                  background: target?.towered ? '#2986ff' : '#c8429e',
+                  border: '1.5px solid #ffffff',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
                 }}
               >
-                {target.name}
+                <span style={{ width: '9px', height: '2px', background: '#ffffff' }} />
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
+                  <span style={{ fontSize: '18px', fontWeight: 500, color: 'var(--axis-cyan)', lineHeight: 1.1 }}>
+                    {target?.ident ?? '----'}
+                  </span>
+                  <span style={{ fontSize: '13px', color: '#e6eaf0', fontWeight: 500 }}>
+                    {target?.kind === 'NAVAID' ? 'Navaid' : target?.towered ? 'Towered Airport' : 'Public Airport'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
+                  <span
+                    style={{
+                      fontSize: '12.5px',
+                      color: '#cfd4dc',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {target?.name ?? 'Tap to select waypoint'}
+                  </span>
+                  <span style={{ fontSize: '12px', color: '#a8b0bc', whiteSpace: 'nowrap' }}>
+                    {target?.city ?? ''}
+                  </span>
+                </div>
+              </div>
+            </button>
+
+            <div style={{ width: '74px', textAlign: 'center', lineHeight: 1.15, flexShrink: 0 }}>
+              <div style={{ fontSize: '10.5px', color: '#a8b0bc', fontWeight: 500 }}>BRG / DIS</div>
+              <div style={{ fontSize: '15px', color: '#ffffff', fontWeight: 500 }}>
+                <span style={{ color: '#cfd4dc', marginRight: '2px' }}>↗</span>
+                {String(computedBrg).padStart(3, '0')}°
+              </div>
+              <div style={{ fontSize: '13px', color: '#e6eaf0', fontWeight: 500 }}>
+                {target?.distNm !== undefined ? `${target.distNm.toFixed(1)}` : '---'}
+                <span style={{ fontSize: '10px', color: '#a8b0bc' }}>NM</span>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-              <span style={{ fontSize: '11px', color: 'var(--axis-muted)' }}>CRS</span>
+          </div>
+
+          {pickerOpen && (
+            <input
+              type="text"
+              autoFocus
+              placeholder="Search Ident / City (e.g. KAWO, KPAE, KSEA)"
+              value={query}
+              onInput={(e) => {
+                setQuery((e.target as HTMLInputElement).value.toUpperCase());
+                setSelected(null);
+              }}
+              style={{
+                width: '100%',
+                background: '#000000',
+                color: '#00f0ff',
+                border: '2px solid #00f0ff',
+                borderRadius: '6px',
+                padding: '6px 10px',
+                fontSize: '15px',
+                fontWeight: 500,
+              }}
+            />
+          )}
+
+          {courseEditOpen && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '12.5px', color: '#cfd4dc' }}>Course To (°M):</span>
               <input
                 type="text"
                 inputMode="numeric"
                 maxLength={3}
-                placeholder="AUTO"
+                placeholder={String(computedBrg).padStart(3, '0')}
                 value={courseStr}
                 onInput={(e) => setCourseStr((e.target as HTMLInputElement).value.replace(/[^0-9]/g, ''))}
                 style={{
-                  width: '54px',
+                  width: '74px',
                   background: '#050608',
-                  color: '#00ffff',
-                  border: '1px solid #3c4552',
+                  color: '#00f0ff',
+                  border: '1.5px solid #00f0ff',
                   borderRadius: '5px',
-                  padding: '4px 6px',
-                  fontSize: '13px',
-                  fontWeight: 700,
+                  padding: '4px 8px',
+                  fontSize: '15px',
                   textAlign: 'center',
                 }}
               />
-            </div>
-          </div>
-        )}
-
-        {/* Candidate List */}
-        <div
-          style={{
-            maxHeight: '170px',
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '5px',
-            marginBottom: '10px',
-          }}
-        >
-          {candidates.map((c) => {
-            const isSel = target?.ident === c.ident && target?.lat === c.lat;
-            return (
               <button
-                key={`${c.kind}_${c.ident}_${c.lat}`}
                 type="button"
-                class={`axis-card ${isSel ? 'active' : ''}`}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '6px 10px',
-                  color: '#ffffff',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-                onClick={() =>
-                  setSelected({
-                    ident: c.ident,
-                    name: c.name,
-                    kind: c.kind,
-                    lat: c.lat,
-                    lon: c.lon,
-                    elevFt: c.elevFt,
-                  })
-                }
+                class="axis-pill-btn"
+                style={{ padding: '4px 10px', fontSize: '12px' }}
+                onClick={() => setCourseEditOpen(false)}
               >
-                <div>
-                  <div style={{ fontSize: '13.5px', fontWeight: 700 }}>{c.ident}</div>
-                  <div style={{ fontSize: '10.5px', color: 'var(--axis-muted)' }}>{c.name}</div>
-                </div>
-                <div style={{ textAlign: 'right', fontSize: '11px', color: 'var(--axis-cyan)' }}>
-                  {c.distNm !== undefined ? `${c.distNm.toFixed(1)} NM` : ''}
-                  {c.brgDeg !== undefined ? ` · ${String(Math.round(c.brgDeg)).padStart(3, '0')}°` : ''}
-                </div>
+                Done
               </button>
-            );
-          })}
-          {candidates.length === 0 && (
-            <div style={{ fontSize: '12px', color: 'var(--axis-muted)', padding: '10px', textAlign: 'center' }}>
-              No waypoints available in this list.
             </div>
           )}
-        </div>
 
-        {/* Activate / Cancel Footer */}
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button type="button" class="axis-pill-btn" style={{ flex: 1 }} onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            class="axis-pill-btn selected"
-            style={{ flex: 2, fontWeight: 800, fontSize: '14px' }}
-            disabled={!target}
-            onClick={activateDirectTo}
-          >
-            Activate D→ {target?.ident ?? ''}
-          </button>
+          {/* Lower 2-column body: Left = Live Mini-Map (or Candidate List) | Right = 4 Action Buttons */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 128px', gap: '10px', height: '332px' }}>
+            <div
+              style={{
+                position: 'relative',
+                borderRadius: '6px',
+                overflow: 'hidden',
+                border: '1px solid #2b313a',
+                background: '#07090d',
+                display: 'flex',
+                flexDirection: 'column',
+                height: '100%',
+              }}
+            >
+              {!showList ? (
+                <MovingMap
+                  state={state}
+                  world={world}
+                  onCommand={onCommand}
+                  onRangeChange={onMapRangeChange ?? (() => {})}
+                  initialRangeNm={4.0}
+                  compact
+                  compactHeight="100%"
+                />
+              ) : (
+                <div
+                  style={{
+                    flex: 1,
+                    maxHeight: '254px',
+                    overflowY: 'auto',
+                    padding: '6px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '5px',
+                  }}
+                >
+                  {candidates.map((c) => {
+                    const isSel = target?.ident === c.ident && target?.lat === c.lat;
+                    return (
+                      <button
+                        key={`${c.kind}_${c.ident}_${c.lat}`}
+                        type="button"
+                        class={`axis-card ${isSel ? 'active' : ''}`}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '6px 8px',
+                          color: '#ffffff',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                        onClick={() => {
+                          setSelected(c);
+                          setPickerOpen(false);
+                          setTab('WPT');
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--axis-cyan)' }}>
+                            {c.ident}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '11px',
+                              color: 'var(--axis-muted)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {c.name}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right', fontSize: '11px', color: '#cfd4dc', flexShrink: 0 }}>
+                          {c.distNm !== undefined ? `${c.distNm.toFixed(1)}NM` : ''}
+                        </div>
+                      </button>
+                    );
+                  })}
+                  {candidates.length === 0 && (
+                    <div style={{ fontSize: '12px', color: 'var(--axis-muted)', padding: '12px', textAlign: 'center' }}>
+                      No waypoints in this list.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Right Column: Course To / Info / Remove / Cyan-Bordered Activate */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                type="button"
+                class="axis-pill-btn"
+                style={{
+                  flex: 1,
+                  flexDirection: 'column',
+                  gap: '2px',
+                  padding: '6px',
+                  background: 'linear-gradient(180deg, #2a2e35 0%, #191c21 100%)',
+                }}
+                onClick={() => setCourseEditOpen((v) => !v)}
+              >
+                <span style={{ fontSize: '13.5px', color: '#cfd4dc', fontWeight: 500 }}>Course To</span>
+                <span style={{ fontSize: '18px', color: 'var(--axis-cyan)', fontWeight: 500 }}>
+                  {String(displayCourseDeg).padStart(3, '0')}°
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="axis-pill-btn"
+                style={{
+                  flex: 1,
+                  flexDirection: 'column',
+                  gap: '3px',
+                  padding: '6px',
+                  background: 'linear-gradient(180deg, #2a2e35 0%, #191c21 100%)',
+                }}
+                onClick={() => {
+                  if (target && onOpenWptInfo) onOpenWptInfo(target.ident);
+                  onClose();
+                }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24">
+                  <circle cx="11" cy="11" r="6" fill="none" stroke="#ffffff" stroke-width="2" />
+                  <path d="M11 2v3M11 17v3M2 11h3M17 11h3" stroke="#ffffff" stroke-width="2" />
+                  <circle cx="17" cy="17" r="4.5" fill="#1e88e5" />
+                  <text x="17" y="19.6" text-anchor="middle" fill="#ffffff" font-size="8" font-weight="700">
+                    i
+                  </text>
+                </svg>
+                <span style={{ fontSize: '14px', fontWeight: 500 }}>Info</span>
+              </button>
+
+              <button
+                type="button"
+                class="axis-pill-btn"
+                style={{
+                  flex: 1,
+                  flexDirection: 'column',
+                  gap: '3px',
+                  padding: '6px',
+                  opacity: state.flightPlan.isDirectTo ? 1 : 0.45,
+                  background: 'linear-gradient(180deg, #22252b 0%, #15171b 100%)',
+                }}
+                onClick={() => {
+                  if (state.flightPlan.isDirectTo) {
+                    onCommand({ type: 'FPL_CLEAR' });
+                    onClose();
+                  }
+                }}
+              >
+                <svg width="18" height="18" viewBox="0 0 20 20">
+                  <circle cx="10" cy="10" r="8" fill="#7c8591" />
+                  <path d="M6.8 6.8 L13.2 13.2 M13.2 6.8 L6.8 13.2" stroke="#15171b" stroke-width="2.2" stroke-linecap="round" />
+                </svg>
+                <span style={{ fontSize: '14px', fontWeight: 500, color: '#a8b0bc' }}>Remove</span>
+              </button>
+
+              <button
+                type="button"
+                class="axis-pill-btn cyan-outline"
+                disabled={!target}
+                style={{
+                  flex: 1,
+                  flexDirection: 'column',
+                  gap: '2px',
+                  padding: '6px',
+                  background: 'linear-gradient(180deg, #2b2f36 0%, #1a1d22 100%)',
+                }}
+                onClick={activateDirectTo}
+              >
+                <svg width="24" height="15" viewBox="0 0 24 14">
+                  <text x="2" y="11" fill="#ffffff" font-size="11.5" font-weight="700" font-family="sans-serif">
+                    D
+                  </text>
+                  <path
+                    d="M1 7 H19 M15 3 L20 7 L15 11"
+                    fill="none"
+                    stroke="#f265ff"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span style={{ fontSize: '15px', fontWeight: 500, color: '#ffffff' }}>Activate</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -310,15 +310,17 @@
   font-weight: 500;
 }
 
-/* Trainer-Exact Modal Popups (05_com_tune.png, 06_xpdr_tune.png, 03_apps.png, 10_menu.png) */
+/* Trainer-Exact Modal Popups (05_com_tune, 06_xpdr_tune, 03_apps, 09_procedures, 10_menu, 12_map_menu, 19_direct_to, 24_emer, 25_system) */
 .axis-trainer-modal {
-  width: 392px;
-  background: #141414;
-  border: 1.5px solid #8c929c;
+  width: 416px;
+  max-width: 96%;
+  background: #121316;
+  border: 1.6px solid #969da8;
   border-radius: 10px;
   padding: 10px 12px 12px;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.92);
   color: #ffffff;
+  font-family: var(--axis-font);
 }
 
 .axis-modal-topbar {
@@ -326,27 +328,266 @@
   align-items: center;
   justify-content: space-between;
   margin-bottom: 10px;
+  min-height: 28px;
 }
 
 .axis-modal-back-btn {
   background: transparent;
   border: none;
-  padding: 2px 4px;
+  padding: 2px 6px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
 }
 
 .axis-modal-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #d8dde6;
+  font-size: 18px;
+  font-weight: 500;
+  color: #e4e8f0;
+  letter-spacing: 0.01em;
+}
+
+/* Unified Garmin AXIS Grouped Menu List (10_menu, 12_map_menu, 14_wpt_menu, 16_tfc_menu, 18_wx_menu, 26_fpl_menu, 27_nrst_menu) */
+.axis-menu-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.axis-menu-group {
+  background: linear-gradient(180deg, #27292e 0%, #17191d 100%);
+  border: 1px solid #31343b;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.axis-menu-row {
+  width: 100%;
+  min-height: 58px;
+  background: transparent;
+  border: none;
+  border-top: 1px solid #090a0c;
+  color: #ffffff;
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  font-family: var(--axis-font);
+  font-size: 18px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.axis-menu-row:first-child {
+  border-top: none;
+}
+
+.axis-menu-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.axis-menu-row.focused {
+  box-shadow: inset 0 0 0 2px #00ffff;
+  border-radius: 7px;
+}
+
+.axis-menu-row-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.axis-menu-row-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.axis-menu-row-val {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--axis-cyan);
+  white-space: nowrap;
+}
+
+.axis-menu-row-val.magenta {
+  color: var(--axis-magenta);
+}
+
+.axis-menu-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid #090a0c;
+}
+
+.axis-menu-split:first-child {
+  border-top: none;
+}
+
+.axis-menu-split > button {
+  min-height: 54px;
+  background: transparent;
+  border: none;
+  border-left: 1px solid #090a0c;
+  color: #ffffff;
+  font-family: var(--axis-font);
+  font-size: 17px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+
+.axis-menu-split > button:first-child {
+  border-left: none;
+}
+
+.axis-toggle-pill {
+  width: 44px;
+  height: 7px;
+  border-radius: 4px;
+  background: #08090b;
+  border: 1px solid #2b2e35;
+  flex-shrink: 0;
+}
+
+.axis-toggle-pill.on {
+  background: #14e814;
+  border-color: #4aff4a;
+  box-shadow: 0 0 8px rgba(0, 255, 0, 0.55);
+}
+
+/* Garmin Cobalt-Blue Connected Tabbed Folder Container (03_apps, 19_direct_to, 25_system, 04_eis) */
+.axis-htab-row {
+  display: flex;
+  gap: 4px;
+  padding-left: 4px;
+}
+
+.axis-htab {
+  flex: 1;
+  min-height: 40px;
+  background: linear-gradient(180deg, #27292e 0%, #17191d 100%);
+  border: 1px solid #353940;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  color: #dfe4ec;
+  font-family: var(--axis-font);
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+
+.axis-htab.active {
+  background: linear-gradient(180deg, #1f5ec7 0%, #143f8e 100%);
+  border: 2px solid #2870e8;
+  border-bottom: none;
+  color: #ffffff;
+  position: relative;
+  z-index: 2;
+  margin-bottom: -2px;
+}
+
+.axis-folder-panel {
+  background: #08090c;
+  border: 2px solid #2870e8;
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.axis-vtab-wrap {
+  display: flex;
+  align-items: stretch;
+}
+
+.axis-vtab-body {
+  flex: 1;
+  min-width: 0;
+  background: #08090c;
+  border: 2px solid #2870e8;
+  border-radius: 8px 0 8px 8px;
+  padding: 10px;
+}
+
+.axis-vtab-rail {
+  width: 92px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: -2px;
+  padding-top: 4px;
+}
+
+.axis-vtab {
+  min-height: 54px;
+  background: linear-gradient(180deg, #27292e 0%, #17191d 100%);
+  border: 1px solid #343840;
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  color: #dfe4ec;
+  font-family: var(--axis-font);
+  font-size: 15.5px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 6px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  position: relative;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.axis-vtab.active {
+  background: linear-gradient(180deg, #1f5ec7 0%, #143f8e 100%);
+  border: 2px solid #00ffff;
+  border-left: none;
+  color: #ffffff;
+  z-index: 2;
+}
+
+/* Right-Pane Anchored Modal Backdrop (NEVER blocks the left PFD!) */
+.axis-right-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 86px 96px 104px 16px;
+  z-index: 65;
+}
+
+.axis-right-modal-backdrop.top-aligned {
+  align-items: flex-start;
+  padding: 102px 76px 86px 16px;
+}
+
+.axis-right-modal-backdrop.proc-aligned {
+  align-items: flex-start;
+  padding: 112px 96px 86px 16px;
+}
+
+.axis-right-modal-backdrop.tune-aligned {
+  align-items: flex-start;
+  padding: 114px 66px 86px 16px;
 }
 
 .axis-tune-body {
   display: grid;
-  grid-template-columns: 1.65fr 1fr;
-  gap: 12px;
+  grid-template-columns: 1fr 152px;
+  gap: 14px;
+  align-items: stretch;
 }
 
 .axis-tune-left {
@@ -358,46 +599,49 @@
 .axis-tune-right {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  border-left: 1px solid #30343c;
+  padding-left: 14px;
 }
 
 .axis-cyan-readout {
   background: #00ffff;
   color: #000000;
-  font-size: 28px;
+  font-size: 40px;
   font-weight: 700;
-  padding: 2px 12px;
+  padding: 2px 14px;
   border-radius: 2px;
-  letter-spacing: 0.02em;
-  margin-bottom: 12px;
-  min-width: 150px;
+  letter-spacing: 0.01em;
+  margin-bottom: 18px;
+  min-width: 152px;
   text-align: center;
-  line-height: 1.1;
+  line-height: 1.06;
 }
 
 .axis-dec-grid {
   display: grid;
-  grid-template-columns: repeat(3, 50px);
-  gap: 10px;
+  grid-template-columns: repeat(3, 64px);
+  gap: 14px 18px;
   justify-content: center;
 }
 
 .axis-octal-grid {
   display: grid;
-  grid-template-columns: repeat(4, 46px);
-  gap: 8px;
+  grid-template-columns: repeat(4, 62px);
+  gap: 14px 14px;
   justify-content: center;
 }
 
 .axis-circle-key {
-  width: 46px;
-  height: 46px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 25%, #2d2f33 0%, #191b1e 75%, #111315 100%);
-  border: 1px solid #3c4046;
+  background: radial-gradient(circle at 50% 20%, #2d3036 0%, #1a1c20 72%, #121417 100%);
+  border: 1px solid #383c44;
   color: #ffffff;
-  font-size: 18px;
-  font-weight: 600;
+  font-family: var(--axis-font);
+  font-size: 26px;
+  font-weight: 500;
   cursor: pointer;
   display: inline-flex;
   align-items: center;

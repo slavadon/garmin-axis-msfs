@@ -144,12 +144,22 @@ export function AxisDisplay({
   showVirtualBezel = true,
   onStats,
 }: AxisDisplayProps) {
+  const auditScreen = (() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return sp.get('auditScreen');
+    } catch {
+      return null;
+    }
+  })();
+
   const [state, setState] = useState<AxisState>(() => createBootState());
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [svtEnabled, setSvtEnabled] = useState<boolean>(true);
   const [mapRangeNm, setMapRangeNm] = useState<number>(12);
-  const [directToOpen, setDirectToOpen] = useState<boolean>(false);
+  const [directToOpen, setDirectToOpen] = useState<boolean>(auditScreen === 'direct_to');
+  const [mfwMenuOpen, setMfwMenuOpen] = useState<boolean>(false);
   const [audioOpen, setAudioOpen] = useState<boolean>(false);
   const [world, setWorld] = useState<WorldSnapshot>({
     httpBase: '',
@@ -308,9 +318,15 @@ export function AxisDisplay({
   }, [displayId]);
 
   const sendCommand = (cmd: DisplayCommand) => {
-    if (cmd.type === 'BEZEL_KEY' && cmd.key === 'BACK' && !cmd.longPress && directToOpen) {
-      setDirectToOpen(false);
-      return;
+    if (cmd.type === 'BEZEL_KEY' && cmd.key === 'BACK' && !cmd.longPress) {
+      if (directToOpen) {
+        setDirectToOpen(false);
+        return;
+      }
+      if (mfwMenuOpen) {
+        setMfwMenuOpen(false);
+        return;
+      }
     }
     wsClientRef.current?.sendCommand(cmd);
   };
@@ -342,6 +358,7 @@ export function AxisDisplay({
         connectionStatus={status}
         latencyMs={latencyMs}
         onCommand={sendCommand}
+        auditScreen={auditScreen}
       />
 
       <main class="axis-main">
@@ -434,6 +451,10 @@ export function AxisDisplay({
             onToggleSvt={() => setSvtEnabled((v) => !v)}
             onMapRangeChange={setMapRangeNm}
             onCommand={sendCommand}
+            auditScreen={auditScreen}
+            mfwMenuOpen={mfwMenuOpen}
+            onMfwMenuClose={() => setMfwMenuOpen(false)}
+            onOpenDirectTo={() => setDirectToOpen(true)}
           />
         )}
       </main>
@@ -521,6 +542,7 @@ export function AxisDisplay({
           displayId={displayId}
           onCommand={sendCommand}
           onOpenDirectTo={() => setDirectToOpen(true)}
+          onOpenMfwMenu={() => setMfwMenuOpen((v) => !v)}
         />
       )}
 
@@ -530,6 +552,8 @@ export function AxisDisplay({
           world={world}
           onClose={() => setDirectToOpen(false)}
           onCommand={sendCommand}
+          onMapRangeChange={setMapRangeNm}
+          onOpenWptInfo={() => sendCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'WPT' })}
         />
       )}
 

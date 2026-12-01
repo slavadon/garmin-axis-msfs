@@ -5,9 +5,10 @@ export interface VirtualBezelProps {
   displayId: DisplayId;
   onCommand: (cmd: DisplayCommand) => void;
   onOpenDirectTo?: () => void;
+  onOpenMfwMenu?: () => void;
 }
 
-export function VirtualBezel({ state, displayId, onCommand, onOpenDirectTo }: VirtualBezelProps) {
+export function VirtualBezel({ state, displayId, onCommand, onOpenDirectTo, onOpenMfwMenu }: VirtualBezelProps) {
   const disp = state.displays[displayId];
 
   const turn = (side: KnobSide, ring: KnobRing, delta: number) => {
@@ -123,7 +124,13 @@ export function VirtualBezel({ state, displayId, onCommand, onOpenDirectTo }: Vi
         <button
           type="button"
           class="axis-phys-key"
-          onClick={() => onCommand({ type: 'BEZEL_KEY', displayId, key: 'MENU' })}
+          onClick={() => {
+            if (onOpenMfwMenu) {
+              onOpenMfwMenu();
+            } else {
+              onCommand({ type: 'BEZEL_KEY', displayId, key: 'MENU' });
+            }
+          }}
         >
           MENU
         </button>

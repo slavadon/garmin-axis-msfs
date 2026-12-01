@@ -15,6 +15,10 @@ export interface MfwPaneProps {
   onToggleSvt: () => void;
   onMapRangeChange: (rangeNm: number) => void;
   onCommand: (cmd: DisplayCommand) => void;
+  auditScreen?: string | null;
+  mfwMenuOpen?: boolean;
+  onMfwMenuClose?: () => void;
+  onOpenDirectTo?: () => void;
 }
 
 function DockIcon({ app }: { app: MfwAppId }) {
@@ -71,6 +75,21 @@ function DockIcon({ app }: { app: MfwAppId }) {
           </g>
         </svg>
       );
+    case 'TRAFFIC':
+      return (
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <polygon points="3,6 18,10 10,19 9,12" fill="none" stroke="#ffffff" stroke-width="1.8" />
+          <path d="M17 20 V11 M14 14 L17 11 L20 14" fill="none" stroke="#00e5ff" stroke-width="2.1" stroke-linecap="round" />
+        </svg>
+      );
+    case 'WEATHER':
+      return (
+        <svg width="29" height="29" viewBox="0 0 24 24">
+          <circle cx="15.5" cy="7.5" r="4" fill="#ffd43b" />
+          <path d="M4.5 16.5h12a3.5 3.5 0 0 0 0-7 4.5 4.5 0 0 0-8.5-1A3.5 3.5 0 0 0 4.5 16.5z" fill="#e6eaf0" />
+          <path d="M8 19l-1 2.5M12 19l-1 2.5M16 19l-1 2.5" stroke="#62b4ff" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      );
     case 'AFCS':
       return (
         <svg width="29" height="29" viewBox="0 0 24 24">
@@ -100,9 +119,10 @@ const DOCK_APPS: Array<{ id: MfwAppId; label: string }> = [
   { id: 'MAP', label: 'Map' },
   { id: 'WPT', label: 'Waypoint' },
   { id: 'FPL', label: 'FPL' },
+  { id: 'TRAFFIC', label: 'Traffic' },
+  { id: 'WEATHER', label: 'Weather' },
   { id: 'NEAREST', label: 'Nearest' },
   { id: 'ENGINE', label: 'Engine' },
-  { id: 'AFCS', label: 'AFCS' },
 ];
 
 export function MfwPane({
@@ -113,20 +133,74 @@ export function MfwPane({
   onToggleSvt,
   onMapRangeChange,
   onCommand,
+  auditScreen = null,
+  mfwMenuOpen = false,
+  onMfwMenuClose,
+  onOpenDirectTo,
 }: MfwPaneProps) {
-  const [appsGridOpen, setAppsGridOpen] = useState<boolean>(false);
+  const [appsGridOpen, setAppsGridOpen] = useState<boolean>(
+    auditScreen === 'apps_primary' || auditScreen === 'apps_quick' || auditScreen === 'apps_settings'
+  );
+  const [appsTab, setAppsTab] = useState<'PRIMARY' | 'QUICK' | 'SETTINGS'>(() =>
+    auditScreen === 'apps_quick'
+      ? 'QUICK'
+      : auditScreen === 'apps_settings'
+        ? 'SETTINGS'
+        : 'PRIMARY'
+  );
+  const [msgTab, setMsgTab] = useState<'ALERTS' | 'SYSTEM' | 'MAINT' | 'CONNEXT' | 'TIMERS'>('SYSTEM');
+  const [pfwSettingsSubOpen, setPfwSettingsSubOpen] = useState<boolean>(false);
   const [showGlideRange, setShowGlideRange] = useState<boolean>(false);
   const [selectedNearestIdent, setSelectedNearestIdent] = useState<string | null>(null);
+  const [nearestSurface, setNearestSurface] = useState<'Hard/Soft' | 'Hard Only' | 'Soft Only'>('Hard/Soft');
+  const [nearestMinRwyFt, setNearestMinRwyFt] = useState<number>(2000);
+  const [nearestMenuLocalOpen, setNearestMenuLocalOpen] = useState<boolean>(false);
 
   const disp = state.displays[displayId];
   const t = state.telemetry;
   const a = state.airframe;
 
+  const activeApp: MfwAppId =
+    auditScreen === 'map' || auditScreen === 'map_menu'
+      ? 'MAP'
+      : auditScreen === 'fpl' || auditScreen === 'fpl_menu' || auditScreen === 'procedures'
+        ? 'FPL'
+        : auditScreen === 'waypoint' || auditScreen === 'waypoint_menu'
+          ? 'WPT'
+          : auditScreen === 'traffic' || auditScreen === 'traffic_menu'
+            ? 'TRAFFIC'
+            : auditScreen === 'weather' || auditScreen === 'weather_menu'
+              ? 'WEATHER'
+              : auditScreen === 'nearest' || auditScreen === 'nearest_menu'
+                ? 'NEAREST'
+                : auditScreen === 'eis'
+                  ? 'ENGINE'
+                  : auditScreen === 'emer'
+                    ? 'EMER'
+                    : auditScreen === 'system'
+                      ? 'SYSTEM'
+                      : disp.activeMfwApp;
+
+  const pfwMenuVisible = disp.menuOpen || auditScreen === 'pfw_menu';
+
+  const formatTimer = () => {
+    const pfw = state.pfwOptions;
+    if (!pfw || (pfw.timerElapsedSec === 0 && !pfw.timerRunning)) return '--:--:--';
+    const dispSec =
+      pfw.timerMode === 'DOWN'
+        ? Math.max(0, Math.ceil(pfw.timerTargetSec - pfw.timerElapsedSec))
+        : Math.floor(pfw.timerElapsedSec);
+    const hh = String(Math.floor(dispSec / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((dispSec % 3600) / 60)).padStart(2, '0');
+    const ss = String(dispSec % 60).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  };
+
   return (
     <section class="axis-mfw-pane" aria-label="Multi-Function Window">
       <div class="axis-mfw-content">
-        {/* MAP APP — Real Interactive Canvas 2D Shaded Topo Moving Map + Radial Menu */}
-        {disp.activeMfwApp === 'MAP' && (
+        {/* MAP APP — Real Interactive Canvas 2D Shaded Topo Moving Map + Exact 12_map_menu.png */}
+        {activeApp === 'MAP' && (
           <MovingMap
             state={state}
             world={world}
@@ -134,35 +208,46 @@ export function MfwPane({
             onRangeChange={onMapRangeChange}
             initialRangeNm={8.0}
             showGlideRange={showGlideRange}
+            externalMenuOpen={mfwMenuOpen || auditScreen === 'map_menu'}
+            onExternalMenuClose={onMfwMenuClose}
           />
         )}
 
         {/* ENGINE / LEAN ASSIST / FUEL COMPUTER APP (Exact 04_eis.png Match!) */}
-        {disp.activeMfwApp === 'ENGINE' && (
+        {activeApp === 'ENGINE' && (
           <EngineAppView state={state} onCommand={onCommand} />
         )}
 
         {/* GFC 500 / GMC 507 AFCS CONTROLLER */}
-        {disp.activeMfwApp === 'AFCS' && (
+        {activeApp === 'AFCS' && (
           <AfcsPanelView state={state} onCommand={onCommand} />
         )}
 
-        {/* WAYPOINT INFO APP */}
-        {disp.activeMfwApp === 'WPT' && (
-          <WptInfoView state={state} world={world} onCommand={onCommand} />
+        {/* WAYPOINT INFO APP (Exact 13_waypoint.png + 14_waypoint_menu.png!) */}
+        {activeApp === 'WPT' && (
+          <WptInfoView
+            state={state}
+            world={world}
+            onCommand={onCommand}
+            externalMenuOpen={mfwMenuOpen || auditScreen === 'waypoint_menu'}
+            onExternalMenuClose={onMfwMenuClose}
+          />
         )}
 
-        {/* FLIGHT PLAN & PROCEDURES APP (Exact 07_fpl.png + 09_procedures.png!) */}
-        {disp.activeMfwApp === 'FPL' && (
+        {/* FLIGHT PLAN & PROCEDURES APP (Exact 07_fpl.png + 26_fpl_menu.png + 09_procedures.png!) */}
+        {activeApp === 'FPL' && (
           <FplAppView
             state={state}
             world={world}
             onMapRangeChange={onMapRangeChange}
             onCommand={onCommand}
+            externalMenuOpen={mfwMenuOpen || auditScreen === 'fpl_menu'}
+            onExternalMenuClose={onMfwMenuClose}
+            externalProcOpen={auditScreen === 'procedures'}
           />
         )}
 
-        {disp.activeMfwApp === 'NEAREST' && (
+        {activeApp === 'NEAREST' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0 }}>
             <MovingMap
               state={state}
@@ -171,6 +256,7 @@ export function MfwPane({
               onRangeChange={onMapRangeChange}
               initialRangeNm={15}
               compact
+              compactHeight="235px"
               showGlideRange={showGlideRange}
             />
 
@@ -201,10 +287,20 @@ export function MfwPane({
               </button>
             </div>
 
-            {/* Real Nearest Airports List with Live 1-Tap CTAF/TWR Tuning! */}
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {/* Real Nearest Airports List with Live 1-Tap CTAF/TWR Tuning + Nearest Menu Filters! */}
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px' }}>
               {world.navdata.airports
-                .filter((apt) => apt.type !== 'heliport')
+                .filter((apt) => {
+                  if (apt.type === 'heliport') return false;
+                  if (apt.longestRunwayFt > 0 && apt.longestRunwayFt < nearestMinRwyFt) return false;
+                  if (nearestSurface === 'Hard Only') {
+                    return apt.runways.some((r) => /ASP|CON|PEM|BIT/i.test(r.surface));
+                  }
+                  if (nearestSurface === 'Soft Only') {
+                    return apt.runways.some((r) => /GRS|TURF|DIRT|GRAV|SAND|WATER/i.test(r.surface));
+                  }
+                  return true;
+                })
                 .slice(0, 12)
                 .map((apt, idx) => {
                   const isSel = selectedNearestIdent ? selectedNearestIdent === apt.ident : idx === 0;
@@ -212,50 +308,77 @@ export function MfwPane({
                   return (
                     <div
                       key={apt.ident}
-                      class={`axis-card ${isSel ? 'active' : ''}`}
                       style={{
-                        padding: '7px 10px',
                         display: 'grid',
-                        gridTemplateColumns: '1fr 78px 82px',
-                        alignItems: 'center',
+                        gridTemplateColumns: '1fr 82px 94px',
+                        alignItems: 'stretch',
                         gap: '8px',
-                        cursor: 'pointer',
                       }}
-                      onClick={() => setSelectedNearestIdent(apt.ident)}
                     >
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
-                          <span style={{ fontSize: '15px', fontWeight: 700, color: '#ffffff' }}>
-                            <span
-                              style={{
-                                display: 'inline-block',
-                                width: '9px',
-                                height: '9px',
-                                borderRadius: '50%',
-                                background: apt.towered ? '#2986ff' : '#d633a8',
-                                marginRight: '6px',
-                              }}
-                            />
-                            {apt.ident}
-                          </span>
-                          <span style={{ fontSize: '11px', color: '#cfd4dc', fontWeight: 600 }}>
-                            {apt.longestRunwayFt > 0 ? `RWY ${apt.longestRunwayFt}FT` : ''}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--axis-muted)' }}>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {apt.name}
-                          </span>
-                          <span style={{ color: '#e4e8ee', fontWeight: 600 }}>
-                            {apt.towered ? 'TWR' : 'VFR'}
-                          </span>
+                      <div
+                        class={`axis-card ${isSel ? 'active' : ''}`}
+                        style={{
+                          padding: '8px 12px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                          minWidth: 0,
+                        }}
+                        onClick={() => setSelectedNearestIdent(apt.ident)}
+                      >
+                        <span
+                          style={{
+                            width: '16px',
+                            height: '16px',
+                            borderRadius: '50%',
+                            background: apt.towered ? '#2986ff' : '#c8429e',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <span style={{ width: '9px', height: '2px', background: '#ffffff' }} />
+                        </span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px' }}>
+                            <span style={{ fontSize: '18px', fontWeight: 500, color: '#ffffff' }}>
+                              {apt.ident}
+                            </span>
+                            <span style={{ fontSize: '13px', color: '#e4e8ee', fontWeight: 500 }}>
+                              {apt.longestRunwayFt > 0 ? `RWY ${apt.longestRunwayFt}FT` : ''}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: 'var(--axis-muted)' }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {apt.name}
+                            </span>
+                            <span style={{ color: '#e4e8ee', fontWeight: 500 }}>
+                              {apt.towered ? 'ILS' : 'VFR'}
+                            </span>
+                          </div>
                         </div>
                       </div>
 
-                      <div style={{ textAlign: 'center', lineHeight: 1.15, fontSize: '11px' }}>
-                        <div style={{ color: 'var(--axis-muted)', fontSize: '9.5px' }}>BRG / DIS</div>
-                        <div style={{ fontWeight: 700 }}>{String(apt.bearingDeg ?? 0).padStart(3, '0')}°</div>
-                        <div style={{ color: '#cfd4dc' }}>{(apt.distanceNm ?? 0).toFixed(1)}NM</div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'center',
+                          textAlign: 'center',
+                          lineHeight: 1.15,
+                          fontSize: '12px',
+                        }}
+                      >
+                        <div style={{ color: 'var(--axis-muted)', fontSize: '10.5px' }}>BRG / DIS</div>
+                        <div style={{ fontSize: '15px', fontWeight: 500, color: '#ffffff' }}>
+                          ↗ {String(apt.bearingDeg ?? 0).padStart(3, '0')}°
+                        </div>
+                        <div style={{ fontSize: '13px', color: '#cfd4dc' }}>
+                          {(apt.distanceNm ?? 0).toFixed(1)}
+                          <span style={{ fontSize: '9.5px' }}>NM</span>
+                        </div>
                       </div>
 
                       <button
@@ -263,7 +386,7 @@ export function MfwPane({
                         class="axis-pill-btn"
                         disabled={!freq}
                         style={{
-                          padding: '5px 4px',
+                          padding: '6px 4px',
                           flexDirection: 'column',
                           gap: '1px',
                           opacity: freq ? 1 : 0.45,
@@ -276,10 +399,10 @@ export function MfwPane({
                         }}
                         title={freq ? `Load ${freq.toFixed(3)} into COM1 Standby` : 'No frequency'}
                       >
-                        <span style={{ fontSize: '9px', color: 'var(--axis-muted)' }}>
+                        <span style={{ fontSize: '11px', color: '#cfd4dc', fontWeight: 500 }}>
                           {apt.towerMhz ? 'TWR' : 'CTAF'}
                         </span>
-                        <span style={{ fontSize: '12px', fontWeight: 700 }}>
+                        <span style={{ fontSize: '16px', fontWeight: 500 }}>
                           {freq ? freq.toFixed(3) : '----'}
                         </span>
                       </button>
@@ -292,68 +415,367 @@ export function MfwPane({
                 </div>
               )}
             </div>
+
+            {/* Exact 27_nearest_menu.png Nearest Menu Modal */}
+            {(nearestMenuLocalOpen || mfwMenuOpen || auditScreen === 'nearest_menu') && (
+              <div
+                class="axis-right-modal-backdrop"
+                onClick={() => {
+                  setNearestMenuLocalOpen(false);
+                  onMfwMenuClose?.();
+                }}
+              >
+                <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+                  <div class="axis-modal-topbar">
+                    <button
+                      type="button"
+                      class="axis-modal-back-btn"
+                      onClick={() => {
+                        setNearestMenuLocalOpen(false);
+                        onMfwMenuClose?.();
+                      }}
+                    >
+                      <svg width="24" height="20" viewBox="0 0 24 20">
+                        <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                      </svg>
+                    </button>
+                    <span class="axis-modal-title">Nearest Menu</span>
+                    <span style={{ width: '26px' }} />
+                  </div>
+
+                  <div class="axis-menu-stack">
+                    <div class="axis-menu-group">
+                      <button
+                        type="button"
+                        class="axis-menu-row focused"
+                        onClick={() => {
+                          const order = ['Hard/Soft', 'Hard Only', 'Soft Only'] as const;
+                          setNearestSurface(order[(order.indexOf(nearestSurface) + 1) % order.length]);
+                        }}
+                      >
+                        <span>Runway Surface</span>
+                        <span class="axis-menu-row-val">{nearestSurface}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="axis-menu-row"
+                        onClick={() => setNearestMinRwyFt((v) => (v >= 5000 ? 1000 : v + 1000))}
+                      >
+                        <span>MIN RWY Length</span>
+                        <span class="axis-menu-row-val">
+                          {nearestMinRwyFt}
+                          <span style={{ fontSize: '12px' }}>FT</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {disp.activeMfwApp === 'WEATHER' && <WeatherAppView state={state} world={world} />}
-
-        {disp.activeMfwApp === 'TRAFFIC' && <TrafficAppView state={state} world={world} />}
-
-        {disp.activeMfwApp === 'EMER' && (
-          <EmerSmartGlideView state={state} world={world} onCommand={onCommand} />
+        {activeApp === 'WEATHER' && (
+          <WeatherAppView
+            state={state}
+            world={world}
+            externalMenuOpen={mfwMenuOpen || auditScreen === 'weather_menu'}
+            onExternalMenuClose={onMfwMenuClose}
+          />
         )}
 
-        {disp.activeMfwApp === 'SYSTEM' && (
-          <div class="axis-card">
-            <div class="axis-card-header">
-              <span>AXIS SYSTEM SETUP ({displayId})</span>
-              <span style={{ color: 'var(--axis-muted)' }}>SEQ #{state.seq}</span>
-            </div>
+        {activeApp === 'TRAFFIC' && (
+          <TrafficAppView
+            state={state}
+            world={world}
+            externalMenuOpen={mfwMenuOpen || auditScreen === 'traffic_menu'}
+            onExternalMenuClose={onMfwMenuClose}
+          />
+        )}
 
-            <div style={{ marginBottom: '12px' }}>
-              <div style={{ fontSize: '11px', color: 'var(--axis-muted)', marginBottom: '6px' }}>
-                Airframe Profile
-              </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  class={`axis-pill-btn ${state.config.airframeId === 'c172_g1000' ? 'selected' : ''}`}
-                  onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', airframeId: 'c172_g1000' })}
-                >
-                  Asobo C172 G1000 (4-Cyl)
-                </button>
-                <button
-                  type="button"
-                  class={`axis-pill-btn ${state.config.airframeId === 'c182t_g1000' ? 'selected' : ''}`}
-                  onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', airframeId: 'c182t_g1000' })}
-                >
-                  Carenado CT182T (6-Cyl + MAP)
-                </button>
-              </div>
-            </div>
+        {activeApp === 'EMER' && (
+          <>
+            <MovingMap
+              state={state}
+              world={world}
+              onCommand={onCommand}
+              onRangeChange={onMapRangeChange}
+              initialRangeNm={8.0}
+              showGlideRange
+            />
+            <EmerSmartGlideView
+              state={state}
+              world={world}
+              onCommand={onCommand}
+              onClose={() => onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'MAP' })}
+            />
+          </>
+        )}
 
-            <div>
-              <div style={{ fontSize: '11px', color: 'var(--axis-muted)', marginBottom: '6px' }}>
-                Display Topology
-              </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  class={`axis-pill-btn ${state.config.topology === 'single_116nc' ? 'selected' : ''}`}
-                  onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', topology: 'single_116nc' })}
-                >
-                  Single 11.6&quot; Split (GDU 116NC)
-                </button>
-                <button
-                  type="button"
-                  class={`axis-pill-btn ${state.config.topology === 'dual_pfd_mfd' ? 'selected' : ''}`}
-                  onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', topology: 'dual_pfd_mfd' })}
-                >
-                  Dual 11.6&quot; (PFD1 + MFD1)
-                </button>
+        {activeApp === 'SYSTEM' && (
+          <>
+            <MovingMap
+              state={state}
+              world={world}
+              onCommand={onCommand}
+              onRangeChange={onMapRangeChange}
+              initialRangeNm={8.0}
+            />
+
+            {/* Exact 25_system_status.png Right-Pane Messages & System Status Modal */}
+            <div
+              class="axis-right-modal-backdrop top-aligned"
+              onClick={() => onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'MAP' })}
+            >
+              <div
+                class="axis-trainer-modal"
+                style={{ width: '492px', padding: '12px 16px 16px' }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
+                  <button
+                    type="button"
+                    class="axis-modal-back-btn"
+                    onClick={() => onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'MAP' })}
+                  >
+                    <svg width="24" height="20" viewBox="0 0 24 20">
+                      <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                    </svg>
+                  </button>
+                  <span class="axis-modal-title">Messages</span>
+                  <span style={{ width: '26px' }} />
+                </div>
+
+                <div class="axis-vtab-wrap" style={{ minHeight: '478px' }}>
+                  <div
+                    class="axis-vtab-body"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '16px',
+                      padding: '14px 14px',
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {msgTab === 'SYSTEM' && (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                          <span
+                            style={{
+                              width: '10px',
+                              height: '10px',
+                              borderRadius: '50%',
+                              background: '#3d6de8',
+                              marginTop: '6px',
+                              flexShrink: 0,
+                            }}
+                          />
+                          <div>
+                            <div style={{ fontSize: '18px', fontWeight: 500, color: '#ffffff' }}>
+                              WT G1000 NXi Sync
+                            </div>
+                            <div style={{ fontSize: '15px', color: '#cfd4dc' }}>
+                              {state.wtSync?.connected
+                                ? `Connected (${state.wtSync.unit.toUpperCase()}${state.wtSync.enhancementsVer ? `, Enh v${state.wtSync.enhancementsVer}` : ''})`
+                                : 'Standby — waiting for in-sim G1000 NXi plugin'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                          <span
+                            style={{
+                              width: '10px',
+                              height: '10px',
+                              borderRadius: '50%',
+                              background: '#3d6de8',
+                              marginTop: '6px',
+                              flexShrink: 0,
+                            }}
+                          />
+                          <div>
+                            <div style={{ fontSize: '18px', fontWeight: 500, color: '#ffffff' }}>SIMULATOR</div>
+                            <div style={{ fontSize: '15px', color: '#cfd4dc', lineHeight: 1.28 }}>
+                              Sim mode is active. Do not use for navigation.
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                          <span style={{ width: '10px', flexShrink: 0 }} />
+                          <div>
+                            <div style={{ fontSize: '18px', fontWeight: 500, color: '#ffffff' }}>
+                              Worldwide Navdata
+                            </div>
+                            <div style={{ fontSize: '15px', color: '#cfd4dc' }}>
+                              {world.navdata.ready
+                                ? '71,366 Airports & Runways Active · SEQ #' + state.seq
+                                : 'Loading Navdata Index...'}
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {msgTab === 'ALERTS' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {state.alerts.length === 0 ? (
+                          <div style={{ fontSize: '16px', color: '#9ea5b0' }}>No active CAS alerts.</div>
+                        ) : (
+                          state.alerts.map((al) => (
+                            <div
+                              key={al.id}
+                              style={{
+                                padding: '8px 10px',
+                                borderRadius: '6px',
+                                background: '#14171c',
+                                borderLeft: `3px solid ${al.severity === 'WARNING' ? '#ff3b30' : '#ffe600'}`,
+                              }}
+                            >
+                              <div style={{ fontSize: '17px', fontWeight: 600, color: '#ffffff' }}>{al.message}</div>
+                              <div style={{ fontSize: '13px', color: '#9ea5b0' }}>{al.severity}</div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+
+                    {msgTab === 'MAINT' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div>
+                          <div style={{ fontSize: '14px', color: '#9ea5b0', marginBottom: '6px' }}>Airframe Profile</div>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              class={`axis-pill-btn ${state.config.airframeId === 'c172_g1000' ? 'selected' : ''}`}
+                              onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', airframeId: 'c172_g1000' })}
+                            >
+                              C172 G1000 (4-Cyl)
+                            </button>
+                            <button
+                              type="button"
+                              class={`axis-pill-btn ${state.config.airframeId === 'c182t_g1000' ? 'selected' : ''}`}
+                              onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', airframeId: 'c182t_g1000' })}
+                            >
+                              CT182T (6-Cyl + MAP)
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: '14px', color: '#9ea5b0', marginBottom: '6px' }}>Display Topology</div>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              class={`axis-pill-btn ${state.config.topology === 'single_116nc' ? 'selected' : ''}`}
+                              onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', topology: 'single_116nc' })}
+                            >
+                              Single 11.6&quot; Split
+                            </button>
+                            <button
+                              type="button"
+                              class={`axis-pill-btn ${state.config.topology === 'dual_pfd_mfd' ? 'selected' : ''}`}
+                              onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', topology: 'dual_pfd_mfd' })}
+                            >
+                              Dual PFD1 + MFD1
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {msgTab === 'CONNEXT' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '15px', color: '#cfd4dc' }}>
+                        <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>AXIS Bridge &amp; iPad PWA</div>
+                        <div>Display Unit: {displayId} ({disp.role})</div>
+                        <div>WT G1000 Sync Mode: {state.wtSync?.syncMode ?? 'auto'}</div>
+                        <button
+                          type="button"
+                          class="axis-pill-btn selected"
+                          style={{ alignSelf: 'flex-start' }}
+                          onClick={() =>
+                            onCommand({
+                              type: 'WT_SET_SYNC_MODE',
+                              mode: state.wtSync?.syncMode === 'standalone' ? 'auto' : 'standalone',
+                            })
+                          }
+                        >
+                          Toggle WT Sync ({state.wtSync?.syncMode === 'standalone' ? 'Standalone' : 'Auto'})
+                        </button>
+                      </div>
+                    )}
+
+                    {msgTab === 'TIMERS' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>Flight Timer</div>
+                        <div style={{ fontSize: '26px', color: 'var(--axis-cyan)', fontWeight: 500 }}>{formatTimer()}</div>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            type="button"
+                            class="axis-pill-btn selected"
+                            onClick={() => onCommand({ type: 'TIMER_ACTION', action: 'START_STOP' })}
+                          >
+                            {state.pfwOptions?.timerRunning ? 'Stop' : 'Start'}
+                          </button>
+                          <button
+                            type="button"
+                            class="axis-pill-btn"
+                            onClick={() => onCommand({ type: 'TIMER_ACTION', action: 'RESET' })}
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right-Side 5 Vertical Category Tabs (Exact 25_system_status.png!) */}
+                  <div class="axis-vtab-rail" style={{ width: '92px' }}>
+                    {(
+                      [
+                        ['ALERTS', 'Alerts', state.alerts.length || null],
+                        ['SYSTEM', 'System', 2],
+                        ['MAINT', 'Maint.', 1],
+                        ['CONNEXT', 'Connext', null],
+                        ['TIMERS', 'Timers & MSG', null],
+                      ] as const
+                    ).map(([id, label, badge]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        class={`axis-vtab ${msgTab === id ? 'active' : ''}`}
+                        style={{ height: '64px', fontSize: '15px' }}
+                        onClick={() => setMsgTab(id)}
+                      >
+                        {badge !== null && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: '4px',
+                              right: '4px',
+                              width: '17px',
+                              height: '17px',
+                              borderRadius: '50%',
+                              background: '#ffffff',
+                              color: '#0d1015',
+                              fontSize: '11.5px',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {badge}
+                          </span>
+                        )}
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* CAS System Alert Window (SAW) */}
@@ -393,92 +815,251 @@ export function MfwPane({
         )}
       </div>
 
-      {/* Authentic Garmin AXIS Tabbed Apps Window Modal (Exact 03_apps.png!) */}
+      {/* Authentic Garmin AXIS Tabbed Apps Window Modal (Exact 03_apps.png + 20_apps_quick_actions.png + 21_apps_settings_tools.png!) */}
       {appsGridOpen && (
-        <div class="axis-modal-backdrop" style={{ background: 'rgba(0,0,0,0.55)' }} onClick={() => setAppsGridOpen(false)}>
+        <div class="axis-right-modal-backdrop top-aligned" onClick={() => setAppsGridOpen(false)}>
           <div
             class="axis-trainer-modal"
-            style={{ width: '92%', maxWidth: '410px' }}
+            style={{ width: '486px', padding: '12px 16px 16px' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div class="axis-modal-topbar">
+            <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
               <button type="button" class="axis-modal-back-btn" onClick={() => setAppsGridOpen(false)}>
-                <svg width="22" height="18" viewBox="0 0 24 20">
+                <svg width="24" height="20" viewBox="0 0 24 20">
                   <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
                 </svg>
               </button>
               <span class="axis-modal-title">Apps</span>
-              <span style={{ width: '24px' }} />
+              <span style={{ width: '26px' }} />
             </div>
 
-            <div style={{ display: 'flex', gap: '0px', minHeight: '280px' }}>
-              {/* Royal-blue bordered inner Primary Apps Grid */}
+            <div class="axis-vtab-wrap" style={{ minHeight: '478px' }}>
               <div
+                class="axis-vtab-body"
                 style={{
-                  flex: 1,
-                  background: '#050608',
-                  border: '2px solid #2361c7',
-                  borderRadius: '8px 0 8px 8px',
-                  padding: '12px',
+                  padding: '14px 12px',
                   display: 'grid',
                   gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: '10px',
+                  gap: '12px 8px',
                   alignContent: 'start',
                 }}
               >
-                {[
-                  { id: 'MAP' as MfwAppId, label: 'Map' },
-                  { id: 'FPL' as MfwAppId, label: 'Flight Plan' },
-                  { id: 'NEAREST' as MfwAppId, label: 'Nearest' },
-                  { id: 'ENGINE' as MfwAppId, label: 'Engine' },
-                  { id: 'AFCS' as MfwAppId, label: 'AFCS' },
-                  { id: 'SYSTEM' as MfwAppId, label: 'System' },
-                  { id: 'EMER' as MfwAppId, label: 'Emergency' },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    class={`axis-dock-btn ${disp.activeMfwApp === item.id ? 'active' : ''}`}
-                    style={{ height: '66px', padding: '6px 4px', gap: '4px' }}
-                    onClick={() => {
-                      onCommand({ type: 'DISPLAY_SET_APP', displayId, app: item.id });
-                      setAppsGridOpen(false);
-                    }}
-                  >
-                    <DockIcon app={item.id} />
-                    <span style={{ fontSize: '11px' }}>{item.label}</span>
-                  </button>
-                ))}
+                {appsTab === 'PRIMARY' &&
+                  (
+                    [
+                      { id: 'MAP' as MfwAppId, label: 'Map' },
+                      { id: 'WPT' as MfwAppId, label: 'Waypoint' },
+                      { id: 'FPL' as MfwAppId, label: 'Flight Plan' },
+                      { id: 'TRAFFIC' as MfwAppId, label: 'Traffic' },
+                      { id: 'WEATHER' as MfwAppId, label: 'Weather' },
+                      { id: 'NEAREST' as MfwAppId, label: 'Nearest' },
+                      { id: 'ENGINE' as MfwAppId, label: 'Engine' },
+                    ] as const
+                  ).map((item) => {
+                    const isAct = activeApp === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        class={`axis-dock-btn ${isAct ? 'active' : ''}`}
+                        style={{
+                          height: '78px',
+                          padding: '8px 4px',
+                          gap: '6px',
+                          background: isAct ? undefined : 'transparent',
+                          border: isAct ? undefined : 'none',
+                        }}
+                        onClick={() => {
+                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: item.id });
+                          setAppsGridOpen(false);
+                        }}
+                      >
+                        <DockIcon app={item.id} />
+                        <span style={{ fontSize: '14.5px', fontWeight: 500 }}>{item.label}</span>
+                      </button>
+                    );
+                  })}
+
+                {appsTab === 'QUICK' &&
+                  [
+                    {
+                      key: 'DIRECT_TO',
+                      label: 'Direct To',
+                      icon: (
+                        <svg width="32" height="26" viewBox="0 0 28 20">
+                          <text x="2" y="15" fill="#ffffff" font-size="16" font-weight="700">
+                            D
+                          </text>
+                          <path d="M2 10 H23 M17 4 L24 10 L17 16" fill="none" stroke="#f265ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      ),
+                      action: () => {
+                        setAppsGridOpen(false);
+                        onOpenDirectTo?.();
+                      },
+                    },
+                    {
+                      key: 'PROC',
+                      label: 'PROC',
+                      icon: (
+                        <svg width="30" height="28" viewBox="0 0 26 26">
+                          <path d="M5 20 L14 6 C18 4 22 6 20 11 C19 14 14 14 10 13" fill="none" stroke="#f265ff" stroke-width="2.6" stroke-linecap="round" />
+                          <circle cx="5" cy="20" r="2.2" fill="#00e5ff" />
+                        </svg>
+                      ),
+                      action: () => {
+                        onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'FPL' });
+                        setAppsGridOpen(false);
+                      },
+                    },
+                    {
+                      key: 'INHIBITS',
+                      label: 'Inhibits',
+                      icon: (
+                        <svg width="28" height="28" viewBox="0 0 24 24">
+                          <circle cx="12" cy="12" r="9.5" fill="none" stroke="#c850d8" stroke-width="2" />
+                          <path d="M12 6a4 4 0 0 1 4 4v4l1.5 1.5h-11L8 14v-4a4 4 0 0 1 4-4z" fill="#ffffff" />
+                          <line x1="6" y1="18" x2="18" y2="6" stroke="#c850d8" stroke-width="2.2" />
+                        </svg>
+                      ),
+                      action: () => {
+                        onCommand({ type: 'ALERT_ACK_ALL' });
+                        setAppsGridOpen(false);
+                      },
+                    },
+                    {
+                      key: 'RADIOS',
+                      label: 'Radios',
+                      icon: (
+                        <svg width="28" height="28" viewBox="0 0 24 24">
+                          <circle cx="12" cy="11" r="2.5" fill="#00e5ff" />
+                          <path d="M12 13.5 V21 M7.5 15 A6 6 0 0 1 7.5 7 M16.5 15 A6 6 0 0 0 16.5 7 M4.5 17.5 A10 10 0 0 1 4.5 4.5 M19.5 17.5 A10 10 0 0 0 19.5 4.5" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                      ),
+                      action: () => setAppsGridOpen(false),
+                    },
+                    {
+                      key: 'AUTOPILOT',
+                      label: 'Autopilot',
+                      icon: (
+                        <svg width="32" height="26" viewBox="0 0 32 22">
+                          <polygon points="3,15 14,9 14,13 3,17" fill="#f265ff" />
+                          <polygon points="29,15 18,9 18,13 29,17" fill="#f265ff" />
+                          <polygon points="10,13 16,10 22,13 16,12" fill="#ffffff" />
+                        </svg>
+                      ),
+                      action: () => {
+                        onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'AFCS' });
+                        setAppsGridOpen(false);
+                      },
+                    },
+                    {
+                      key: 'USER_WPTS',
+                      label: 'User WPTs',
+                      icon: (
+                        <svg width="28" height="28" viewBox="0 0 24 24">
+                          <path d="M12 2 C7.5 2 4 5.5 4 10 C4 16 12 22 12 22 C12 22 20 16 20 10 C20 5.5 16.5 2 12 2 Z" fill="#00b4ff" />
+                          <circle cx="12" cy="10" r="3.2" fill="#06080c" />
+                        </svg>
+                      ),
+                      action: () => {
+                        onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'WPT' });
+                        setAppsGridOpen(false);
+                      },
+                    },
+                    {
+                      key: 'EMER',
+                      label: 'Emergency',
+                      icon: (
+                        <svg width="28" height="28" viewBox="0 0 24 24">
+                          <polygon points="12,3 22,20 2,20" fill="#1e88e5" />
+                          <rect x="11" y="9" width="2.2" height="6" fill="#ffffff" />
+                          <circle cx="12.1" cy="17.5" r="1.2" fill="#ffffff" />
+                        </svg>
+                      ),
+                      action: () => {
+                        onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'EMER' });
+                        setAppsGridOpen(false);
+                      },
+                    },
+                  ].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      class="axis-dock-btn"
+                      style={{ height: '78px', padding: '8px 4px', gap: '6px', background: 'transparent', border: 'none' }}
+                      onClick={item.action}
+                    >
+                      {item.icon}
+                      <span style={{ fontSize: '14.5px', fontWeight: 500 }}>{item.label}</span>
+                    </button>
+                  ))}
+
+                {appsTab === 'SETTINGS' &&
+                  [
+                    { key: 'CONN', label: 'Connectivity', sym: 'ᛒ' },
+                    { key: 'TIMERS', label: 'Timers', sym: '⏱' },
+                    { key: 'DB', label: 'Databases', sym: '⛁' },
+                    { key: 'LRU', label: 'LRU Info', sym: '▤' },
+                    { key: 'CLEAN', label: 'Screen Clean', sym: '✦' },
+                    { key: 'SENSORS', label: 'Sensors', sym: '🛰' },
+                    { key: 'DISPLAY', label: 'Display', sym: '▭' },
+                    { key: 'UNITS', label: 'Units & Time', sym: '◔' },
+                    { key: 'ALERTS', label: 'Alerts', sym: '🔔' },
+                    { key: 'SIM', label: 'Simulator', sym: '▶' },
+                    { key: 'BRIGHT', label: 'Brightness', sym: '☀' },
+                  ].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      class="axis-dock-btn"
+                      style={{ height: '76px', padding: '6px 4px', gap: '4px', background: 'transparent', border: 'none' }}
+                      onClick={() => {
+                        if (item.key === 'DISPLAY' || item.key === 'LRU' || item.key === 'DB') {
+                          setMsgTab('MAINT');
+                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
+                        } else if (item.key === 'TIMERS') {
+                          setMsgTab('TIMERS');
+                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
+                        } else if (item.key === 'CONN') {
+                          setMsgTab('CONNEXT');
+                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
+                        } else {
+                          setMsgTab('SYSTEM');
+                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
+                        }
+                        setAppsGridOpen(false);
+                      }}
+                    >
+                      <span style={{ fontSize: '26px', lineHeight: 1, color: '#ffffff' }}>{item.sym}</span>
+                      <span style={{ fontSize: '14px', fontWeight: 500 }}>{item.label}</span>
+                    </button>
+                  ))}
               </div>
 
-              {/* Right-side vertical Category Tabs (Primary / Quick Actions / Settings & Tools) */}
-              <div style={{ width: '82px', display: 'flex', flexDirection: 'column', gap: '4px', marginLeft: '-2px' }}>
+              {/* Right-Side Vertical Category Tabs (Exact 03_apps.png / 20_apps_quick_actions.png / 21_apps_settings_tools.png!) */}
+              <div class="axis-vtab-rail" style={{ width: '92px' }}>
                 <button
                   type="button"
-                  class="axis-pill-btn selected"
-                  style={{ borderRadius: '0 8px 8px 0', height: '52px', fontSize: '11px', padding: '4px' }}
+                  class={`axis-vtab ${appsTab === 'PRIMARY' ? 'active' : ''}`}
+                  style={{ height: '66px' }}
+                  onClick={() => setAppsTab('PRIMARY')}
                 >
                   Primary
                 </button>
                 <button
                   type="button"
-                  class="axis-pill-btn"
-                  style={{ borderRadius: '0 8px 8px 0', height: '52px', fontSize: '11px', padding: '4px' }}
-                  onClick={() => {
-                    onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'AFCS' });
-                    setAppsGridOpen(false);
-                  }}
+                  class={`axis-vtab ${appsTab === 'QUICK' ? 'active' : ''}`}
+                  style={{ height: '66px' }}
+                  onClick={() => setAppsTab('QUICK')}
                 >
                   Quick Actions
                 </button>
                 <button
                   type="button"
-                  class="axis-pill-btn"
-                  style={{ borderRadius: '0 8px 8px 0', height: '52px', fontSize: '11px', padding: '4px' }}
-                  onClick={() => {
-                    onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
-                    setAppsGridOpen(false);
-                  }}
+                  class={`axis-vtab ${appsTab === 'SETTINGS' ? 'active' : ''}`}
+                  style={{ height: '66px' }}
+                  onClick={() => setAppsTab('SETTINGS')}
                 >
                   Settings &amp; Tools
                 </button>
@@ -488,149 +1069,202 @@ export function MfwPane({
         </div>
       )}
 
-      {/* Authentic Garmin AXIS PFW Menu Overlay (Exact 10_menu.png, toggled by MENU bezel key!) */}
-      {disp.menuOpen && (
+      {/* Authentic Garmin AXIS PFW Menu Overlay (Exact 10_menu.png, toggled by Left MENU bezel key!) */}
+      {pfwMenuVisible && (
         <div
-          class="axis-modal-backdrop"
-          style={{ background: 'rgba(0,0,0,0.45)' }}
-          onClick={() => onCommand({ type: 'BEZEL_KEY', displayId, key: 'BACK' })}
+          class="axis-right-modal-backdrop"
+          onClick={() => {
+            setPfwSettingsSubOpen(false);
+            onCommand({ type: 'BEZEL_KEY', displayId, key: 'BACK' });
+          }}
         >
           <div
             class="axis-trainer-modal"
-            style={{ width: '86%', maxWidth: '340px' }}
+            style={{ width: '368px', padding: '10px 14px 14px' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div class="axis-modal-topbar">
+            <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
               <button
                 type="button"
                 class="axis-modal-back-btn"
-                onClick={() => onCommand({ type: 'BEZEL_KEY', displayId, key: 'BACK' })}
+                onClick={() => {
+                  if (pfwSettingsSubOpen) {
+                    setPfwSettingsSubOpen(false);
+                  } else {
+                    onCommand({ type: 'BEZEL_KEY', displayId, key: 'BACK' });
+                  }
+                }}
               >
-                <svg width="22" height="18" viewBox="0 0 24 20">
+                <svg width="24" height="20" viewBox="0 0 24 20">
                   <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
                 </svg>
               </button>
-              <span class="axis-modal-title">PFW Menu</span>
-              <span style={{ width: '24px' }} />
+              <span class="axis-modal-title">{pfwSettingsSubOpen ? 'PFW Settings' : 'PFW Menu'}</span>
+              <span style={{ width: '26px' }} />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <button
-                type="button"
-                class="axis-card active"
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={() => onCommand({ type: 'CDI_CYCLE_SOURCE' })}
-              >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>CDI</span>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-magenta)' }}>
-                  {state.cdiSource === 'GPS' ? 'FMS' : state.cdiSource}
-                </span>
-              </button>
+            {!pfwSettingsSubOpen ? (
+              <div class="axis-menu-stack">
+                {/* Group 1: CDI & OBS (Exact 10_menu.png!) */}
+                <div class="axis-menu-group">
+                  <button
+                    type="button"
+                    class="axis-menu-row focused"
+                    onClick={() => onCommand({ type: 'CDI_CYCLE_SOURCE' })}
+                  >
+                    <span class="axis-menu-row-left">
+                      <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="9.5" fill="none" stroke="#ffffff" stroke-width="1.8" />
+                        <path d="M12 4.5 L12 19.5" stroke="#f265ff" stroke-width="2.2" />
+                        <polygon points="12,4 9.5,8.5 14.5,8.5" fill="#f265ff" />
+                        <circle cx="7.5" cy="12" r="1.2" fill="#ffffff" />
+                        <circle cx="16.5" cy="12" r="1.2" fill="#ffffff" />
+                      </svg>
+                      <span>CDI</span>
+                    </span>
+                    <span
+                      class={`axis-menu-row-val ${state.cdiSource === 'GPS' ? 'magenta' : ''}`}
+                      style={state.cdiSource !== 'GPS' ? { color: '#00ff00' } : undefined}
+                    >
+                      {state.cdiSource === 'GPS' ? 'FMS' : state.cdiSource}
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                class="axis-card"
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={() => onCommand({ type: 'FPL_TOGGLE_OBS' })}
-              >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>OBS</span>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: state.flightPlan.obsActive ? '#f265ff' : 'var(--axis-muted)' }}>
-                  {state.flightPlan.obsActive ? 'ACTIVE' : 'OFF'}
-                </span>
-              </button>
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    style={{ opacity: state.flightPlan.obsActive ? 1 : 0.72 }}
+                    onClick={() => onCommand({ type: 'FPL_TOGGLE_OBS' })}
+                  >
+                    <span class="axis-menu-row-left">
+                      <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="8.5" fill="none" stroke="#9aa3af" stroke-width="1.7" />
+                        <circle cx="12" cy="12" r="2.2" fill="#2870e8" />
+                        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="#9aa3af" stroke-width="1.7" />
+                      </svg>
+                      <span>OBS</span>
+                    </span>
+                    <span class={`axis-toggle-pill ${state.flightPlan.obsActive ? 'on' : ''}`} />
+                  </button>
+                </div>
 
-              <button
-                type="button"
-                class="axis-card"
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={() => onCommand({ type: 'TIMER_ACTION', action: 'START_STOP' })}
-              >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>Timer</span>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                  {state.pfwOptions?.timerRunning ? 'Running' : 'Start'}
-                </span>
-              </button>
+                {/* Group 2: Timer / Minimums / Synthetic Vision / PFW Settings (Exact 10_menu.png!) */}
+                <div class="axis-menu-group">
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => onCommand({ type: 'TIMER_ACTION', action: 'START_STOP' })}
+                  >
+                    <span class="axis-menu-row-left">
+                      <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                        <circle cx="12" cy="13" r="8" fill="none" stroke="#ffffff" stroke-width="1.8" />
+                        <path d="M9.5 3h5M12 3v2.5M12 13l4-3.5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+                      </svg>
+                      <span>Timer</span>
+                    </span>
+                    <span class="axis-menu-row-val">{formatTimer()}</span>
+                  </button>
 
-              <button
-                type="button"
-                class="axis-card"
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={() => {
-                  const cur = state.bugs.minimumsFt;
-                  const next = cur === null ? Math.max(400, Math.round((t.indicatedAltFt + 200) / 100) * 100) : cur + 200 <= 5000 ? cur + 200 : null;
-                  onCommand({ type: 'BUG_SET_MINIMUMS', minimumsFt: next });
-                }}
-              >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>Minimums (BARO)</span>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                  {state.bugs.minimumsFt !== null ? `${state.bugs.minimumsFt} FT` : 'OFF'}
-                </span>
-              </button>
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => {
+                      const cur = state.bugs.minimumsFt;
+                      const next =
+                        cur === null
+                          ? Math.max(400, Math.round((t.indicatedAltFt + 200) / 100) * 100)
+                          : cur + 200 <= 5000
+                            ? cur + 200
+                            : null;
+                      onCommand({ type: 'BUG_SET_MINIMUMS', minimumsFt: next });
+                    }}
+                  >
+                    <span class="axis-menu-row-left">
+                      <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                        <path d="M12 4v6l-4 3 4 3v4" fill="none" stroke="#00e5ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                      <span>Minimums</span>
+                    </span>
+                    {state.bugs.minimumsFt !== null && (
+                      <span class="axis-menu-row-val">{state.bugs.minimumsFt}FT</span>
+                    )}
+                  </button>
 
-              <button
-                type="button"
-                class="axis-card"
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={onToggleSvt}
-              >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>Synthetic Vision</span>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                  {svtEnabled ? 'Auto' : 'Off'}
-                </span>
-              </button>
+                  <button type="button" class="axis-menu-row" onClick={onToggleSvt}>
+                    <span class="axis-menu-row-left">
+                      <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                        <rect x="2" y="4" width="20" height="16" rx="2.5" fill="#183868" />
+                        <polygon points="3,18 9,9 14,15 17,11 21,18" fill="#5da65a" />
+                        <polygon points="9,9 11.2,11.8 7.4,11.8" fill="#ffffff" />
+                      </svg>
+                      <span>Synthetic Vision</span>
+                    </span>
+                    <span class="axis-menu-row-val">{svtEnabled ? 'Auto' : 'Off'}</span>
+                  </button>
 
-              <button
-                type="button"
-                class="axis-card"
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer' }}
-                onClick={() =>
-                  onCommand({
-                    type: 'PFW_SET_OPTIONS',
-                    patch: { hsiMapInset: !(state.pfwOptions?.hsiMapInset ?? true) },
-                  })
-                }
-              >
-                <span style={{ fontSize: '14px', fontWeight: 600 }}>HSI Map Inset</span>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                  {state.pfwOptions?.hsiMapInset ? 'ON (2.5NM)' : 'OFF'}
-                </span>
-              </button>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                <button
-                  type="button"
-                  class="axis-card"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer', padding: '7px 10px' }}
-                  onClick={() => {
-                    const order = ['OFF', 'GPS', 'NAV1', 'NAV2'] as const;
-                    const cur = state.pfwOptions?.bearing1Source ?? 'OFF';
-                    const next = order[(order.indexOf(cur) + 1) % order.length];
-                    onCommand({ type: 'PFW_SET_OPTIONS', patch: { bearing1Source: next } });
-                  }}
-                >
-                  <span style={{ fontSize: '12px', fontWeight: 600 }}>BRG 1</span>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                    {state.pfwOptions?.bearing1Source ?? 'OFF'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  class="axis-card"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#ffffff', cursor: 'pointer', padding: '7px 10px' }}
-                  onClick={() => {
-                    const order = ['OFF', 'GPS', 'NAV1', 'NAV2'] as const;
-                    const cur = state.pfwOptions?.bearing2Source ?? 'OFF';
-                    const next = order[(order.indexOf(cur) + 1) % order.length];
-                    onCommand({ type: 'PFW_SET_OPTIONS', patch: { bearing2Source: next } });
-                  }}
-                >
-                  <span style={{ fontSize: '12px', fontWeight: 600 }}>BRG 2</span>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--axis-cyan)' }}>
-                    {state.pfwOptions?.bearing2Source ?? 'OFF'}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => setPfwSettingsSubOpen(true)}
+                  >
+                    <span class="axis-menu-row-left">
+                      <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                        <rect x="2.5" y="4" width="19" height="15" rx="2" fill="none" stroke="#cfd4dc" stroke-width="1.6" />
+                        <path d="M3.5 11.5h17" stroke="#62b4ff" stroke-width="1.4" />
+                        <path d="M8 14.5l4-3 4 3" fill="none" stroke="#ffffff" stroke-width="1.5" />
+                      </svg>
+                      <span>PFW Settings</span>
+                    </span>
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div class="axis-menu-stack">
+                <div class="axis-menu-group">
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() =>
+                      onCommand({
+                        type: 'PFW_SET_OPTIONS',
+                        patch: { hsiMapInset: !(state.pfwOptions?.hsiMapInset ?? true) },
+                      })
+                    }
+                  >
+                    <span>HSI Map Inset</span>
+                    <span class={`axis-toggle-pill ${state.pfwOptions?.hsiMapInset ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => {
+                      const order = ['OFF', 'GPS', 'NAV1', 'NAV2'] as const;
+                      const cur = state.pfwOptions?.bearing1Source ?? 'OFF';
+                      const next = order[(order.indexOf(cur) + 1) % order.length];
+                      onCommand({ type: 'PFW_SET_OPTIONS', patch: { bearing1Source: next } });
+                    }}
+                  >
+                    <span>Bearing 1</span>
+                    <span class="axis-menu-row-val">{state.pfwOptions?.bearing1Source ?? 'OFF'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => {
+                      const order = ['OFF', 'GPS', 'NAV1', 'NAV2'] as const;
+                      const cur = state.pfwOptions?.bearing2Source ?? 'OFF';
+                      const next = order[(order.indexOf(cur) + 1) % order.length];
+                      onCommand({ type: 'PFW_SET_OPTIONS', patch: { bearing2Source: next } });
+                    }}
+                  >
+                    <span>Bearing 2</span>
+                    <span class="axis-menu-row-val">{state.pfwOptions?.bearing2Source ?? 'OFF'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -641,7 +1275,7 @@ export function MfwPane({
           <button
             key={tab.id}
             type="button"
-            class={`axis-dock-btn ${disp.activeMfwApp === tab.id && !appsGridOpen ? 'active' : ''}`}
+            class={`axis-dock-btn ${activeApp === tab.id && !appsGridOpen ? 'active' : ''}`}
             onClick={() => {
               setAppsGridOpen(false);
               onCommand({ type: 'DISPLAY_SET_APP', displayId, app: tab.id });

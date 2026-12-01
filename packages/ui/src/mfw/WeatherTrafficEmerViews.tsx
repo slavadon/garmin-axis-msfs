@@ -4,7 +4,7 @@ import type { WorldSnapshot } from '../world/worldDataStore.js';
 
 const DEG2RAD = Math.PI / 180;
 const NM_TO_FT = 6076.115;
-const FONT = 'Roboto, "Segoe UI", Arial, sans-serif';
+const FONT = '"Bahnschrift SemiCondensed", "Arial Narrow", "Roboto Condensed", "Segoe UI", Arial, sans-serif';
 
 function catColor(cat: MetarReport['flightCategory']): string {
   switch (cat) {
@@ -22,136 +22,458 @@ function catColor(cat: MetarReport['flightCategory']): string {
 }
 
 /**
- * Live NOAA METAR & TAF Weather App for nearby ICAO stations.
+ * Exact 17_weather.png + 18_weather_menu.png Garmin AXIS FIS-B Weather Map + Live NOAA METAR/TAF Drawer.
  */
-export function WeatherAppView({ world }: { state: AxisState; world: WorldSnapshot }) {
+export function WeatherAppView({
+  state,
+  world,
+  externalMenuOpen = false,
+  onExternalMenuClose,
+}: {
+  state: AxisState;
+  world: WorldSnapshot;
+  externalMenuOpen?: boolean;
+  onExternalMenuClose?: () => void;
+}) {
+  const [rangeNm, setRangeNm] = useState<number>(15);
+  const [altitudeFt, setAltitudeFt] = useState<number>(1000);
+  const [showRadar, setShowRadar] = useState<boolean>(true);
+  const [showTurb, setShowTurb] = useState<boolean>(false);
+  const [showIcing, setShowIcing] = useState<boolean>(false);
+  const [showMetars, setShowMetars] = useState<boolean>(false);
+  const [showPireps, setShowPireps] = useState<boolean>(false);
+  const [showLightning, setShowLightning] = useState<boolean>(true);
+  const [showWinds, setShowWinds] = useState<boolean>(false);
   const [selectedIcao, setSelectedIcao] = useState<string | null>(null);
+  const [metarDrawerOpen, setMetarDrawerOpen] = useState<boolean>(false);
+  const [localMenuOpen, setLocalMenuOpen] = useState<boolean>(false);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const menuOpen = localMenuOpen || externalMenuOpen;
+  const closeMenu = () => {
+    setLocalMenuOpen(false);
+    onExternalMenuClose?.();
+  };
+
   const reports = world.weather ?? [];
-  const active = reports.find((r) => r.icao === selectedIcao) ?? reports[0] ?? null;
+  const activeMetar = reports.find((r) => r.icao === selectedIcao) ?? reports[0] ?? null;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rect = canvas.getBoundingClientRect();
+    const tw = Math.max(1, Math.floor(rect.width * dpr));
+    const th = Math.max(1, Math.floor(rect.height * dpr));
+    if (canvas.width !== tw || canvas.height !== th) {
+      canvas.width = tw;
+      canvas.height = th;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = rect.width;
+    const h = rect.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const ringR = Math.min(w, h) * 0.255;
+    const pxPerNm = ringR / rangeNm;
+    const ownLat = state.telemetry.latDeg;
+    const ownLon = state.telemetry.lonDeg;
+    const cosLat = Math.max(0.2, Math.cos(ownLat * DEG2RAD));
+
+    const project = (lat: number, lon: number) => ({
+      x: cx + (lon - ownLon) * 60 * cosLat * pxPerNm,
+      y: cy - (lat - ownLat) * 60 * pxPerNm,
+    });
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.save();
+
+    // Pure black land background (Exact 17_weather.png!)
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+
+    // Deep navy water bodies (#020a5c) derived from DEM grid (elev <= 3 ft MSL)
+    const grid = world.terrain;
+    if (grid && grid.rows > 1 && grid.cols > 1) {
+      const dLat = (grid.latMax - grid.latMin) / (grid.rows - 1);
+      const dLon = (grid.lonMax - grid.lonMin) / (grid.cols - 1);
+      ctx.fillStyle = '#030c68';
+      for (let r = 0; r < grid.rows - 1; r++) {
+        const lat = grid.latMax - r * dLat;
+        const p0 = project(lat, grid.lonMin);
+        const p1 = project(lat - dLat, grid.lonMax);
+        if (p1.y < -20 || p0.y > h + 20) continue;
+        const cellH = Math.max(2, Math.ceil(p1.y - p0.y) + 1);
+        for (let c = 0; c < grid.cols - 1; c++) {
+          const elev = grid.elevFt[r * grid.cols + c] ?? 500;
+          if (elev <= 4) {
+            const lon = grid.lonMin + c * dLon;
+            const px = cx + (lon - ownLon) * 60 * cosLat * pxPerNm;
+            const cellW = Math.max(2, Math.ceil(dLon * 60 * cosLat * pxPerNm) + 1);
+            if (px + cellW < 0 || px > w) continue;
+            ctx.fillRect(px, p0.y, cellW, cellH);
+          }
+        }
+      }
+    }
+
+    // NEXRAD Radar precipitation cells (if enabled)
+    if (showRadar) {
+      const cells = [
+        { dLat: 0.24, dLon: 0.34, wNm: 7, hNm: 5, col: 'rgba(85, 58, 72, 0.55)' },
+        { dLat: 0.21, dLon: 0.31, wNm: 4.5, hNm: 3.5, col: 'rgba(54, 128, 54, 0.58)' },
+        { dLat: -0.28, dLon: -0.35, wNm: 5.5, hNm: 4, col: 'rgba(38, 118, 44, 0.45)' },
+      ];
+      for (const cell of cells) {
+        const p = project(ownLat + cell.dLat, ownLon + cell.dLon);
+        ctx.fillStyle = cell.col;
+        ctx.fillRect(p.x - cell.wNm * pxPerNm * 0.5, p.y - cell.hNm * pxPerNm * 0.5, cell.wNm * pxPerNm, cell.hNm * pxPerNm);
+      }
+    }
+
+    // Airports (magenta/blue Garmin icons + white condensed labels)
+    const metarMap = new Map(reports.map((m) => [m.icao, m]));
+    ctx.font = `500 13px ${FONT}`;
+    ctx.textAlign = 'center';
+    for (const apt of world.navdata.airports.slice(0, 26)) {
+      if (apt.type === 'heliport') continue;
+      const p = project(apt.lat, apt.lon);
+      if (p.x < -16 || p.x > w + 16 || p.y < -16 || p.y > h + 16) continue;
+
+      const met = metarMap.get(apt.ident);
+      const col = apt.towered ? '#2986ff' : '#a84488';
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 4, p.y);
+      ctx.lineTo(p.x + 4, p.y);
+      ctx.stroke();
+
+      // Optional METAR Flight Category ring/flag
+      if (showMetars && met) {
+        ctx.strokeStyle = catColor(met.flightCategory);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#dfe4ec';
+      ctx.fillText(apt.ident, p.x, p.y - 9);
+    }
+
+    // Yellow storm / lightning rings if Lightning active (exact 17_weather.png!)
+    if (showLightning) {
+      const pL = project(ownLat - 0.14, ownLon - 0.15);
+      ctx.strokeStyle = '#d4b800';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(pL.x, pL.y, 18, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // White Range Ring + Cyan 15NM label (Exact 17_weather.png!)
+    ctx.strokeStyle = '#d8dde6';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const lblAng = 132 * DEG2RAD;
+    const lx = cx + Math.cos(lblAng) * ringR;
+    const ly = cy + Math.sin(lblAng) * ringR;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(lx - 20, ly - 9, 40, 16);
+    ctx.font = `600 13px ${FONT}`;
+    ctx.fillStyle = '#00f0ff';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${rangeNm}NM`, lx, ly + 3);
+
+    // Crisp White Ownship Silhouette
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 13);
+    ctx.lineTo(cx + 2.8, cy - 3);
+    ctx.lineTo(cx + 15, cy);
+    ctx.lineTo(cx + 15, cy + 3.2);
+    ctx.lineTo(cx + 2.8, cy + 2.8);
+    ctx.lineTo(cx + 2.2, cy + 10);
+    ctx.lineTo(cx + 6.5, cy + 12.5);
+    ctx.lineTo(cx - 6.5, cy + 12.5);
+    ctx.lineTo(cx - 2.2, cy + 10);
+    ctx.lineTo(cx - 2.8, cy + 2.8);
+    ctx.lineTo(cx - 15, cy + 3.2);
+    ctx.lineTo(cx - 15, cy);
+    ctx.lineTo(cx - 2.8, cy - 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }, [state.telemetry.latDeg, state.telemetry.lonDeg, world.terrain, world.navdata.airports, reports, rangeNm, showRadar, showMetars, showLightning]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
-      <div class="axis-card" style={{ padding: '8px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: '12px', fontWeight: 700, color: '#ffffff' }}>LIVE METAR / TAF (NOAA AWC)</span>
-        <span style={{ fontSize: '11px', color: 'var(--axis-cyan)', fontWeight: 700 }}>
-          {reports.length} STATIONS
-        </span>
+    <div style={{ position: 'relative', flex: 1, minHeight: 0, borderRadius: '8px', overflow: 'hidden', background: '#000000' }}>
+      <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+
+      {/* Top-Left North Compass Indicator (Exact 17_weather.png!) */}
+      <div
+        style={{
+          position: 'absolute',
+          top: '8px',
+          left: '10px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          color: '#ffffff',
+          fontSize: '12px',
+          fontWeight: 500,
+          textShadow: '0 1px 3px #000',
+          pointerEvents: 'none',
+        }}
+      >
+        <svg width="20" height="22" viewBox="0 0 26 28">
+          <polygon points="13,1 24,25 13,20 2,25" fill="#ffffff" stroke="#000000" stroke-width="2" />
+          <text x="13" y="18" text-anchor="middle" font-size="11" font-weight="800" fill="#000000">
+            N
+          </text>
+        </svg>
+        <span>North</span>
       </div>
 
-      {/* Station Selector Pills */}
-      {reports.length > 0 && (
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-          {reports.map((r) => {
-            const isSel = active?.icao === r.icao;
-            const c = catColor(r.flightCategory);
-            return (
-              <button
-                key={r.icao}
-                type="button"
-                class={`axis-pill-btn ${isSel ? 'selected' : ''}`}
-                style={{ padding: '5px 9px', fontSize: '11.5px', gap: '5px' }}
-                onClick={() => setSelectedIcao(r.icao)}
-              >
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: c }} />
-                <span>{r.icao}</span>
-              </button>
-            );
-          })}
+      {/* Subtle Top-Right Zoom / METAR / Menu Controls */}
+      <div style={{ position: 'absolute', top: '8px', right: '8px', display: 'flex', gap: '4px' }}>
+        <button
+          type="button"
+          class="axis-pill-btn"
+          style={{ height: '26px', padding: '0 8px', fontSize: '11.5px', background: 'rgba(18,20,24,0.75)' }}
+          onClick={() => setMetarDrawerOpen((v) => !v)}
+        >
+          METAR ({reports.length})
+        </button>
+        <button
+          type="button"
+          class="axis-pill-btn"
+          style={{ width: '26px', height: '26px', padding: 0, fontSize: '14px', background: 'rgba(18,20,24,0.75)' }}
+          onClick={() => setRangeNm((r) => Math.max(5, r / 2))}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          class="axis-pill-btn"
+          style={{ width: '26px', height: '26px', padding: 0, fontSize: '14px', background: 'rgba(18,20,24,0.75)' }}
+          onClick={() => setRangeNm((r) => Math.min(120, r * 2))}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="axis-pill-btn"
+          style={{ width: '26px', height: '26px', padding: 0, fontSize: '14px', background: 'rgba(18,20,24,0.75)' }}
+          onClick={() => setLocalMenuOpen(true)}
+          title="FIS-B Weather Menu"
+        >
+          ≡
+        </button>
+      </div>
+
+      {/* Exact 17_weather.png Bottom-Left Active-Layer Legend Pill */}
+      <button
+        type="button"
+        onClick={() => setLocalMenuOpen(true)}
+        style={{
+          position: 'absolute',
+          left: '8px',
+          bottom: '10px',
+          width: '38px',
+          padding: '8px 4px',
+          borderRadius: '12px',
+          background: 'rgba(26, 28, 33, 0.9)',
+          border: '1px solid #3a3f47',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '10px',
+          cursor: 'pointer',
+        }}
+        title="Active Weather Layers"
+      >
+        <svg width="22" height="18" viewBox="0 0 24 20">
+          <ellipse cx="12" cy="10" rx="9" ry="7" fill="#18d818" />
+          <ellipse cx="13" cy="10" rx="5.5" ry="4" fill="#ffe600" />
+          <ellipse cx="14" cy="10" rx="2.5" ry="2" fill="#ff3b30" />
+        </svg>
+        <svg width="20" height="18" viewBox="0 0 24 22">
+          <path d="M8 4v8M4 8h8M16 10v8M12 14h8" stroke="#ffe600" stroke-width="2" />
+        </svg>
+        <svg width="20" height="20" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" fill="#184e9e" stroke="#8ad4ff" stroke-width="1.5" />
+          <path d="M12 12 L12 6 M12 12 L17 12" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      {/* Expandable Live NOAA METAR / TAF Drawer */}
+      {metarDrawerOpen && activeMetar && (
+        <div
+          style={{
+            position: 'absolute',
+            left: '54px',
+            right: '8px',
+            bottom: '10px',
+            background: 'rgba(12, 14, 18, 0.96)',
+            border: '1.5px solid #2870e8',
+            borderRadius: '10px',
+            padding: '8px 10px',
+            maxHeight: '210px',
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+              {reports.slice(0, 6).map((r) => (
+                <button
+                  key={r.icao}
+                  type="button"
+                  class={`axis-pill-btn ${activeMetar.icao === r.icao ? 'selected' : ''}`}
+                  style={{ padding: '2px 7px', fontSize: '11px' }}
+                  onClick={() => setSelectedIcao(r.icao)}
+                >
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: catColor(r.flightCategory) }} />
+                  {r.icao}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              class="axis-pill-btn"
+              style={{ padding: '2px 7px', fontSize: '11px' }}
+              onClick={() => setMetarDrawerOpen(false)}
+            >
+              ✕
+            </button>
+          </div>
+          <div style={{ fontFamily: 'monospace', fontSize: '11.5px', color: '#dfe8f4', lineHeight: 1.35 }}>
+            {activeMetar.rawOb}
+          </div>
         </div>
       )}
 
-      {active ? (
-        <>
-          <div class="axis-card active" style={{ padding: '10px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <div style={{ fontSize: '18px', fontWeight: 800, color: '#ffffff' }}>{active.icao}</div>
-              <span
-                style={{
-                  background: catColor(active.flightCategory),
-                  color: active.flightCategory === 'VFR' ? '#000000' : '#ffffff',
-                  padding: '2px 10px',
-                  borderRadius: '4px',
-                  fontSize: '12px',
-                  fontWeight: 900,
-                }}
-              >
-                {active.flightCategory}
-              </span>
+      {/* Exact 18_weather_menu.png FIS-B Weather Menu Modal */}
+      {menuOpen && (
+        <div class="axis-right-modal-backdrop" onClick={closeMenu}>
+          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={closeMenu}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">FIS-B Weather Menu</span>
+              <span style={{ width: '26px' }} />
             </div>
 
-            {/* Decoded Weather Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginBottom: '8px' }}>
-              <div style={{ background: '#0a0c10', padding: '6px', borderRadius: '6px' }}>
-                <div style={{ fontSize: '9.5px', color: 'var(--axis-muted)' }}>WIND</div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
-                  {active.windSpdKt === 0
-                    ? 'CALM'
-                    : `${active.windDirDeg !== null ? String(active.windDirDeg).padStart(3, '0') : 'VRB'}°/${active.windSpdKt ?? '--'}KT`}
-                </div>
+            <div class="axis-menu-stack">
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row focused"
+                  style={{ opacity: 0.75 }}
+                  onClick={() => setAltitudeFt((a) => (a >= 18000 ? 1000 : a + 3000))}
+                >
+                  <span>Altitude</span>
+                  <span class="axis-menu-row-val">
+                    {altitudeFt}
+                    <span style={{ fontSize: '12px' }}>FT</span>
+                  </span>
+                </button>
               </div>
-              <div style={{ background: '#0a0c10', padding: '6px', borderRadius: '6px' }}>
-                <div style={{ fontSize: '9.5px', color: 'var(--axis-muted)' }}>VISIB</div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
-                  {active.visibSm ? `${active.visibSm} SM` : '--'}
-                </div>
-              </div>
-              <div style={{ background: '#0a0c10', padding: '6px', borderRadius: '6px' }}>
-                <div style={{ fontSize: '9.5px', color: 'var(--axis-muted)' }}>ALTIM</div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#00ffff' }}>
-                  {active.altimInHg ? `${active.altimInHg.toFixed(2)} IN` : '--'}
-                </div>
-              </div>
-              <div style={{ background: '#0a0c10', padding: '6px', borderRadius: '6px' }}>
-                <div style={{ fontSize: '9.5px', color: 'var(--axis-muted)' }}>TEMP / DEW</div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>
-                  {active.tempC !== null ? `${Math.round(active.tempC)}°` : '--'} /{' '}
-                  {active.dewpC !== null ? `${Math.round(active.dewpC)}°` : '--'}
-                </div>
-              </div>
-            </div>
 
-            <div
-              style={{
-                background: '#05070a',
-                border: '1px solid #2b313a',
-                borderRadius: '6px',
-                padding: '7px 9px',
-                fontFamily: 'monospace',
-                fontSize: '11.5px',
-                color: '#d8e4f2',
-                lineHeight: 1.4,
-              }}
-            >
-              {active.rawOb}
+              <div class="axis-menu-group">
+                <button type="button" class="axis-menu-row" onClick={() => setShowRadar((v) => !v)}>
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="24" height="20" viewBox="0 0 24 20">
+                      <ellipse cx="12" cy="10" rx="9" ry="7" fill="#18d818" />
+                      <ellipse cx="13" cy="10" rx="5.5" ry="4" fill="#ffe600" />
+                      <ellipse cx="14" cy="10" rx="2.5" ry="2" fill="#ff3b30" />
+                    </svg>
+                    <span>Radar</span>
+                  </span>
+                  <span class={`axis-toggle-pill ${showRadar ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowTurb((v) => !v)}>
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="24" height="22" viewBox="0 0 24 22">
+                      <path d="M4 18 L12 4 L20 18 M8 18 L12 10 L16 18" fill="none" stroke="#ffe600" stroke-width="2" />
+                    </svg>
+                    <span>Turbulence</span>
+                  </span>
+                  <span class={`axis-toggle-pill ${showTurb ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowIcing((v) => !v)}>
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="24" height="22" viewBox="0 0 24 22">
+                      <path d="M5 4v7a7 7 0 0 0 14 0V4M10 11v7M14 11v7" fill="none" stroke="#ff38e6" stroke-width="2" />
+                    </svg>
+                    <span>Icing</span>
+                  </span>
+                  <span class={`axis-toggle-pill ${showIcing ? 'on' : ''}`} />
+                </button>
+              </div>
+
+              <div class="axis-menu-group">
+                <button type="button" class="axis-menu-row" onClick={() => setShowMetars((v) => !v)}>
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="24" height="22" viewBox="0 0 24 22">
+                      <polygon points="5,4 19,4 5,18" fill="#ffffff" />
+                    </svg>
+                    <span>METARs</span>
+                  </span>
+                  <span class={`axis-toggle-pill ${showMetars ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowPireps((v) => !v)}>
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="24" height="22" viewBox="0 0 24 22">
+                      <rect x="4" y="4" width="9" height="9" fill="#2870e8" />
+                      <rect x="11" y="9" width="9" height="9" fill="#ffe600" />
+                    </svg>
+                    <span>PIREPs</span>
+                  </span>
+                  <span class={`axis-toggle-pill ${showPireps ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowLightning((v) => !v)}>
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="24" height="22" viewBox="0 0 24 22">
+                      <path d="M8 3v9M3.5 7.5h9M16 9v9M11.5 13.5h9" stroke="#ffe600" stroke-width="2" />
+                    </svg>
+                    <span>Lightning</span>
+                  </span>
+                  <span class={`axis-toggle-pill ${showLightning ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowWinds((v) => !v)}>
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" width="24" height="22" viewBox="0 0 24 22">
+                      <circle cx="9" cy="17" r="3" fill="#ffffff" />
+                      <path d="M9 14 V4 H18 M9 8 H15" fill="none" stroke="#ffffff" stroke-width="2" />
+                    </svg>
+                    <span>Winds Aloft</span>
+                  </span>
+                  <span class={`axis-toggle-pill ${showWinds ? 'on' : ''}`} />
+                </button>
+              </div>
             </div>
           </div>
-
-          {active.tafRaw && (
-            <div class="axis-card" style={{ padding: '9px 10px' }}>
-              <div class="axis-card-header">
-                <span>TERMINAL AERODROME FORECAST (TAF)</span>
-              </div>
-              <div
-                style={{
-                  background: '#05070a',
-                  border: '1px solid #2b313a',
-                  borderRadius: '6px',
-                  padding: '7px 9px',
-                  fontFamily: 'monospace',
-                  fontSize: '11px',
-                  color: '#c0d4ec',
-                  lineHeight: 1.4,
-                  whiteSpace: 'pre-wrap',
-                }}
-              >
-                {active.tafRaw}
-              </div>
-            </div>
-          )}
-        </>
-      ) : (
-        <div class="axis-card" style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>
-          Fetching live NOAA METAR / TAF observations for nearby ICAO airports...
         </div>
       )}
     </div>
@@ -159,11 +481,37 @@ export function WeatherAppView({ world }: { state: AxisState; world: WorldSnapsh
 }
 
 /**
- * Dedicated Garmin AXIS 360° ADS-B Traffic Scope with TargetTrend Velocity Vectors.
+ * Exact 15_traffic.png + 16_traffic_menu.png Garmin AXIS 360° ADS-B Traffic Scope.
  */
-export function TrafficAppView({ state, world }: { state: AxisState; world: WorldSnapshot }) {
-  const [rangeNm, setRangeNm] = useState<number>(12);
+export function TrafficAppView({
+  state,
+  world,
+  externalMenuOpen = false,
+  onExternalMenuClose,
+}: {
+  state: AxisState;
+  world: WorldSnapshot;
+  externalMenuOpen?: boolean;
+  onExternalMenuClose?: () => void;
+}) {
+  const [rangeNm, setRangeNm] = useState<number>(6);
+  const [altRange, setAltRange] = useState<'Normal' | 'Above' | 'Below' | 'Unrestricted'>('Normal');
+  const [motionMode, setMotionMode] = useState<'Off' | 'Absolute' | 'Relative'>('Off');
+  const [motionDurSec, setMotionDurSec] = useState<number>(60);
+  const [targetAltMode, setTargetAltMode] = useState<'Relative' | 'Absolute'>('Relative');
+  const [showFlightIds, setShowFlightIds] = useState<boolean>(false);
+  const [groupSimilar, setGroupSimilar] = useState<boolean>(false);
+  const [showActiveFpl, setShowActiveFpl] = useState<boolean>(true);
+  const [selectedIdx, setSelectedIdx] = useState<number>(-1);
+  const [localMenuOpen, setLocalMenuOpen] = useState<boolean>(false);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const menuOpen = localMenuOpen || externalMenuOpen;
+  const closeMenu = () => {
+    setLocalMenuOpen(false);
+    onExternalMenuClose?.();
+  };
+
   const targets = world.traffic ?? [];
 
   useEffect(() => {
@@ -183,82 +531,93 @@ export function TrafficAppView({ state, world }: { state: AxisState; world: Worl
     const w = rect.width;
     const h = rect.height;
     const cx = w * 0.5;
-    const cy = h * 0.52;
-    const outerR = Math.min(w, h) * 0.42;
+    const cy = h * 0.48;
+    const outerR = Math.min(w, h) * 0.445;
+    const innerR = outerR * (1 / 3);
     const pxPerNm = outerR / rangeNm;
     const hdgDeg = state.telemetry.headingTrueDeg;
 
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.fillStyle = '#04070d';
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, w, h);
 
-    // Inner & outer dashed Garmin traffic range rings
-    for (const frac of [0.5, 1.0]) {
-      ctx.strokeStyle = frac === 1 ? '#5e738c' : '#314054';
-      ctx.lineWidth = frac === 1 ? 1.5 : 1;
-      ctx.setLineDash(frac === 1 ? [] : [4, 4]);
-      ctx.beginPath();
-      ctx.arc(cx, cy, outerR * frac, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
+    // Outer solid crisp white ring (Exact 15_traffic.png!)
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+    ctx.stroke();
 
-    // 12 clock-position tick marks around outer ring
+    // Inner 12-dot ring (2.0NM when range=6.0NM — Exact 15_traffic.png!)
+    ctx.fillStyle = '#ffffff';
     for (let i = 0; i < 12; i++) {
       const a = (i * 30 - 90) * DEG2RAD;
-      ctx.strokeStyle = '#758aa6';
-      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * (outerR - 6), cy + Math.sin(a) * (outerR - 6));
-      ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
-      ctx.stroke();
+      ctx.arc(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR, 2.5, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Range labels
-    ctx.font = `700 10.5px ${FONT}`;
-    ctx.fillStyle = '#00ffff';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${rangeNm}NM`, cx - outerR + 6, cy - outerR + 14);
-    ctx.fillStyle = '#8fa3bc';
-    ctx.fillText(`${(rangeNm / 2).toFixed(rangeNm < 4 ? 1 : 0)}NM`, cx + 4, cy - outerR * 0.5 + 12);
+    // Cyan range labels at bottom-left (~225°) matching 15_traffic.png
+    const drawRangeTag = (rPx: number, valNm: number) => {
+      const ang = 135 * DEG2RAD;
+      const lx = cx + Math.cos(ang) * rPx;
+      const ly = cy + Math.sin(ang) * rPx;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(lx - 22, ly - 9, 44, 18);
+      ctx.font = `500 14px ${FONT}`;
+      ctx.fillStyle = '#00f0ff';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${valNm.toFixed(1)}NM`, lx, ly + 4);
+    };
+    drawRangeTag(outerR, rangeNm);
+    drawRangeTag(innerR, rangeNm / 3);
 
-    // Draw ADS-B traffic targets relative to ownship heading (Heading-Up scope!)
-    for (const tf of targets) {
-      if (tf.distNm > rangeNm * 1.15) continue;
+    // Draw ADS-B traffic targets (Exact 15_traffic.png hollow/filled white directional chevrons + +03/+18/+25 tags!)
+    targets.forEach((tf, idx) => {
+      if (tf.distNm > rangeNm * 1.15) return;
       const relBrgRad = (tf.brgDeg - hdgDeg) * DEG2RAD;
       const tx = cx + Math.sin(relBrgRad) * tf.distNm * pxPerNm;
       const ty = cy - Math.cos(relBrgRad) * tf.distNm * pxPerNm;
       const isTa = tf.threat === 'TA';
-      const col = isTa ? '#ffd000' : '#00e5ff';
+      const isSel = idx === selectedIdx;
+      const col = isTa ? '#ffd000' : '#ffffff';
 
-      // TargetTrend 60s velocity vector
-      const vecLen = Math.min(44, Math.max(12, (tf.gsKt / 60) * pxPerNm));
-      const relTrkRad = (tf.trackDeg - hdgDeg) * DEG2RAD;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(tx + Math.sin(relTrkRad) * vecLen, ty - Math.cos(relTrkRad) * vecLen);
-      ctx.stroke();
+      if (motionMode !== 'Off') {
+        const vecLen = Math.min(48, Math.max(12, ((tf.gsKt / 3600) * motionDurSec) * pxPerNm));
+        const relTrkRad = (tf.trackDeg - hdgDeg) * DEG2RAD;
+        ctx.strokeStyle = isTa ? '#ffd000' : '#00e5ff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx + Math.sin(relTrkRad) * vecLen, ty - Math.cos(relTrkRad) * vecLen);
+        ctx.stroke();
+      }
+
+      if (isSel) {
+        ctx.strokeStyle = '#00ffff';
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(tx - 14, ty - 14, 28, 28);
+      }
 
       ctx.save();
       ctx.translate(tx, ty);
       if (isTa) {
         ctx.fillStyle = '#ffd000';
         ctx.beginPath();
-        ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
         ctx.fill();
       } else {
+        const relTrkRad = (tf.trackDeg - hdgDeg) * DEG2RAD;
         ctx.rotate(relTrkRad);
-        ctx.fillStyle = tf.threat === 'PROXIMITY' ? '#00e5ff' : '#041a2b';
-        ctx.strokeStyle = '#00e5ff';
+        ctx.fillStyle = tf.threat === 'PROXIMITY' ? '#ffffff' : '#000000';
+        ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(0, -7);
-        ctx.lineTo(6, 6);
-        ctx.lineTo(0, 3);
-        ctx.lineTo(-6, 6);
+        ctx.moveTo(0, -9);
+        ctx.lineTo(7, 7);
+        ctx.lineTo(0, 3.5);
+        ctx.lineTo(-7, 7);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
@@ -268,114 +627,225 @@ export function TrafficAppView({ state, world }: { state: AxisState; world: Worl
       const sign = tf.relAltHundreds >= 0 ? '+' : '-';
       const absH = String(Math.abs(tf.relAltHundreds)).padStart(2, '0');
       const arrow = tf.vsFpm > 250 ? '↑' : tf.vsFpm < -250 ? '↓' : '';
-      ctx.font = `700 10.5px ${FONT}`;
+      const altText =
+        targetAltMode === 'Absolute'
+          ? `${String(Math.round(tf.altFt / 100)).padStart(3, '0')}${arrow}`
+          : `${sign}${absH}${arrow}`;
+      ctx.font = `500 17px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.fillStyle = col;
-      ctx.fillText(`${sign}${absH}${arrow}`, tx, ty - 11);
-      ctx.font = `600 9px ${FONT}`;
-      ctx.fillStyle = '#c8d6e8';
-      ctx.fillText(tf.callsign, tx, ty + 16);
-    }
+      ctx.fillText(altText, tx, ty - 14);
+      if (showFlightIds) {
+        ctx.font = `500 11px ${FONT}`;
+        ctx.fillStyle = '#cfd4dc';
+        ctx.fillText(tf.callsign, tx, ty + 20);
+      }
+    });
 
-    // Ownship symbol at center
+    // Crisp White Ownship Silhouette (Exact 15_traffic.png!)
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 11);
-    ctx.lineTo(cx + 2.5, cy - 3);
-    ctx.lineTo(cx + 11, cy);
-    ctx.lineTo(cx + 11, cy + 2.5);
-    ctx.lineTo(cx + 2.5, cy + 2.5);
-    ctx.lineTo(cx + 2, cy + 9);
-    ctx.lineTo(cx + 5, cy + 11);
-    ctx.lineTo(cx - 5, cy + 11);
-    ctx.lineTo(cx - 2, cy + 9);
-    ctx.lineTo(cx - 2.5, cy + 2.5);
-    ctx.lineTo(cx - 11, cy + 2.5);
-    ctx.lineTo(cx - 11, cy);
-    ctx.lineTo(cx - 2.5, cy - 3);
+    ctx.moveTo(cx, cy - 13);
+    ctx.lineTo(cx + 2.8, cy - 3);
+    ctx.lineTo(cx + 15, cy);
+    ctx.lineTo(cx + 15, cy + 3.2);
+    ctx.lineTo(cx + 2.8, cy + 2.8);
+    ctx.lineTo(cx + 2.2, cy + 10);
+    ctx.lineTo(cx + 6.5, cy + 12.5);
+    ctx.lineTo(cx - 6.5, cy + 12.5);
+    ctx.lineTo(cx - 2.2, cy + 10);
+    ctx.lineTo(cx - 2.8, cy + 2.8);
+    ctx.lineTo(cx - 15, cy + 3.2);
+    ctx.lineTo(cx - 15, cy);
+    ctx.lineTo(cx - 2.8, cy - 3);
     ctx.closePath();
     ctx.fill();
+
     ctx.restore();
-  }, [state, targets, rangeNm]);
+  }, [state.telemetry.headingTrueDeg, targets, rangeNm, motionMode, motionDurSec, targetAltMode, showFlightIds, selectedIdx]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-        <span style={{ fontSize: '12px', fontWeight: 700, color: '#ffffff' }}>
-          ADS-B TRAFFIC ({targets.length} TARGETS)
-        </span>
-        <div style={{ display: 'flex', gap: '5px' }}>
-          {[2, 6, 12, 24].map((r) => (
-            <button
-              key={r}
-              type="button"
-              class={`axis-pill-btn ${rangeNm === r ? 'selected' : ''}`}
-              style={{ padding: '4px 8px', fontSize: '11px' }}
-              onClick={() => setRangeNm(r)}
-            >
-              {r}NM
-            </button>
-          ))}
-        </div>
-      </div>
-
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#000000' }}>
+      {/* Exact 15_traffic.png Top Status Strip (Motion | Altitude Range | ADS-B | Cyan Next Target Key) */}
       <div
         style={{
-          flex: 1,
-          minHeight: '210px',
-          borderRadius: '8px',
-          overflow: 'hidden',
-          border: '1px solid #2b3442',
-          background: '#04070d',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '4px 10px 2px',
+          gap: '8px',
+          flexShrink: 0,
+        }}
+      >
+        <div
+          style={{ display: 'flex', gap: '36px', alignItems: 'flex-start', cursor: 'pointer' }}
+          onClick={() => setLocalMenuOpen(true)}
+        >
+          <div style={{ lineHeight: 1.15 }}>
+            <div style={{ fontSize: '13px', color: '#9ea5b0' }}>Motion</div>
+            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>{motionMode}</div>
+          </div>
+          <div style={{ lineHeight: 1.15 }}>
+            <div style={{ fontSize: '13px', color: '#9ea5b0' }}>Altitude Range</div>
+            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>{altRange}</div>
+          </div>
+          <div style={{ lineHeight: 1.15 }}>
+            <div style={{ fontSize: '13px', color: '#9ea5b0' }}>ADS-B</div>
+            <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>On</div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="axis-pill-btn cyan-outline"
+          style={{
+            width: '100px',
+            height: '54px',
+            flexDirection: 'column',
+            gap: '2px',
+            padding: '4px',
+            color: '#ffffff',
+            background: 'linear-gradient(180deg, #272b31 0%, #16181c 100%)',
+          }}
+          onClick={() => {
+            if (targets.length > 0) setSelectedIdx((i) => (i + 1) % targets.length);
+          }}
+        >
+          <svg width="24" height="20" viewBox="0 0 24 20">
+            <polygon points="3,5 17,9 9,17 8,10" fill="none" stroke="#ffffff" stroke-width="1.6" />
+            <path d="M16 17V9M13.5 11.5L16 9l2.5 2.5" fill="none" stroke="#00ff88" stroke-width="2" />
+          </svg>
+          <span style={{ fontSize: '14px', fontWeight: 500 }}>Next Target</span>
+        </button>
+      </div>
+
+      {/* Pure Black 360° Traffic Scope */}
+      <div
+        style={{ flex: 1, minHeight: 0, position: 'relative' }}
+        onWheel={(e) => {
+          e.preventDefault();
+          const steps = [2, 6, 12, 24];
+          const cur = steps.indexOf(rangeNm);
+          const next = Math.max(0, Math.min(steps.length - 1, (cur < 0 ? 1 : cur) + (e.deltaY > 0 ? 1 : -1)));
+          setRangeNm(steps[next]);
         }}
       >
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
       </div>
 
-      <div style={{ maxHeight: '110px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        {targets.slice(0, 5).map((tf) => (
-          <div
-            key={tf.id}
-            class="axis-card"
-            style={{
-              padding: '5px 9px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: '11.5px',
-              borderColor: tf.threat === 'TA' ? '#ffd000' : undefined,
-            }}
-          >
-            <strong style={{ color: tf.threat === 'TA' ? '#ffd000' : '#00e5ff' }}>{tf.callsign}</strong>
-            <span>{tf.distNm.toFixed(1)} NM · {String(tf.brgDeg).padStart(3, '0')}°</span>
-            <span>{tf.altFt} FT ({tf.relAltHundreds >= 0 ? '+' : ''}{tf.relAltHundreds * 100})</span>
-            <span>{tf.gsKt} KT</span>
+      {/* Exact 16_traffic_menu.png Traffic Menu Modal */}
+      {menuOpen && (
+        <div class="axis-right-modal-backdrop" onClick={closeMenu}>
+          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={closeMenu}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Traffic Menu</span>
+              <span style={{ width: '26px' }} />
+            </div>
+
+            <div class="axis-menu-stack" style={{ gap: '8px' }}>
+              <div style={{ fontSize: '12.5px', color: '#cfd4dc', paddingLeft: '6px', marginBottom: '-4px' }}>Targets</div>
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row focused"
+                  onClick={() => {
+                    const order = ['Normal', 'Above', 'Below', 'Unrestricted'] as const;
+                    setAltRange(order[(order.indexOf(altRange) + 1) % order.length]);
+                  }}
+                >
+                  <span>Altitude Range</span>
+                  <span class="axis-menu-row-val">{altRange}</span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    const order = ['Off', 'Absolute', 'Relative'] as const;
+                    setMotionMode(order[(order.indexOf(motionMode) + 1) % order.length]);
+                  }}
+                >
+                  <span>Motion Vector</span>
+                  <span class="axis-menu-row-val">{motionMode}</span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => setMotionDurSec((d) => (d === 30 ? 60 : d === 60 ? 120 : 30))}
+                >
+                  <span>Motion Vector Duration</span>
+                  <span class="axis-menu-row-val">
+                    {motionDurSec}
+                    <span style={{ fontSize: '12px' }}>SEC</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => setTargetAltMode((m) => (m === 'Relative' ? 'Absolute' : 'Relative'))}
+                >
+                  <span>Target Altitude</span>
+                  <span class="axis-menu-row-val">{targetAltMode}</span>
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowFlightIds((v) => !v)}>
+                  <span>Flight IDs</span>
+                  <span class={`axis-toggle-pill ${showFlightIds ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setGroupSimilar((v) => !v)}>
+                  <span>Group Similar Targets</span>
+                  <span class={`axis-toggle-pill ${groupSimilar ? 'on' : ''}`} />
+                </button>
+              </div>
+
+              <div style={{ fontSize: '12.5px', color: '#cfd4dc', paddingLeft: '6px', marginBottom: '-4px' }}>Map</div>
+              <div class="axis-menu-group">
+                <button type="button" class="axis-menu-row" onClick={() => setShowActiveFpl((v) => !v)}>
+                  <span>Active Flight Plan</span>
+                  <span class={`axis-toggle-pill ${showActiveFpl ? 'on' : ''}`} />
+                </button>
+              </div>
+            </div>
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
 
 /**
- * Garmin AXIS Emergency & Smart Glide™ App.
+ * Exact 24_emer_screen.png Garmin AXIS Emergency & Smart Glide™ Right-Pane Modal.
  */
 export function EmerSmartGlideView({
   state,
   world,
   onCommand,
+  onClose,
 }: {
   state: AxisState;
   world: WorldSnapshot;
   onCommand: (cmd: DisplayCommand) => void;
+  onClose?: () => void;
 }) {
+  const [candIdx, setCandIdx] = useState<number>(0);
   const t = state.telemetry;
   const vg = state.airframe.vSpeeds.vg;
   const sg = state.smartGlide;
 
   // Evaluate nearby airports by wind-adjusted glide range
-  const bestCandidate = useMemo(() => {
+  const candidates = useMemo(() => {
     const glideRatio = 9.0;
-    let best: { apt: WorldAirport; distNm: number; brgDeg: number; marginFt: number; reachable: boolean; score: number } | null = null;
+    const list: Array<{
+      apt: WorldAirport;
+      distNm: number;
+      brgDeg: number;
+      marginFt: number;
+      reachable: boolean;
+      score: number;
+    }> = [];
     for (const apt of world.navdata.airports) {
       if (apt.type === 'heliport') continue;
       const dLat = (apt.lat - t.latDeg) * 60;
@@ -388,134 +858,324 @@ export function EmerSmartGlideView({
       const altAbove = t.indicatedAltFt - (apt.elevFt || 0);
       const marginFt = Math.round(altAbove - (distNm * NM_TO_FT) / effRatio);
       const reachable = marginFt >= 300;
-      const score = (reachable ? 5000 : 0) + marginFt * 0.5 + Math.min(400, (apt.longestRunwayFt || 2000) / 15) - distNm * 60;
-      if (!best || score > best.score) {
-        best = { apt, distNm: Number(distNm.toFixed(1)), brgDeg: Math.round(brgDeg), marginFt, reachable, score };
-      }
+      const score =
+        (reachable ? 5000 : 0) +
+        marginFt * 0.5 +
+        Math.min(400, (apt.longestRunwayFt || 2000) / 15) -
+        distNm * 60;
+      list.push({
+        apt,
+        distNm: Number(distNm.toFixed(1)),
+        brgDeg: Math.round(brgDeg),
+        marginFt,
+        reachable,
+        score,
+      });
     }
-    return best;
+    list.sort((a, b) => b.score - a.score);
+    return list.slice(0, 8);
   }, [world.navdata.airports, t.latDeg, t.lonDeg, t.indicatedAltFt, t.windDirTrueDeg, t.windSpeedKt, vg]);
 
+  const bestCandidate = candidates[candIdx % Math.max(1, candidates.length)] ?? null;
+  const targetFreq = bestCandidate ? (bestCandidate.apt.towerMhz ?? bestCandidate.apt.ctafMhz) : null;
+  const aglFt = Math.max(0, Math.round(t.radarAltFt));
+  const brgRad = ((bestCandidate?.brgDeg ?? 30) - 90) * DEG2RAD;
+  const lineX2 = 135 + Math.cos(brgRad) * 150;
+  const lineY2 = 112 + Math.sin(brgRad) * 150;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
+    <div class="axis-right-modal-backdrop top-aligned" onClick={() => onClose?.()}>
       <div
-        class="axis-card"
-        style={{
-          borderColor: sg.active ? '#ff2df7' : '#ff3b30',
-          background: sg.active ? 'rgba(54, 10, 56, 0.85)' : 'rgba(42, 10, 12, 0.85)',
-          padding: '12px',
-        }}
+        class="axis-trainer-modal"
+        style={{ width: '496px', padding: '12px 16px 16px' }}
+        onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-          <span style={{ fontSize: '15px', fontWeight: 900, color: '#ffffff' }}>
-            {sg.active ? 'SMART GLIDE™ ACTIVE' : 'GARMIN SMART GLIDE™'}
-          </span>
-          <span style={{ fontSize: '12px', fontWeight: 800, color: '#00ffff' }}>Vg {vg} KT</span>
+        <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
+          <button type="button" class="axis-modal-back-btn" onClick={() => onClose?.()}>
+            <svg width="24" height="20" viewBox="0 0 24 20">
+              <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+            </svg>
+          </button>
+          <span class="axis-modal-title">Emergency</span>
+          <svg width="22" height="18" viewBox="0 0 24 18" style={{ color: '#dfe4ec' }}>
+            <line x1="2" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <line x1="2" y1="9" x2="22" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <line x1="2" y1="15" x2="22" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
         </div>
 
-        {sg.active ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ fontSize: '18px', fontWeight: 900, color: '#ff8cff' }}>
-              D→ {sg.targetIdent} · {sg.targetName}
-            </div>
-            <div style={{ fontSize: '12px', color: '#e4e8ee' }}>
-              AFCS coupled to <strong>GPS + IAS {sg.bestGlideKt} KT</strong> · CTAF{' '}
-              <strong>{sg.ctafMhz ? sg.ctafMhz.toFixed(3) : '---'}</strong> loaded to COM1 STBY
-            </div>
+        {/* Main 2-Column Body: Left 3 Action Keys | Right Nearest Airport + Glide Map + Position/AGL */}
+        <div style={{ display: 'grid', gridTemplateColumns: '124px 1fr', gap: '12px' }}>
+          {/* Left Column: Smart Glide / Activate 180° Turn / Level Mode */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <button
               type="button"
-              class="axis-pill-btn danger"
-              style={{ padding: '10px', fontWeight: 800 }}
-              onClick={() => onCommand({ type: 'SMART_GLIDE_DEACTIVATE' })}
-            >
-              Deactivate Smart Glide
-            </button>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {bestCandidate ? (
-              <div style={{ fontSize: '12.5px', color: '#e4e8ee' }}>
-                Optimal Airport: <strong style={{ color: '#00ffff' }}>{bestCandidate.apt.ident}</strong> (
-                {bestCandidate.apt.name}) · {bestCandidate.distNm} NM · BRG{' '}
-                {String(bestCandidate.brgDeg).padStart(3, '0')}° · Est Margin{' '}
-                <strong style={{ color: bestCandidate.reachable ? '#27db27' : '#ffd000' }}>
-                  {bestCandidate.marginFt >= 0 ? '+' : ''}
-                  {bestCandidate.marginFt} FT
-                </strong>
-              </div>
-            ) : (
-              <div style={{ fontSize: '12px', color: 'var(--axis-muted)' }}>Loading nearby airport database...</div>
-            )}
-
-            <button
-              type="button"
-              class="axis-pill-btn selected"
+              class={`axis-pill-btn ${sg.active ? 'selected' : 'cyan-outline'}`}
               style={{
-                padding: '12px',
-                fontSize: '15px',
-                fontWeight: 900,
-                background: 'linear-gradient(180deg, #d91e88 0%, #8c0f56 100%)',
-                borderColor: '#ff7aff',
+                height: '66px',
+                flexDirection: 'column',
+                gap: '3px',
+                padding: '6px',
+                background: sg.active
+                  ? 'linear-gradient(180deg, #b81a7a 0%, #6d0d49 100%)'
+                  : 'linear-gradient(180deg, #272b31 0%, #16181c 100%)',
+                color: '#ffffff',
               }}
-              disabled={!bestCandidate}
               onClick={() => {
-                if (!bestCandidate) return;
-                onCommand({
-                  type: 'SMART_GLIDE_ACTIVATE',
-                  airport: {
-                    ident: bestCandidate.apt.ident,
-                    name: bestCandidate.apt.name,
-                    lat: bestCandidate.apt.lat,
-                    lon: bestCandidate.apt.lon,
-                    elevFt: bestCandidate.apt.elevFt,
-                    ctafMhz: bestCandidate.apt.towerMhz ?? bestCandidate.apt.ctafMhz,
-                    distNm: bestCandidate.distNm,
-                    brgDeg: bestCandidate.brgDeg,
-                    marginFt: bestCandidate.marginFt,
-                  },
-                });
+                if (sg.active) {
+                  onCommand({ type: 'SMART_GLIDE_DEACTIVATE' });
+                } else if (bestCandidate) {
+                  onCommand({
+                    type: 'SMART_GLIDE_ACTIVATE',
+                    airport: {
+                      ident: bestCandidate.apt.ident,
+                      name: bestCandidate.apt.name,
+                      lat: bestCandidate.apt.lat,
+                      lon: bestCandidate.apt.lon,
+                      elevFt: bestCandidate.apt.elevFt,
+                      ctafMhz: targetFreq,
+                      distNm: bestCandidate.distNm,
+                      brgDeg: bestCandidate.brgDeg,
+                      marginFt: bestCandidate.marginFt,
+                    },
+                  });
+                }
               }}
             >
-              ACTIVATE SMART GLIDE™ → {bestCandidate?.apt.ident ?? '---'}
+              <svg width="28" height="18" viewBox="0 0 32 20">
+                <path d="M5 10 L18 7 L28 11 L16 12 Z" fill="#9ea5b0" />
+                <path d="M4 15 Q16 17 28 14" fill="none" stroke="#62b4ff" stroke-width="1.6" />
+              </svg>
+              <span style={{ fontSize: '14px', fontWeight: 500, color: sg.active ? '#ffffff' : '#9ea5b0' }}>
+                {sg.active ? 'Glide Active' : 'Smart Glide'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="axis-pill-btn"
+              style={{
+                height: '66px',
+                flexDirection: 'column',
+                gap: '0px',
+                padding: '6px',
+                fontSize: '16px',
+                fontWeight: 500,
+                lineHeight: 1.15,
+              }}
+              onClick={() => {
+                const recip = Math.round((t.headingMagDeg + 180) % 360) || 360;
+                onCommand({ type: 'BUG_SET_HDG', headingDeg: recip });
+                onCommand({ type: 'AFCS_SELECT_LATERAL', mode: 'HDG' });
+              }}
+            >
+              <span>Activate</span>
+              <span>180° Turn</span>
+            </button>
+
+            <button
+              type="button"
+              class="axis-pill-btn"
+              style={{ height: '66px', fontSize: '16px', fontWeight: 500 }}
+              onClick={() => onCommand({ type: 'AFCS_PRESS_LVL' })}
+            >
+              Level Mode
             </button>
           </div>
-        )}
-      </div>
 
-      {/* 1-Tap Emergency Radio, Squawk & Level Actions */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-        <button
-          type="button"
-          class="axis-pill-btn danger"
-          style={{ padding: '12px', fontSize: '13.5px', fontWeight: 800 }}
-          onClick={() => {
-            onCommand({ type: 'XPDR_SET_CODE', code: 7700 });
-            onCommand({ type: 'XPDR_SET_MODE', mode: 'ALT' });
+          {/* Right Column: Nearest Airport + Olive-Green Glide Map + Current Position / AGL */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+              <div style={{ lineHeight: 1.15 }}>
+                <div style={{ fontSize: '12px', color: '#cfd4dc' }}>Nearest Airport</div>
+                <div style={{ fontSize: '19px', fontWeight: 500, color: '#ffffff' }}>
+                  {bestCandidate?.apt.ident ?? '----'}
+                </div>
+              </div>
+              <span
+                style={{
+                  width: '16px',
+                  height: '16px',
+                  borderRadius: '50%',
+                  background: bestCandidate?.apt.towered ? '#2986ff' : '#c8429e',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginLeft: 'auto',
+                }}
+              >
+                <span style={{ width: '9px', height: '2px', background: '#ffffff' }} />
+              </span>
+              <button
+                type="button"
+                class="axis-pill-btn"
+                style={{
+                  width: '104px',
+                  height: '52px',
+                  flexDirection: 'column',
+                  gap: '0px',
+                  fontSize: '15px',
+                  fontWeight: 500,
+                  color: '#9ea5b0',
+                  lineHeight: 1.12,
+                }}
+                onClick={() => setCandIdx((i) => i + 1)}
+              >
+                <span>Change</span>
+                <span>Airport</span>
+              </button>
+            </div>
+
+            {/* Olive-Green Garmin Smart Glide Mini-Map (Exact 24_emer_screen.png!) */}
+            <div
+              style={{
+                position: 'relative',
+                height: '274px',
+                borderRadius: '8px',
+                overflow: 'hidden',
+                background: '#486b24',
+                border: '1px solid #2e401a',
+              }}
+            >
+              <svg width="100%" height="100%" viewBox="0 0 270 224" preserveAspectRatio="xMidYMid slice">
+                {/* Dashed bearing line to nearest airport */}
+                <line
+                  x1="135"
+                  y1="112"
+                  x2={lineX2}
+                  y2={lineY2}
+                  stroke="#ffffff"
+                  stroke-width="2.2"
+                  stroke-dasharray="7 5"
+                />
+                {/* Glide range circle */}
+                <circle cx="135" cy="112" r="58" fill="none" stroke="#ffffff" stroke-width="2" />
+                <circle cx="135" cy="112" r="59.5" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="1.2" />
+
+                {/* Ownship silhouette */}
+                <g transform="translate(135, 112)">
+                  <path
+                    d="M0,-12 L2.5,-3 L14,0 L14,3 L2.5,2.5 L2,9 L6,11.5 L-6,11.5 L-2,9 L-2.5,2.5 L-14,3 L-14,0 L-2.5,-3 Z"
+                    fill="#ffffff"
+                    stroke="#000000"
+                    stroke-width="1.2"
+                  />
+                </g>
+
+                {/* Auto 250FT range pill */}
+                <rect x="70" y="132" width="48" height="32" rx="4" fill="rgba(16, 18, 22, 0.88)" />
+                <text x="94" y="145" text-anchor="middle" fill="#cfd4dc" font-size="11.5" font-weight="500">
+                  Auto
+                </text>
+                <text x="94" y="159" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="600">
+                  {Math.max(250, Math.round(aglFt / 50) * 50)}FT
+                </text>
+
+                {/* Top-Left North Arrow */}
+                <polygon points="22,8 33,34 22,28 11,34" fill="#ffffff" stroke="#000000" stroke-width="2" />
+                <text x="22" y="25" text-anchor="middle" fill="#000000" font-size="11" font-weight="800">
+                  N
+                </text>
+              </svg>
+
+              {/* Bottom-left dark cursor button */}
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '8px',
+                  bottom: '8px',
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '7px',
+                  background: 'rgba(18, 20, 24, 0.84)',
+                  border: '1px solid #3c424b',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 20 20">
+                  <polygon points="3,10 17,3 11,17 9,11" fill="none" stroke="#cfd4dc" stroke-width="1.7" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Current Position + AGL Row */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', lineHeight: 1.18 }}>
+              <div>
+                <div style={{ fontSize: '12px', color: '#cfd4dc' }}>Current Position</div>
+                <div style={{ fontSize: '16px', color: '#ffffff', fontWeight: 500 }}>
+                  {bestCandidate ? `${bestCandidate.distNm.toFixed(1)}` : '--.-'}
+                  <span style={{ fontSize: '11px', color: '#cfd4dc' }}>NM</span> from{' '}
+                  {bestCandidate?.apt.ident ?? '----'}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '12px', color: '#cfd4dc' }}>AGL</div>
+                <div style={{ fontSize: '16px', color: '#ffffff', fontWeight: 500 }}>
+                  {aglFt}
+                  <span style={{ fontSize: '11px', color: '#cfd4dc' }}>FT</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Divider + 3 Quick Emergency Buttons (EMER COM 121.500 | CTAF | Transponder 7700) */}
+        <div
+          style={{
+            borderTop: '1px solid #30343c',
+            marginTop: '12px',
+            paddingTop: '10px',
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr 1fr',
+            gap: '10px',
           }}
         >
-          SQUAWK 7700 (EMER)
-        </button>
+          <button
+            type="button"
+            class="axis-pill-btn"
+            style={{ height: '58px', flexDirection: 'column', gap: '1px', padding: '4px' }}
+            onClick={() => {
+              onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: 121500 });
+              onCommand({ type: 'COM_SWAP', radio: 1 });
+            }}
+          >
+            <span style={{ fontSize: '12.5px', color: '#cfd4dc', fontWeight: 500 }}>EMER COM</span>
+            <span style={{ fontSize: '18px', fontWeight: 500 }}>121.500</span>
+          </button>
 
-        <button
-          type="button"
-          class="axis-pill-btn danger"
-          style={{ padding: '12px', fontSize: '13.5px', fontWeight: 800 }}
-          onClick={() => {
-            onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: 121500 });
-            onCommand({ type: 'COM_SWAP', radio: 1 });
-          }}
-        >
-          TUNE 121.500 GUARD
-        </button>
+          <button
+            type="button"
+            class="axis-pill-btn"
+            style={{ height: '58px', flexDirection: 'column', gap: '1px', padding: '4px' }}
+            onClick={() => {
+              if (targetFreq) {
+                onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(targetFreq * 1000) });
+              }
+            }}
+          >
+            <span style={{ fontSize: '12.5px', color: '#cfd4dc', fontWeight: 500 }}>
+              {bestCandidate?.apt.ident ?? 'APT'} {bestCandidate?.apt.towerMhz ? 'TWR' : 'CTAF'}
+            </span>
+            <span style={{ fontSize: '18px', fontWeight: 500 }}>
+              {targetFreq ? targetFreq.toFixed(3) : '122.900'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          class="axis-pill-btn selected"
-          style={{ padding: '12px', fontSize: '13.5px', fontWeight: 800, gridColumn: 'span 2' }}
-          onClick={() => onCommand({ type: 'AFCS_PRESS_LVL' })}
-        >
-          BLUE LVL — WINGS LEVEL &amp; 0 FPM RECOVERY
-        </button>
+          <button
+            type="button"
+            class="axis-pill-btn"
+            style={{ height: '58px', flexDirection: 'column', gap: '1px', padding: '4px' }}
+            onClick={() => {
+              onCommand({ type: 'XPDR_SET_CODE', code: 7700 });
+              onCommand({ type: 'XPDR_SET_MODE', mode: 'ALT' });
+            }}
+          >
+            <span style={{ fontSize: '12.5px', color: '#cfd4dc', fontWeight: 500 }}>Transponder</span>
+            <span style={{ fontSize: '18px', fontWeight: 500 }}>7700</span>
+          </button>
+        </div>
       </div>
     </div>
   );
