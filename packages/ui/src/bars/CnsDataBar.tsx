@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, DisplayId, TransponderMode } from '@axis/protocol';
 import type { ConnectionStatus } from '../transport/wsClient.js';
+import type { WorldSnapshot } from '../world/worldDataStore.js';
 
 export interface CnsDataBarProps {
   state: AxisState;
@@ -8,7 +9,23 @@ export interface CnsDataBarProps {
   connectionStatus: ConnectionStatus;
   latencyMs: number | null;
   onCommand: (cmd: DisplayCommand) => void;
+  world?: WorldSnapshot;
   auditScreen?: string | null;
+}
+
+function lookupComStation(khz: number, world?: WorldSnapshot): string | null {
+  if (khz === 121500) return 'GUARD EMER';
+  if (khz === 122800 || khz === 122950) return 'UNICOM';
+  const mhz = khz / 1000;
+  const airports = world?.navdata?.airports;
+  if (airports && airports.length > 0) {
+    for (const apt of airports) {
+      if (apt.atisMhz !== null && Math.abs(apt.atisMhz - mhz) < 0.004) return `${apt.ident} ATIS`;
+      if (apt.towerMhz !== null && Math.abs(apt.towerMhz - mhz) < 0.004) return `${apt.ident} TWR`;
+      if (apt.ctafMhz !== null && Math.abs(apt.ctafMhz - mhz) < 0.004) return `${apt.ident} CTAF`;
+    }
+  }
+  return null;
 }
 
 type TuneModal =
@@ -36,6 +53,7 @@ export function CnsDataBar({
   connectionStatus,
   latencyMs,
   onCommand,
+  world,
   auditScreen = null,
 }: CnsDataBarProps) {
   const [modal, setModal] = useState<TuneModal>(() =>
@@ -168,6 +186,9 @@ export function CnsDataBar({
               {r.com1Tx && <span style={{ color: '#00ff00', fontWeight: 700 }}>TX</span>}
             </div>
             <div class="axis-freq-big white">{formatComMhz(r.com1ActiveKhz)}</div>
+            {lookupComStation(r.com1ActiveKhz, world) && (
+              <div class="axis-key-station">{lookupComStation(r.com1ActiveKhz, world)}</div>
+            )}
           </button>
 
           <div class="axis-com1-divider" />
@@ -182,10 +203,13 @@ export function CnsDataBar({
               <span>STANDBY</span>
             </div>
             <div class="axis-freq-big cyan">{formatComMhz(r.com1StandbyKhz)}</div>
+            {lookupComStation(r.com1StandbyKhz, world) && (
+              <div class="axis-key-station">{lookupComStation(r.com1StandbyKhz, world)}</div>
+            )}
           </button>
         </div>
 
-        {/* 3. NAV 1 Pill */}
+        {/* 3. NAV 1 Pill (Highlights cobalt-blue with cyan standby badge when NAV 1 Standby modal is open — exact 28_baro_touch.png!) */}
         <button
           type="button"
           class={`axis-top-key axis-nav-key ${nav1Open ? 'axis-blue-active-pill' : ''}`}
@@ -199,7 +223,24 @@ export function CnsDataBar({
           <div class="axis-key-subrow">
             <span>NAV 1</span>
           </div>
-          <div class="axis-freq-big white">{formatNavMhz(r.nav1ActiveKhz)}</div>
+          <div class="axis-freq-big white" style={nav1Open ? { fontSize: '20px', lineHeight: 0.98 } : undefined}>
+            {formatNavMhz(r.nav1ActiveKhz)}
+          </div>
+          {nav1Open && (
+            <div
+              style={{
+                background: '#00ffff',
+                color: '#000000',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                padding: '0 6px',
+                borderRadius: '2px',
+                lineHeight: 1.08,
+              }}
+            >
+              {formatNavMhz(r.nav1StandbyKhz)}
+            </div>
+          )}
         </button>
 
         {/* 4. Center Configurable Data Bar (Tap left/right cells to cycle Pilot's Guide Table 2 fields!) */}
@@ -288,7 +329,7 @@ export function CnsDataBar({
           </div>
         </div>
 
-        {/* 5. Joined Transponder | IDENT Pill (Exact 01_full_pfd.png Layout!) */}
+        {/* 5. Joined Transponder | IDENT Pill (Exact 11_map.png + Transponder_Controls Layout!) */}
         <div class="axis-xpdr-pair">
           <button
             type="button"
@@ -296,18 +337,43 @@ export function CnsDataBar({
             onClick={() => openModal({ kind: 'XPDR' })}
             title="Tap to open Transponder Control"
           >
-            <span
-              class="axis-xpdr-code"
-              style={{ color: r.xpdrMode === 'ALT' || r.xpdrMode === 'ON' ? '#00ff00' : '#ffffff' }}
-            >
-              {String(r.xpdrCode).padStart(4, '0')}
-            </span>
-            <span
-              class="axis-xpdr-mode"
-              style={{ color: r.xpdrMode === 'ALT' || r.xpdrMode === 'ON' ? '#00ff00' : '#d0d5dd' }}
-            >
-              {r.xpdrMode}
-            </span>
+            <div class="axis-xpdr-toprow">
+              <span />
+              {(r.xpdrMode === 'ALT' || r.xpdrMode === 'ON') && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '13px',
+                    height: '13px',
+                    borderRadius: '50%',
+                    border: '1.2px solid #28e028',
+                    color: '#28e028',
+                    fontSize: '9px',
+                    fontWeight: 800,
+                    lineHeight: 1,
+                  }}
+                  title="Transponder Active Reply"
+                >
+                  R
+                </span>
+              )}
+            </div>
+            <div class="axis-xpdr-botrow">
+              <span
+                class="axis-xpdr-code"
+                style={{ color: r.xpdrMode === 'ALT' || r.xpdrMode === 'ON' ? '#28e028' : '#ffffff' }}
+              >
+                {String(r.xpdrCode).padStart(4, '0')}
+              </span>
+              <span
+                class="axis-xpdr-mode"
+                style={{ color: r.xpdrMode === 'ALT' || r.xpdrMode === 'ON' ? '#28e028' : '#d0d5dd' }}
+              >
+                {r.xpdrMode}
+              </span>
+            </div>
           </button>
           <div class="axis-com1-divider" />
           <button
@@ -322,7 +388,7 @@ export function CnsDataBar({
         </div>
 
         {/* 6. COM 2 Active | Standby Joined Pill */}
-        <div class="axis-com1-pair" style={{ minWidth: '216px' }}>
+        <div class="axis-com1-pair">
           <button
             type="button"
             class="axis-com1-half"
@@ -334,6 +400,9 @@ export function CnsDataBar({
               {r.com2Tx && <span style={{ color: '#00ff00', fontWeight: 700 }}>TX</span>}
             </div>
             <div class="axis-freq-big white">{formatComMhz(r.com2ActiveKhz)}</div>
+            {lookupComStation(r.com2ActiveKhz, world) && (
+              <div class="axis-key-station">{lookupComStation(r.com2ActiveKhz, world)}</div>
+            )}
           </button>
 
           <div class="axis-com1-divider" />
@@ -348,10 +417,13 @@ export function CnsDataBar({
               <span>STANDBY</span>
             </div>
             <div class="axis-freq-big cyan">{formatComMhz(r.com2StandbyKhz)}</div>
+            {lookupComStation(r.com2StandbyKhz, world) && (
+              <div class="axis-key-station">{lookupComStation(r.com2StandbyKhz, world)}</div>
+            )}
           </button>
         </div>
 
-        {/* 7. Split / Full Toggle Key (Exact Split-Pane vs Expand Icons!) */}
+        {/* 7. Split / Full Toggle Key (Exact 11_map.png & 01_full_pfd.png Icons!) */}
         <button
           type="button"
           class="axis-top-key axis-split-key"
@@ -359,22 +431,22 @@ export function CnsDataBar({
           title="Toggle Split / Full Screen"
         >
           {disp.splitScreen ? (
-            <svg width="30" height="27" viewBox="0 0 24 22">
-              <rect x="1.5" y="1.5" width="21" height="19" rx="2" fill="none" stroke="#ffffff" stroke-width="1.9" />
+            <svg width="26" height="24" viewBox="0 0 24 22">
+              <rect x="2" y="1.5" width="20" height="19" rx="2.5" fill="#1b1e23" stroke="#b0b8c4" stroke-width="1.4" />
               <path
-                d="M6.5 15.5 L17.5 6.5 M12 6.5 H17.5 V12 M12 15.5 H6.5 V10"
+                d="M6.5 15.5 L17.5 6.5 M12.2 6.5 H17.5 V11.8 M11.8 15.5 H6.5 V10.2"
                 fill="none"
-                stroke="#00d8ff"
-                stroke-width="2.1"
+                stroke="#38c8ff"
+                stroke-width="2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
             </svg>
           ) : (
-            <svg width="30" height="27" viewBox="0 0 24 22">
-              <rect x="1.5" y="1.5" width="21" height="19" rx="2" fill="none" stroke="#ffffff" stroke-width="1.9" />
-              <rect x="3.5" y="3.5" width="8.5" height="15" rx="1" fill="#1b6ec2" />
-              <line x1="12" y1="1.5" x2="12" y2="20.5" stroke="#ffffff" stroke-width="1.6" />
+            <svg width="26" height="24" viewBox="0 0 24 22">
+              <rect x="2" y="1.5" width="20" height="19" rx="2.5" fill="#181b20" stroke="#b0b8c4" stroke-width="1.4" />
+              <rect x="3.5" y="3" width="8.5" height="16" rx="1.2" fill="#2d8be8" />
+              <line x1="12.5" y1="1.5" x2="12.5" y2="20.5" stroke="#d8dde6" stroke-width="1.5" />
             </svg>
           )}
           <span>{disp.splitScreen ? 'Full' : 'Split'}</span>

@@ -126,7 +126,8 @@
   display: flex;
   align-items: stretch;
   overflow: hidden;
-  min-width: 222px;
+  min-width: 224px;
+  width: 224px;
 }
 
 .axis-com1-half {
@@ -134,13 +135,14 @@
   background: transparent;
   border: none;
   color: #ffffff;
-  padding: 2px 6px;
+  padding: 2px 5px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  gap: 1px;
   cursor: pointer;
-  line-height: 1.02;
+  line-height: 1;
 }
 
 .axis-com1-half:hover {
@@ -158,24 +160,25 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: #c6cbd2;
   white-space: nowrap;
-  line-height: 1;
+  line-height: 1.05;
+  margin-top: 1px;
 }
 
 .axis-key-flag {
   color: #ffffff;
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .axis-freq-big {
-  font-size: 25px;
+  font-size: 22px;
   font-weight: 500;
   letter-spacing: -0.01em;
-  line-height: 1.04;
+  line-height: 1.02;
 }
 
 .axis-freq-big.green {
@@ -191,18 +194,23 @@
 }
 
 .axis-key-station {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   color: #e4e6ea;
   letter-spacing: 0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 96px;
+  max-width: 102px;
+  line-height: 1;
 }
 
 .axis-nav-key {
   min-width: 112px;
+  width: 112px;
+  justify-content: flex-start;
+  padding-top: 3px;
+  gap: 1px;
 }
 
 /* Center Configurable Data Bar (Pure Black, No Pill Border) */
@@ -212,8 +220,8 @@
   background: #000000;
   display: flex;
   align-items: center;
-  justify-content: space-around;
-  padding: 0 4px;
+  justify-content: space-evenly;
+  padding: 0 2px;
   gap: 4px;
 }
 
@@ -227,21 +235,21 @@
 }
 
 .axis-databar-lbl {
-  font-size: 13.5px;
+  font-size: 13px;
   color: #d4d8df;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .axis-databar-val {
-  font-size: 23px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--axis-magenta);
   white-space: nowrap;
 }
 
 .axis-databar-val .unit {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
 }
 
@@ -260,27 +268,48 @@
   display: flex;
   align-items: stretch;
   overflow: hidden;
-  min-width: 190px;
+  min-width: 214px;
+  width: 214px;
 }
 
 .axis-xpdr-main-btn {
-  flex: 1.38;
+  flex: 1.5;
   background: transparent;
   border: none;
   color: #ffffff;
-  padding: 2px 6px 6px;
+  padding: 3px 8px 4px;
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 3px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   cursor: pointer;
 }
 
+.axis-xpdr-toprow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 13px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #cfd4dc;
+  line-height: 1;
+}
+
+.axis-xpdr-botrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+  line-height: 1;
+}
+
 .axis-ident-btn {
-  flex: 0.96;
+  flex: 0.9;
   background: transparent;
   border: none;
-  font-size: 19px;
+  font-size: 18.5px;
   font-weight: 500;
   letter-spacing: 0.01em;
   cursor: pointer;
@@ -730,14 +759,14 @@
 }
 
 .axis-xpdr-code {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 500;
   color: var(--axis-green);
   line-height: 1;
 }
 
 .axis-xpdr-mode {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
   color: var(--axis-green);
 }

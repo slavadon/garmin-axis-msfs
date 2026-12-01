@@ -179,45 +179,68 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                 {isLean && (
                   <button
                     type="button"
-                    class="axis-pill-btn"
-                    style={{ height: '62px', padding: '0 16px', fontSize: '18px', fontWeight: 500 }}
+                    class="axis-pill-btn cyan-outline"
+                    style={{
+                      height: '62px',
+                      minWidth: '94px',
+                      padding: '0 18px',
+                      fontSize: '19px',
+                      fontWeight: 500,
+                      marginLeft: 'auto',
+                      borderRadius: '10px',
+                      border: '2px solid #00ffff',
+                    }}
                     onClick={() => onCommand({ type: 'EIS_RESET_LEAN' })}
                   >
                     Reset
                   </button>
                 )}
 
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'auto 68px',
-                    rowGap: '6px',
-                    columnGap: '48px',
-                    fontSize: '17px',
-                    fontWeight: 500,
-                    marginLeft: '12px',
-                  }}
-                >
-                  <span style={{ color: '#cfd4dc', fontWeight: 500 }}>CHTΔ°F</span>
-                  <span style={{ color: '#27db27', textAlign: 'right' }}>{eis.chtSpreadF}</span>
-                  <span style={{ color: '#cfd4dc', fontWeight: 500 }}>EGTΔ°F</span>
-                  <span style={{ color: '#38ccff', textAlign: 'right' }}>{eis.egtSpreadF}</span>
-                </div>
+                {!isLean && (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'auto 68px',
+                      rowGap: '6px',
+                      columnGap: '48px',
+                      fontSize: '17px',
+                      fontWeight: 500,
+                      marginLeft: '12px',
+                    }}
+                  >
+                    <span style={{ color: '#cfd4dc', fontWeight: 500 }}>CHTΔ°F</span>
+                    <span style={{ color: '#27db27', textAlign: 'right' }}>{eis.chtSpreadF}</span>
+                    <span style={{ color: '#cfd4dc', fontWeight: 500 }}>EGTΔ°F</span>
+                    <span style={{ color: '#38ccff', textAlign: 'right' }}>{eis.egtSpreadF}</span>
+                  </div>
+                )}
 
-                {isLean && (eis.firstPeakCyl || eis.lastPeakCyl) && (
-                  <div style={{ marginLeft: 'auto', fontSize: '11px', textAlign: 'right', lineHeight: 1.3 }}>
-                    {eis.firstPeakCyl && (
-                      <div style={{ color: '#00ffff', fontWeight: 700 }}>First: Cyl {eis.firstPeakCyl}</div>
-                    )}
-                    {eis.lastPeakCyl && eis.lastPeakCyl !== eis.firstPeakCyl && (
-                      <div style={{ color: '#ff8cff', fontWeight: 700 }}>Last: Cyl {eis.lastPeakCyl}</div>
-                    )}
+                {isLean && (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'auto 58px',
+                      rowGap: '4px',
+                      columnGap: '16px',
+                      fontSize: '15.5px',
+                      fontWeight: 500,
+                      marginLeft: '10px',
+                    }}
+                  >
+                    <span style={{ color: '#cfd4dc' }}>CHT°F ({eis.hottestChtCyl})</span>
+                    <span style={{ color: '#27db27', textAlign: 'right', fontWeight: 600 }}>
+                      {eis.cylinders[eis.hottestChtCyl - 1]?.chtF ?? 0}
+                    </span>
+                    <span style={{ color: '#cfd4dc' }}>EGT°F ({eis.hottestEgtCyl})</span>
+                    <span style={{ color: '#38ccff', textAlign: 'right', fontWeight: 600 }}>
+                      {eis.cylinders[eis.hottestEgtCyl - 1]?.egtF ?? 0}
+                    </span>
                   </div>
                 )}
               </div>
 
               {/* Paired CHT / EGT Bar Graph + CARB °F Gauge */}
-              <div style={{ display: 'flex', alignItems: 'stretch', gap: '8px', height: '216px' }}>
+              <div style={{ display: 'flex', alignItems: 'stretch', gap: '8px', height: '192px' }}>
                 {/* Left CHT Scale (500..100) */}
                 <div
                   style={{
@@ -225,17 +248,18 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                     flexDirection: 'column',
                     justifyContent: 'space-between',
                     alignItems: 'flex-end',
-                    width: '32px',
-                    paddingTop: '14px',
-                    paddingBottom: '18px',
-                    fontSize: '10.5px',
+                    width: '34px',
+                    paddingTop: '2px',
+                    paddingBottom: '2px',
+                    fontSize: '12px',
                     color: '#d4d8e0',
                     fontWeight: 600,
                   }}
                 >
-                  <span style={{ color: '#9ea5b0', fontSize: '9.5px' }}>CHT</span>
+                  <span style={{ color: '#cfd4dc', fontSize: '11px' }}>CHT</span>
                   <span>500</span>
                   <span style={{ marginTop: 'auto' }}>100</span>
+                  <span style={{ color: isLean ? '#00ffff' : 'transparent', fontSize: '11px' }}>LEAN</span>
                 </div>
 
                 {/* CHT/EGT Framed Plot Box */}
@@ -303,6 +327,10 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                       {eis.cylinders.map((c) => {
                         const chtPct = Math.max(4, Math.min(100, ((c.chtF - 100) / 400) * 100));
                         const egtPct = Math.max(4, Math.min(100, ((c.egtF - 1000) / 800) * 100));
+                        const peakDeltaPct =
+                          isLean && c.peaked && c.deltaFromPeakF !== null && c.deltaFromPeakF < 0
+                            ? Math.min(100 - egtPct, (Math.abs(c.deltaFromPeakF) / 800) * 100)
+                            : 0;
                         const isFirst = isLean && eis.firstPeakCyl === c.cylIndex;
                         const isLast = isLean && eis.lastPeakCyl === c.cylIndex && !isFirst;
 
@@ -339,28 +367,7 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                               }}
                             />
 
-                            {/* Lean Assist First/Last Badge */}
-                            {(isFirst || isLast) && (
-                              <div
-                                style={{
-                                  position: 'absolute',
-                                  top: '2px',
-                                  left: '50%',
-                                  transform: 'translateX(-50%)',
-                                  background: isFirst ? '#00ffff' : '#f265ff',
-                                  color: '#000000',
-                                  fontSize: '8.5px',
-                                  fontWeight: 800,
-                                  padding: '0 3px',
-                                  borderRadius: '2px',
-                                  zIndex: 3,
-                                }}
-                              >
-                                {isFirst ? '1st' : 'Last'}
-                              </div>
-                            )}
-
-                            {/* CHT (Green) + EGT (Cyan) Paired Bars */}
+                            {/* CHT (Green) + EGT (Cyan) Paired Bars + Lean Assist Hollow Peak-Delta Cap */}
                             <div
                               style={{
                                 height: '100%',
@@ -386,29 +393,51 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                               <div
                                 style={{
                                   width: '32%',
-                                  height: `${egtPct}%`,
-                                  background: c.peaked
-                                    ? 'linear-gradient(180deg, #ffffff 0%, #30b8ff 40%, #0d699e 100%)'
-                                    : 'linear-gradient(180deg, #4cd8ff 0%, #1078b5 100%)',
-                                  borderTop: c.peaked ? '2.5px solid #ffffff' : '2px solid #a8f0ff',
+                                  height: '100%',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  justifyContent: 'flex-end',
                                 }}
-                              />
+                              >
+                                {peakDeltaPct > 1 && (
+                                  <div
+                                    style={{
+                                      width: '100%',
+                                      height: `${peakDeltaPct}%`,
+                                      border: '1.8px solid #00ffff',
+                                      borderBottom: 'none',
+                                      boxSizing: 'border-box',
+                                    }}
+                                  />
+                                )}
+                                <div
+                                  style={{
+                                    width: '100%',
+                                    height: `${egtPct}%`,
+                                    background: c.peaked
+                                      ? 'linear-gradient(180deg, #ffffff 0%, #30b8ff 40%, #0d699e 100%)'
+                                      : 'linear-gradient(180deg, #4cd8ff 0%, #1078b5 100%)',
+                                    borderTop: c.peaked ? '2.5px solid #ffffff' : '2px solid #a8f0ff',
+                                  }}
+                                />
+                              </div>
                             </div>
 
-                            {/* Cylinder Number overlaid at bottom center */}
+                            {/* Cylinder Number or First/Last Lean Assist label overlaid at bottom center (Exact Lean_Assist_Mode!) */}
                             <span
                               style={{
                                 position: 'absolute',
                                 bottom: '2px',
                                 left: '50%',
                                 transform: 'translateX(-50%)',
-                                fontSize: '15px',
+                                fontSize: isFirst || isLast ? '14px' : '15px',
                                 fontWeight: 600,
                                 color: '#ffffff',
-                                textShadow: '0 1px 2px #000',
+                                textShadow: '0 1px 3px #000, 0 0 4px #000',
+                                whiteSpace: 'nowrap',
                               }}
                             >
-                              {c.cylIndex}
+                              {isFirst ? 'First' : isLast ? 'Last' : c.cylIndex}
                             </span>
                           </div>
                         );
@@ -428,22 +457,32 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                   >
                     {eis.cylinders.map((c) => {
                       const isHot = c.cylIndex === eis.hottestEgtCyl;
+                      const isFirst = isLean && eis.firstPeakCyl === c.cylIndex;
+                      const isLast = isLean && eis.lastPeakCyl === c.cylIndex && !isFirst;
                       const showDelta = isLean && c.deltaFromPeakF !== null;
                       return (
                         <div key={c.cylIndex} style={{ textAlign: 'center' }}>
                           <span
                             style={{
                               display: 'inline-block',
-                              padding: '0 4px',
+                              padding: '0 5px',
                               borderRadius: '2px',
-                              fontSize: '12px',
-                              fontWeight: 800,
+                              fontSize: '15.5px',
+                              fontWeight: 600,
+                              border: isLast && showDelta ? '1.5px solid #00ffff' : '1.5px solid transparent',
                               background: showDelta
-                                ? '#00ffff'
+                                ? isFirst
+                                  ? '#00ffff'
+                                  : 'transparent'
                                 : isHot
                                   ? '#38ccff'
                                   : 'transparent',
-                              color: showDelta || isHot ? '#000000' : '#38ccff',
+                              color:
+                                (showDelta && isFirst) || (!showDelta && isHot)
+                                  ? '#000000'
+                                  : showDelta
+                                    ? '#00ffff'
+                                    : '#38ccff',
                             }}
                           >
                             {showDelta ? `${c.deltaFromPeakF! >= 0 ? '+' : ''}${c.deltaFromPeakF}` : c.egtF}
@@ -461,18 +500,20 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
                     flexDirection: 'column',
                     justifyContent: 'space-between',
                     alignItems: 'flex-start',
-                    width: '32px',
-                    paddingTop: '14px',
-                    paddingBottom: '4px',
-                    fontSize: '10.5px',
+                    width: '34px',
+                    paddingTop: '2px',
+                    paddingBottom: '2px',
+                    fontSize: '12px',
                     color: '#d4d8e0',
                     fontWeight: 600,
                   }}
                 >
-                  <span style={{ color: '#9ea5b0', fontSize: '9.5px' }}>°F</span>
+                  <span style={{ color: '#cfd4dc', fontSize: '11px' }}>°F</span>
                   <span>1800</span>
                   <span style={{ marginTop: 'auto' }}>1000</span>
-                  <span style={{ color: '#9ea5b0', fontSize: '9.5px' }}>EGT</span>
+                  <span style={{ color: isLean ? '#00ffff' : '#cfd4dc', fontSize: '11px' }}>
+                    {isLean ? 'ΔEGT' : 'EGT'}
+                  </span>
                 </div>
 
                 {/* CARB °F Vertical Gauge (Exact 04_eis.png right edge!) */}

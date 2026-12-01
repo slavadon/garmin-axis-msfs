@@ -359,6 +359,7 @@ export function AxisDisplay({
           connectionStatus={status}
           latencyMs={latencyMs}
           onCommand={sendCommand}
+          world={world}
           auditScreen={auditScreen}
         />
 
