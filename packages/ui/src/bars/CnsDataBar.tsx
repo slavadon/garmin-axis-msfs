@@ -387,8 +387,12 @@ export function CnsDataBar({
           <div
             class="axis-trainer-modal"
             style={{
-              width: modal.kind === 'XPDR' ? '492px' : '446px',
-              padding: '12px 16px 16px',
+              width: modal.kind === 'XPDR' ? '491px' : '444px',
+              height: modal.kind === 'XPDR' ? '366px' : '536px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              padding: '10px 14px 14px',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -469,7 +473,7 @@ export function CnsDataBar({
                     onClick={() => setDigits((p) => p.slice(0, -1))}
                     title="Backspace"
                   >
-                    <svg width="36" height="24" viewBox="0 0 36 24">
+                    <svg width="46" height="28" viewBox="0 0 36 24">
                       <path
                         d="M11 3 H32 A2 2 0 0 1 34 5 V19 A2 2 0 0 1 32 21 H11 L2 12 Z"
                         fill="#ffffff"
@@ -550,7 +554,7 @@ export function CnsDataBar({
                       onClick={() => setDigits((p) => p.slice(0, -1))}
                       title="Backspace"
                     >
-                      <svg width="36" height="24" viewBox="0 0 36 24">
+                      <svg width="46" height="28" viewBox="0 0 36 24">
                         <path
                           d="M11 3 H32 A2 2 0 0 1 34 5 V19 A2 2 0 0 1 32 21 H11 L2 12 Z"
                           fill="#ffffff"
@@ -567,13 +571,13 @@ export function CnsDataBar({
                     <button
                       type="button"
                       class="axis-pill-btn"
-                      style={{ height: '66px', flexDirection: 'column', gap: '1px', padding: '4px' }}
+                      style={{ height: '66px', flexDirection: 'column', gap: '2px', padding: '4px' }}
                     >
-                      <svg width="20" height="20" viewBox="0 0 24 24">
+                      <svg width="26" height="26" viewBox="0 0 24 24">
                         <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#ffffff" stroke-width="2.2" />
                         <line x1="15.5" y1="15.5" x2="21" y2="21" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />
                       </svg>
-                      <span style={{ fontSize: '15px', fontWeight: 500 }}>Find</span>
+                      <span style={{ fontSize: '16.5px', fontWeight: 500 }}>Find</span>
                     </button>
 
                     {modal.kind === 'COM' ? (

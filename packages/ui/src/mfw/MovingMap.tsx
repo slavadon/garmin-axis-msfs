@@ -413,10 +413,15 @@ export function MovingMap({
         )}
       </div>
 
-      {/* Exact 12_map_menu.png Map Menu Modal */}
+      {/* Exact 12_map_menu.png Map Menu Modal (W=382, H=541, centered in MFW, botGap=28) */}
+      </div>
       {mapMenuOpen && (
         <div class="axis-right-modal-backdrop" onClick={closeMapMenu}>
-          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '382px', height: '541px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div class="axis-modal-topbar">
               <button type="button" class="axis-modal-back-btn" onClick={closeMapMenu}>
                 <svg width="24" height="20" viewBox="0 0 24 20">
@@ -442,7 +447,7 @@ export function MovingMap({
                 </button>
               </div>
             ) : (
-              <div class="axis-menu-stack">
+              <div class="axis-menu-stack" style={{ flex: 1, justifyContent: 'space-between' }}>
                 <div class="axis-menu-group">
                   <button
                     type="button"
@@ -450,10 +455,10 @@ export function MovingMap({
                     onClick={() => setShowNexrad((v) => !v)}
                   >
                     <span class="axis-menu-row-left">
-                      <svg width="22" height="22" viewBox="0 0 24 24">
-                        <polygon points="12,3 22,8.5 12,14 2,8.5" fill="none" stroke="#00d8ff" stroke-width="1.8" />
-                        <polyline points="2,13 12,18.5 22,13" fill="none" stroke="#cfd6e0" stroke-width="1.7" />
-                        <polyline points="2,17 12,22.5 22,17" fill="none" stroke="#8a929e" stroke-width="1.6" />
+                      <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
+                        <polygon points="12,3 22,8.5 12,14 2,8.5" fill="none" stroke="#00d8ff" stroke-width="1.9" />
+                        <polyline points="2,13 12,18.5 22,13" fill="none" stroke="#cfd6e0" stroke-width="1.8" />
+                        <polyline points="2,17 12,22.5 22,17" fill="none" stroke="#8a929e" stroke-width="1.7" />
                       </svg>
                       <span>Overlay</span>
                     </span>
@@ -465,9 +470,9 @@ export function MovingMap({
                     onClick={() => setShowTraffic((v) => !v)}
                   >
                     <span class="axis-menu-row-left">
-                      <svg width="22" height="22" viewBox="0 0 24 24">
-                        <polygon points="3,6 19,10 10,19 9,12" fill="none" stroke="#ffffff" stroke-width="1.7" />
-                        <path d="M16 20V11M13 14l3-3 3 3" fill="none" stroke="#00d8ff" stroke-width="2" />
+                      <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
+                        <polygon points="3,6 19,10 10,19 9,12" fill="none" stroke="#ffffff" stroke-width="1.8" />
+                        <path d="M16 20V11M13 14l3-3 3 3" fill="none" stroke="#00d8ff" stroke-width="2.1" />
                       </svg>
                       <span>Traffic</span>
                     </span>
@@ -482,10 +487,10 @@ export function MovingMap({
                     onClick={() => setVsdOpen((v) => !v)}
                   >
                     <span class="axis-menu-row-left">
-                      <svg width="22" height="22" viewBox="0 0 24 24">
-                        <rect x="2" y="4" width="20" height="16" rx="2" fill="none" stroke="#cfd6e0" stroke-width="1.6" />
+                      <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
+                        <rect x="2" y="4" width="20" height="16" rx="2" fill="none" stroke="#cfd6e0" stroke-width="1.7" />
                         <path d="M3 16 L8 11 L13 14 L18 9 L21 13 V19 H3 Z" fill="#4f6d32" />
-                        <line x1="4" y1="8" x2="20" y2="8" stroke="#f265ff" stroke-width="1.8" />
+                        <line x1="4" y1="8" x2="20" y2="8" stroke="#f265ff" stroke-width="1.9" />
                       </svg>
                       <span>VSD</span>
                     </span>
@@ -497,9 +502,9 @@ export function MovingMap({
                     onClick={() => setBasemap((b) => (b === 'Topo' ? 'Dark' : 'Topo'))}
                   >
                     <span class="axis-menu-row-left">
-                      <svg width="22" height="22" viewBox="0 0 24 24">
-                        <rect x="3" y="4" width="18" height="16" rx="1.5" fill="none" stroke="#ffffff" stroke-width="1.7" />
-                        <path d="M3 10h18M9 4v16M15 4v16" stroke="#2986ff" stroke-width="1.5" />
+                      <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="1.5" fill="none" stroke="#ffffff" stroke-width="1.8" />
+                        <path d="M3 10h18M9 4v16M15 4v16" stroke="#2986ff" stroke-width="1.6" />
                       </svg>
                       <span>Basemap</span>
                     </span>
@@ -511,7 +516,7 @@ export function MovingMap({
                     onClick={() => setOrientation((o) => (o === 'NORTH_UP' ? 'TRACK_UP' : 'NORTH_UP'))}
                   >
                     <span class="axis-menu-row-left">
-                      <svg width="22" height="22" viewBox="0 0 24 24">
+                      <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
                         <polygon points="12,2 21,21 12,17 3,21" fill="#ffffff" />
                         <text x="12" y="15" text-anchor="middle" font-size="9" font-weight="800" fill="#000000">N</text>
                       </svg>
@@ -535,9 +540,9 @@ export function MovingMap({
                     }}
                   >
                     <span class="axis-menu-row-left">
-                      <svg width="22" height="22" viewBox="0 0 24 24">
-                        <circle cx="10" cy="11" r="7" fill="none" stroke="#5fb3ff" stroke-width="1.7" />
-                        <circle cx="17.5" cy="17.5" r="3" fill="none" stroke="#ffffff" stroke-width="1.6" />
+                      <svg class="axis-menu-row-icon" width="26" height="26" viewBox="0 0 24 24">
+                        <circle cx="10" cy="11" r="7" fill="none" stroke="#5fb3ff" stroke-width="1.8" />
+                        <circle cx="17.5" cy="17.5" r="3" fill="none" stroke="#ffffff" stroke-width="1.7" />
                       </svg>
                       <span>Map Settings</span>
                     </span>
@@ -676,8 +681,6 @@ export function MovingMap({
           </div>
         </div>
       )}
-    </div>
-
     {/* Split-Bottom Vertical Situation Display (VSD) Drawer */}
     {vsdOpen && !compact && (
       <div

@@ -230,7 +230,7 @@ export function FplAppView({
   const destIdent = fpl.waypoints.length > 1 ? fpl.waypoints[fpl.waypoints.length - 1].ident : originIdent;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, minHeight: 0, position: 'relative' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, minHeight: 0 }}>
       {/* Top Split Moving Map showing live Magenta Active Route (Exact 07_fpl.png!) */}
       {insetType === 'Map' && (
         <MovingMap
@@ -692,10 +692,14 @@ export function FplAppView({
         </div>
       )}
 
-      {/* Exact 26_fpl_menu.png Flight Plan Menu Modal */}
+      {/* Exact 26_fpl_menu.png Flight Plan Menu Modal (W=383, H=595, botGap=28) */}
       {fplMenuOpen && (
         <div class="axis-right-modal-backdrop" onClick={closeFplMenu}>
-          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '383px', height: '595px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div class="axis-modal-topbar">
               <button type="button" class="axis-modal-back-btn" onClick={closeFplMenu}>
                 <svg width="24" height="20" viewBox="0 0 24 20">
@@ -793,7 +797,9 @@ export function FplAppView({
                   }}
                 >
                   <span class="axis-menu-row-left">
-                    <span style={{ width: '20px', textAlign: 'center', fontSize: '14px' }}>▶</span>
+                    <svg class="axis-menu-row-icon" width="28" height="28" viewBox="0 0 24 24">
+                      <polygon points="8,5 17,12 8,19" fill="#ffffff" />
+                    </svg>
                     <span>Collapse All</span>
                   </span>
                 </button>
@@ -807,8 +813,10 @@ export function FplAppView({
                   }}
                 >
                   <span class="axis-menu-row-left">
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                      <path d="M3 8h7l6 8h5" fill="none" stroke="#00d8ff" stroke-width="2" />
+                    <svg class="axis-menu-row-icon" width="28" height="28" viewBox="0 0 24 24">
+                      <path d="M2 10h6l6 7h8" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                      <path d="M5 7l7 1 3-2 1 1-2 2 2 2-1 1-3-1-7-2z" fill="#e4e8f0" />
+                      <circle cx="8" cy="17.5" r="3" fill="none" stroke="#cfd6e0" stroke-width="1.6" stroke-dasharray="2 1.2" />
                     </svg>
                     <span>VNAV Defaults</span>
                   </span>
@@ -827,10 +835,14 @@ export function FplAppView({
         </div>
       )}
 
-      {/* Exact 09_procedures.png Procedures Modal */}
+      {/* Exact 09_procedures.png Procedures Modal (W=383, H=359, top=98) */}
       {procModalOpen && (
         <div class="axis-right-modal-backdrop proc-aligned" onClick={closeProcModal}>
-          <div class="axis-trainer-modal" style={{ width: '372px' }} onClick={(e) => e.stopPropagation()}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '383px', minHeight: '359px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div class="axis-modal-topbar">
               <button
                 type="button"
@@ -1754,10 +1766,14 @@ export function WptInfoView({
         </div>
       </div>
 
-      {/* Exact 14_waypoint_menu.png Waypoint Info Menu Modal */}
+      {/* Exact 14_waypoint_menu.png Waypoint Info Menu Modal (W=382, H=196, botGap=28) */}
       {menuOpen && (
         <div class="axis-right-modal-backdrop" onClick={closeMenu}>
-          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '382px', height: '196px', display: 'flex', flexDirection: 'column', padding: '10px 14px 14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div class="axis-modal-topbar">
               <button type="button" class="axis-modal-back-btn" onClick={closeMenu}>
                 <svg width="24" height="20" viewBox="0 0 24 20">
@@ -1965,7 +1981,7 @@ export function DirectToModal({
     <div class="axis-right-modal-backdrop top-aligned" onClick={onClose}>
       <div
         class="axis-trainer-modal"
-        style={{ width: '454px', padding: '10px 14px 14px' }}
+        style={{ width: '468px', height: '559px', display: 'flex', flexDirection: 'column', padding: '10px 14px 14px' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div class="axis-modal-topbar" style={{ marginBottom: '6px' }}>
@@ -2005,7 +2021,7 @@ export function DirectToModal({
         {/* Connected #2870e8 blue-bordered folder panel */}
         <div
           class="axis-folder-panel"
-          style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '10px' }}
+          style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '10px', padding: '10px' }}
         >
           {/* Top Airport Card + BRG/DIS (exact 19_direct_to.png!) */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -2140,7 +2156,7 @@ export function DirectToModal({
           )}
 
           {/* Lower 2-column body: Left = Live Mini-Map (or Candidate List) | Right = 4 Action Buttons */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 128px', gap: '10px', height: '332px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 128px', gap: '10px', flex: 1, minHeight: 0 }}>
             <div
               style={{
                 position: 'relative',
@@ -2263,7 +2279,7 @@ export function DirectToModal({
                   onClose();
                 }}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24">
+                <svg width="26" height="26" viewBox="0 0 24 24">
                   <circle cx="11" cy="11" r="6" fill="none" stroke="#ffffff" stroke-width="2" />
                   <path d="M11 2v3M11 17v3M2 11h3M17 11h3" stroke="#ffffff" stroke-width="2" />
                   <circle cx="17" cy="17" r="4.5" fill="#1e88e5" />
@@ -2271,7 +2287,7 @@ export function DirectToModal({
                     i
                   </text>
                 </svg>
-                <span style={{ fontSize: '14px', fontWeight: 500 }}>Info</span>
+                <span style={{ fontSize: '15px', fontWeight: 500 }}>Info</span>
               </button>
 
               <button
@@ -2292,11 +2308,11 @@ export function DirectToModal({
                   }
                 }}
               >
-                <svg width="18" height="18" viewBox="0 0 20 20">
+                <svg width="24" height="24" viewBox="0 0 20 20">
                   <circle cx="10" cy="10" r="8" fill="#7c8591" />
                   <path d="M6.8 6.8 L13.2 13.2 M13.2 6.8 L6.8 13.2" stroke="#15171b" stroke-width="2.2" stroke-linecap="round" />
                 </svg>
-                <span style={{ fontSize: '14px', fontWeight: 500, color: '#a8b0bc' }}>Remove</span>
+                <span style={{ fontSize: '15px', fontWeight: 500, color: '#a8b0bc' }}>Remove</span>
               </button>
 
               <button
@@ -2312,7 +2328,7 @@ export function DirectToModal({
                 }}
                 onClick={activateDirectTo}
               >
-                <svg width="24" height="15" viewBox="0 0 24 14">
+                <svg width="32" height="20" viewBox="0 0 24 14">
                   <text x="2" y="11" fill="#ffffff" font-size="11.5" font-weight="700" font-family="sans-serif">
                     D
                   </text>
@@ -2325,7 +2341,7 @@ export function DirectToModal({
                     stroke-linejoin="round"
                   />
                 </svg>
-                <span style={{ fontSize: '15px', fontWeight: 500, color: '#ffffff' }}>Activate</span>
+                <span style={{ fontSize: '16px', fontWeight: 500, color: '#ffffff' }}>Activate</span>
               </button>
             </div>
           </div>

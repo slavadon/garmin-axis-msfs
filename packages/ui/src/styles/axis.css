@@ -37,18 +37,28 @@
   box-sizing: border-box;
 }
 
+.axis-lcd-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #000000;
+}
+
 /* =========================================================
-   TOP CNS & DATA BAR (Pixel-matched to 02_split_pfd.png)
+   TOP CNS & DATA BAR (Exact 54px height matching 11_map.png!)
    ========================================================= */
 .axis-cns-bar {
-  height: 60px;
-  min-height: 60px;
+  height: 54px;
+  min-height: 54px;
   background: #000000;
   display: flex;
   align-items: stretch;
   gap: 5px;
-  padding: 3px 4px;
-  position: relative;
+  padding: 2px 3px;
+  position: static;
   z-index: 20;
 }
 
@@ -334,10 +344,15 @@
 .axis-modal-back-btn {
   background: transparent;
   border: none;
-  padding: 2px 6px;
+  padding: 0 4px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+}
+
+.axis-modal-back-btn svg {
+  width: 34px;
+  height: 26px;
 }
 
 .axis-modal-title {
@@ -365,7 +380,7 @@
 
 .axis-menu-row {
   width: 100%;
-  min-height: 58px;
+  min-height: 62px;
   background: transparent;
   border: none;
   border-top: 1px solid #090a0c;
@@ -377,7 +392,7 @@
   gap: 10px;
   cursor: pointer;
   font-family: var(--axis-font);
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 500;
   text-align: left;
 }
@@ -398,14 +413,15 @@
 .axis-menu-row-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
   white-space: nowrap;
 }
 
+.axis-menu-row-left > svg,
 .axis-menu-row-icon {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   display: block;
 }
@@ -472,14 +488,14 @@
 
 .axis-htab {
   flex: 1;
-  min-height: 40px;
+  min-height: 50px;
   background: linear-gradient(180deg, #27292e 0%, #17191d 100%);
   border: 1px solid #353940;
   border-bottom: none;
   border-radius: 7px 7px 0 0;
   color: #dfe4ec;
   font-family: var(--axis-font);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 500;
   cursor: pointer;
   padding: 6px 8px;
@@ -556,31 +572,37 @@
   z-index: 2;
 }
 
-/* Right-Pane Anchored Modal Backdrop (NEVER blocks the left PFD!) */
+/* Right-Pane Anchored Modal Backdrop (Exact 1:1 1280x720 LCD Coordinates — NEVER blocks left PFD!) */
 .axis-right-modal-backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.35);
   display: flex;
   align-items: flex-end;
-  justify-content: flex-end;
-  padding: 86px 96px 104px 16px;
+  justify-content: center;
+  padding: 54px 0 28px 55.8%;
   z-index: 65;
 }
 
 .axis-right-modal-backdrop.top-aligned {
   align-items: flex-start;
-  padding: 102px 76px 86px 16px;
+  padding: 97px 0 24px 55.8%;
 }
 
 .axis-right-modal-backdrop.proc-aligned {
   align-items: flex-start;
-  padding: 112px 96px 86px 16px;
+  padding: 98px 0 24px 55.8%;
 }
 
 .axis-right-modal-backdrop.tune-aligned {
   align-items: flex-start;
-  padding: 114px 66px 86px 16px;
+  padding: 97px 0 24px 55.8%;
+}
+
+.axis-right-modal-backdrop.apps-aligned {
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 109px 0 76px 0;
 }
 
 .axis-tune-body {
@@ -607,15 +629,15 @@
 .axis-cyan-readout {
   background: #00ffff;
   color: #000000;
-  font-size: 40px;
-  font-weight: 700;
-  padding: 2px 14px;
+  font-size: 42px;
+  font-weight: 600;
+  padding: 0 8px;
   border-radius: 2px;
   letter-spacing: 0.01em;
   margin-bottom: 18px;
-  min-width: 152px;
+  min-width: 112px;
   text-align: center;
-  line-height: 1.06;
+  line-height: 1.04;
 }
 
 .axis-dec-grid {
@@ -725,26 +747,26 @@
 }
 
 /* =========================================================
-   MAIN DISPLAY REGION (EIS Strip | PFW | MFW — Exact Trainer Ratios!)
+   MAIN DISPLAY REGION (Exact 140px EIS | 566px PFW | 8px gap | 566px MFW!)
    ========================================================= */
 .axis-main {
   flex: 1;
   min-height: 0;
   display: flex;
-  position: relative;
+  position: static;
   overflow: hidden;
   background: #000000;
-  gap: 4px;
-  padding: 2px 3px 0;
+  gap: 8px;
+  padding: 3px 0 0 0;
 }
 
-/* Compact EIS Strip (Exact 138px matching 02_split_pfd.png!) */
+/* Compact EIS Strip (Exact 140px matching 11_map.png!) */
 .axis-eis-strip {
-  width: 138px;
-  min-width: 138px;
+  width: 140px;
+  min-width: 140px;
   background: #000000;
   border-right: none;
-  padding: 1px 4px 3px;
+  padding: 1px 2px 3px 4px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -858,9 +880,9 @@
   display: block;
 }
 
-/* Multi-Function Window (Exact 44.8% width matching Trainer) */
+/* Multi-Function Window (Exact 566px = 1:1 with PFW matching Trainer 480:480!) */
 .axis-mfw-pane {
-  flex: 1.02;
+  flex: 1;
   min-width: 0;
   height: 100%;
   background: #000000;
@@ -868,17 +890,17 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  position: relative;
+  position: static;
 }
 
 .axis-mfw-content {
   flex: 1;
   min-height: 0;
-  padding: 8px;
+  padding: 0 2px 4px 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 /* Garmin AXIS MFW Cards & Lists */
@@ -1018,15 +1040,15 @@
   border-radius: 2px 2px 0 0;
 }
 
-/* MFW Bottom App Dock (Exact 54px height & 15px condensed labels matching 02_split_pfd.png) */
+/* MFW Bottom App Dock (Exact 51px height matching 11_map.png!) */
 .axis-app-dock {
-  height: 54px;
-  min-height: 54px;
+  height: 51px;
+  min-height: 51px;
   background: #121315;
   border-top: 1px solid #26282c;
   display: flex;
   align-items: stretch;
-  padding: 2px 4px;
+  padding: 2px 3px;
   gap: 2px;
 }
 

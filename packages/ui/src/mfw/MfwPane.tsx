@@ -21,11 +21,11 @@ export interface MfwPaneProps {
   onOpenDirectTo?: () => void;
 }
 
-function DockIcon({ app }: { app: MfwAppId }) {
+function DockIcon({ app, size = 26 }: { app: MfwAppId; size?: number }) {
   switch (app) {
     case 'MAP':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="9.5" fill="#185199" stroke="#8ad4ff" stroke-width="1.5" />
           <path d="M4.5 10.5c3 1 5-2 7 0s3 4 7.5 1.8M7.5 17.5c2-2 5-1 7.5-4" fill="none" stroke="#5ae65a" stroke-width="2.2" />
           <polygon points="12,4.5 14.5,12.5 12,10.8 9.5,12.5" fill="#ffffff" />
@@ -33,7 +33,7 @@ function DockIcon({ app }: { app: MfwAppId }) {
       );
     case 'WPT':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <circle cx="11" cy="11" r="6.5" fill="none" stroke="#ffffff" stroke-width="2.1" />
           <path d="M11 1.5v3.5M11 17v3.5M1.5 11h3.5M17 11h3.5" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" />
           <circle cx="17" cy="17" r="5" fill="#1e88e5" />
@@ -44,7 +44,7 @@ function DockIcon({ app }: { app: MfwAppId }) {
       );
     case 'FPL':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <path d="M4 20 L20 4" stroke="#f265ff" stroke-width="2" fill="none" />
           <circle cx="4.5" cy="19.5" r="2.2" fill="#f265ff" />
           <circle cx="19.5" cy="4.5" r="2.2" fill="#f265ff" />
@@ -55,7 +55,7 @@ function DockIcon({ app }: { app: MfwAppId }) {
       );
     case 'ENGINE':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <rect x="9.5" y="4" width="5" height="16" rx="1.2" fill="#d8dee9" />
           <rect x="3" y="6" width="5.5" height="3.2" rx="0.8" fill="#ffffff" />
           <rect x="3" y="10.4" width="5.5" height="3.2" rx="0.8" fill="#ffffff" />
@@ -67,7 +67,7 @@ function DockIcon({ app }: { app: MfwAppId }) {
       );
     case 'NEAREST':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <path d="M5 19 L17 7" stroke="#3aa0ff" stroke-width="2.2" />
           <polygon points="20.5,3.5 18.5,11 16,8 13,5.5" fill="#3aa0ff" />
           <g transform="translate(9.5,14.5) rotate(45)">
@@ -77,14 +77,14 @@ function DockIcon({ app }: { app: MfwAppId }) {
       );
     case 'TRAFFIC':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <polygon points="3,6 18,10 10,19 9,12" fill="none" stroke="#ffffff" stroke-width="1.8" />
           <path d="M17 20 V11 M14 14 L17 11 L20 14" fill="none" stroke="#00e5ff" stroke-width="2.1" stroke-linecap="round" />
         </svg>
       );
     case 'WEATHER':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <circle cx="15.5" cy="7.5" r="4" fill="#ffd43b" />
           <path d="M4.5 16.5h12a3.5 3.5 0 0 0 0-7 4.5 4.5 0 0 0-8.5-1A3.5 3.5 0 0 0 4.5 16.5z" fill="#e6eaf0" />
           <path d="M8 19l-1 2.5M12 19l-1 2.5M16 19l-1 2.5" stroke="#62b4ff" stroke-width="1.8" stroke-linecap="round" />
@@ -92,21 +92,21 @@ function DockIcon({ app }: { app: MfwAppId }) {
       );
     case 'AFCS':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="9" fill="none" stroke="#cfd6e0" stroke-width="1.9" />
           <path d="M6.5 14.5 L12 8 L17.5 14.5" fill="none" stroke="#00ff00" stroke-width="2.4" stroke-linejoin="round" />
         </svg>
       );
     case 'SYSTEM':
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="4.5" fill="none" stroke="#cfd6e0" stroke-width="2.1" />
           <path d="M12 2.5v3.2M12 18.3v3.2M2.5 12h3.2M18.3 12h3.2M5.3 5.3l2.2 2.2M16.5 16.5l2.2 2.2M18.7 5.3l-2.2 2.2M7.5 16.5l-2.2 2.2" stroke="#cfd6e0" stroke-width="2.1" stroke-linecap="round" />
         </svg>
       );
     default:
       return (
-        <svg width="29" height="29" viewBox="0 0 24 24">
+        <svg width={size} height={size} viewBox="0 0 24 24">
           <polygon points="12,3 22,20 2,20" fill="#ff3b30" />
           <rect x="11" y="9" width="2" height="6" fill="#ffffff" />
           <circle cx="12" cy="17.5" r="1.2" fill="#ffffff" />
@@ -149,6 +149,7 @@ export function MfwPane({
         : 'PRIMARY'
   );
   const [msgTab, setMsgTab] = useState<'ALERTS' | 'SYSTEM' | 'MAINT' | 'CONNEXT' | 'TIMERS'>('SYSTEM');
+  const [dockPage, setDockPage] = useState<0 | 1>(0);
   const [pfwSettingsSubOpen, setPfwSettingsSubOpen] = useState<boolean>(false);
   const [showGlideRange, setShowGlideRange] = useState<boolean>(false);
   const [selectedNearestIdent, setSelectedNearestIdent] = useState<string | null>(null);
@@ -425,7 +426,11 @@ export function MfwPane({
                   onMfwMenuClose?.();
                 }}
               >
-                <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+                <div
+                  class="axis-trainer-modal"
+                  style={{ width: '382px', height: '196px', display: 'flex', flexDirection: 'column', padding: '10px 14px 14px' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <div class="axis-modal-topbar">
                     <button
                       type="button"
@@ -529,7 +534,7 @@ export function MfwPane({
             >
               <div
                 class="axis-trainer-modal"
-                style={{ width: '492px', padding: '12px 16px 16px' }}
+                style={{ width: '503px', height: '596px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
@@ -546,7 +551,7 @@ export function MfwPane({
                   <span style={{ width: '26px' }} />
                 </div>
 
-                <div class="axis-vtab-wrap" style={{ minHeight: '478px' }}>
+                <div class="axis-vtab-wrap" style={{ flex: 1, minHeight: 0 }}>
                   <div
                     class="axis-vtab-body"
                     style={{
@@ -815,12 +820,12 @@ export function MfwPane({
         )}
       </div>
 
-      {/* Authentic Garmin AXIS Tabbed Apps Window Modal (Exact 03_apps.png + 20_apps_quick_actions.png + 21_apps_settings_tools.png!) */}
+      {/* Authentic Garmin AXIS Tabbed Apps Window Modal (Exact 03_apps.png W=462 H=535 top=109 right=0!) */}
       {appsGridOpen && (
-        <div class="axis-right-modal-backdrop top-aligned" onClick={() => setAppsGridOpen(false)}>
+        <div class="axis-right-modal-backdrop apps-aligned" onClick={() => setAppsGridOpen(false)}>
           <div
             class="axis-trainer-modal"
-            style={{ width: '486px', padding: '12px 16px 16px' }}
+            style={{ width: '462px', height: '535px', display: 'flex', flexDirection: 'column', padding: '12px 12px 14px 14px' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
@@ -833,14 +838,14 @@ export function MfwPane({
               <span style={{ width: '26px' }} />
             </div>
 
-            <div class="axis-vtab-wrap" style={{ minHeight: '478px' }}>
+            <div class="axis-vtab-wrap" style={{ flex: 1, minHeight: 0 }}>
               <div
                 class="axis-vtab-body"
                 style={{
-                  padding: '14px 12px',
+                  padding: '16px 10px',
                   display: 'grid',
                   gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: '12px 8px',
+                  gap: '16px 6px',
                   alignContent: 'start',
                 }}
               >
@@ -863,9 +868,9 @@ export function MfwPane({
                         type="button"
                         class={`axis-dock-btn ${isAct ? 'active' : ''}`}
                         style={{
-                          height: '78px',
+                          height: '86px',
                           padding: '8px 4px',
-                          gap: '6px',
+                          gap: '7px',
                           background: isAct ? undefined : 'transparent',
                           border: isAct ? undefined : 'none',
                         }}
@@ -874,8 +879,8 @@ export function MfwPane({
                           setAppsGridOpen(false);
                         }}
                       >
-                        <DockIcon app={item.id} />
-                        <span style={{ fontSize: '14.5px', fontWeight: 500 }}>{item.label}</span>
+                        <DockIcon app={item.id} size={38} />
+                        <span style={{ fontSize: '15.5px', fontWeight: 500 }}>{item.label}</span>
                       </button>
                     );
                   })}
@@ -886,11 +891,11 @@ export function MfwPane({
                       key: 'DIRECT_TO',
                       label: 'Direct To',
                       icon: (
-                        <svg width="32" height="26" viewBox="0 0 28 20">
-                          <text x="2" y="15" fill="#ffffff" font-size="16" font-weight="700">
+                        <svg width="40" height="34" viewBox="0 0 28 22">
+                          <text x="2" y="16" fill="#ffffff" font-size="16" font-weight="700">
                             D
                           </text>
-                          <path d="M2 10 H23 M17 4 L24 10 L17 16" fill="none" stroke="#f265ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                          <path d="M2 11 H23 M17 5 L24 11 L17 17" fill="none" stroke="#f265ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
                         </svg>
                       ),
                       action: () => {
@@ -902,9 +907,9 @@ export function MfwPane({
                       key: 'PROC',
                       label: 'PROC',
                       icon: (
-                        <svg width="30" height="28" viewBox="0 0 26 26">
-                          <path d="M5 20 L14 6 C18 4 22 6 20 11 C19 14 14 14 10 13" fill="none" stroke="#f265ff" stroke-width="2.6" stroke-linecap="round" />
-                          <circle cx="5" cy="20" r="2.2" fill="#00e5ff" />
+                        <svg width="38" height="38" viewBox="0 0 26 26">
+                          <path d="M5 21 L14 6 C18 4 22 6 20 11 C19 14 14 14 10 13" fill="none" stroke="#f265ff" stroke-width="2.6" stroke-linecap="round" />
+                          <circle cx="5" cy="21" r="2.2" fill="#00e5ff" />
                         </svg>
                       ),
                       action: () => {
@@ -916,10 +921,10 @@ export function MfwPane({
                       key: 'INHIBITS',
                       label: 'Inhibits',
                       icon: (
-                        <svg width="28" height="28" viewBox="0 0 24 24">
-                          <circle cx="12" cy="12" r="9.5" fill="none" stroke="#c850d8" stroke-width="2" />
+                        <svg width="38" height="38" viewBox="0 0 24 24">
+                          <circle cx="12" cy="12" r="9.5" fill="none" stroke="#c850d8" stroke-width="2.1" />
                           <path d="M12 6a4 4 0 0 1 4 4v4l1.5 1.5h-11L8 14v-4a4 4 0 0 1 4-4z" fill="#ffffff" />
-                          <line x1="6" y1="18" x2="18" y2="6" stroke="#c850d8" stroke-width="2.2" />
+                          <line x1="6" y1="18" x2="18" y2="6" stroke="#c850d8" stroke-width="2.3" />
                         </svg>
                       ),
                       action: () => {
@@ -931,9 +936,9 @@ export function MfwPane({
                       key: 'RADIOS',
                       label: 'Radios',
                       icon: (
-                        <svg width="28" height="28" viewBox="0 0 24 24">
+                        <svg width="38" height="38" viewBox="0 0 24 24">
                           <circle cx="12" cy="11" r="2.5" fill="#00e5ff" />
-                          <path d="M12 13.5 V21 M7.5 15 A6 6 0 0 1 7.5 7 M16.5 15 A6 6 0 0 0 16.5 7 M4.5 17.5 A10 10 0 0 1 4.5 4.5 M19.5 17.5 A10 10 0 0 0 19.5 4.5" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+                          <path d="M12 13.5 V21 M7.5 15 A6 6 0 0 1 7.5 7 M16.5 15 A6 6 0 0 0 16.5 7 M4.5 17.5 A10 10 0 0 1 4.5 4.5 M19.5 17.5 A10 10 0 0 0 19.5 4.5" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
                         </svg>
                       ),
                       action: () => setAppsGridOpen(false),
@@ -942,9 +947,9 @@ export function MfwPane({
                       key: 'AUTOPILOT',
                       label: 'Autopilot',
                       icon: (
-                        <svg width="32" height="26" viewBox="0 0 32 22">
-                          <polygon points="3,15 14,9 14,13 3,17" fill="#f265ff" />
-                          <polygon points="29,15 18,9 18,13 29,17" fill="#f265ff" />
+                        <svg width="42" height="34" viewBox="0 0 32 22">
+                          <polygon points="2,15 14,9 14,13 2,17" fill="#f265ff" />
+                          <polygon points="30,15 18,9 18,13 30,17" fill="#f265ff" />
                           <polygon points="10,13 16,10 22,13 16,12" fill="#ffffff" />
                         </svg>
                       ),
@@ -957,7 +962,7 @@ export function MfwPane({
                       key: 'USER_WPTS',
                       label: 'User WPTs',
                       icon: (
-                        <svg width="28" height="28" viewBox="0 0 24 24">
+                        <svg width="38" height="38" viewBox="0 0 24 24">
                           <path d="M12 2 C7.5 2 4 5.5 4 10 C4 16 12 22 12 22 C12 22 20 16 20 10 C20 5.5 16.5 2 12 2 Z" fill="#00b4ff" />
                           <circle cx="12" cy="10" r="3.2" fill="#06080c" />
                         </svg>
@@ -971,7 +976,7 @@ export function MfwPane({
                       key: 'EMER',
                       label: 'Emergency',
                       icon: (
-                        <svg width="28" height="28" viewBox="0 0 24 24">
+                        <svg width="38" height="38" viewBox="0 0 24 24">
                           <polygon points="12,3 22,20 2,20" fill="#1e88e5" />
                           <rect x="11" y="9" width="2.2" height="6" fill="#ffffff" />
                           <circle cx="12.1" cy="17.5" r="1.2" fill="#ffffff" />
@@ -987,33 +992,140 @@ export function MfwPane({
                       key={item.key}
                       type="button"
                       class="axis-dock-btn"
-                      style={{ height: '78px', padding: '8px 4px', gap: '6px', background: 'transparent', border: 'none' }}
+                      style={{ height: '86px', padding: '8px 4px', gap: '7px', background: 'transparent', border: 'none' }}
                       onClick={item.action}
                     >
                       {item.icon}
-                      <span style={{ fontSize: '14.5px', fontWeight: 500 }}>{item.label}</span>
+                      <span style={{ fontSize: '15.5px', fontWeight: 500 }}>{item.label}</span>
                     </button>
                   ))}
 
                 {appsTab === 'SETTINGS' &&
                   [
-                    { key: 'CONN', label: 'Connectivity', sym: 'ᛒ' },
-                    { key: 'TIMERS', label: 'Timers', sym: '⏱' },
-                    { key: 'DB', label: 'Databases', sym: '⛁' },
-                    { key: 'LRU', label: 'LRU Info', sym: '▤' },
-                    { key: 'CLEAN', label: 'Screen Clean', sym: '✦' },
-                    { key: 'SENSORS', label: 'Sensors', sym: '🛰' },
-                    { key: 'DISPLAY', label: 'Display', sym: '▭' },
-                    { key: 'UNITS', label: 'Units & Time', sym: '◔' },
-                    { key: 'ALERTS', label: 'Alerts', sym: '🔔' },
-                    { key: 'SIM', label: 'Simulator', sym: '▶' },
-                    { key: 'BRIGHT', label: 'Brightness', sym: '☀' },
+                    {
+                      key: 'CONN',
+                      label: 'Connectivity',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <path d="M9 4 L15 9 L9 14 L15 19 L9 22 V4 M5 8 L15 16 M5 16 L15 8" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round" />
+                          <path d="M17 9a5 5 0 0 1 0 6M19.5 6.5a8.5 8.5 0 0 1 0 11" fill="none" stroke="#28a0ff" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'TIMERS',
+                      label: 'Timers',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <circle cx="11" cy="13" r="7.5" fill="none" stroke="#ffffff" stroke-width="1.9" />
+                          <path d="M8.5 3h5M11 3v2.5M11 13l4-3.5" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'DB',
+                      label: 'Databases',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <ellipse cx="12" cy="6" rx="7.5" ry="3" fill="#ffffff" />
+                          <path d="M4.5 6v4.5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6" fill="none" stroke="#ffffff" stroke-width="2" />
+                          <path d="M4.5 11v4.5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V11" fill="none" stroke="#ffffff" stroke-width="2" />
+                          <path d="M4.5 16v3c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-3" fill="none" stroke="#ffffff" stroke-width="2" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'LRU',
+                      label: 'LRU Info',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <rect x="7" y="3" width="10" height="18" rx="1.5" fill="none" stroke="#ffffff" stroke-width="1.9" />
+                          <line x1="11" y1="6" x2="11" y2="18" stroke="#cfd4dc" stroke-width="1.6" />
+                          <line x1="14" y1="6" x2="14" y2="18" stroke="#cfd4dc" stroke-width="1.6" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'CLEAN',
+                      label: 'Screen Clean',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <path d="M6 12 Q12 6 18 11 L17 19 Q11 16 7 19 Z" fill="#dfe4ec" />
+                          <path d="M5 5l1 2.5L8.5 8.5 6 9.5 5 12 4 9.5 1.5 8.5 4 7.5 Z" fill="#ffffff" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'SENSORS',
+                      label: 'Sensors',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <rect x="9" y="5" width="6" height="4" transform="rotate(-35 12 7)" fill="#ffffff" />
+                          <line x1="4" y1="11" x2="17" y2="3" stroke="#ffffff" stroke-width="2" />
+                          <polygon points="15,12 20,21 10,21" fill="#9ea5b0" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'DISPLAY',
+                      label: 'Display',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <rect x="3" y="5" width="18" height="13" rx="2" fill="#184a8e" stroke="#ffffff" stroke-width="1.8" />
+                          <rect x="4" y="12" width="16" height="5" fill="#4f8245" />
+                          <line x1="4" y1="12" x2="20" y2="12" stroke="#ffffff" stroke-width="1.4" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'UNITS',
+                      label: 'Units & Time',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <circle cx="11" cy="12" r="7.5" fill="none" stroke="#ffffff" stroke-width="1.9" />
+                          <path d="M11 7v5l3.5 2" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'ALERTS',
+                      label: 'Alerts',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <path d="M12 4a5 5 0 0 1 5 5v5l2 2H5l2-2V9a5 5 0 0 1 5-5z" fill="#ffffff" />
+                          <circle cx="12" cy="19" r="2" fill="#ffffff" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'SIM',
+                      label: 'Simulator',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <circle cx="12" cy="10" r="7.5" fill="none" stroke="#ffffff" stroke-width="1.8" />
+                          <polygon points="10,6.5 16.5,10 10,13.5" fill="#00b4ff" />
+                          <text x="12" y="23" text-anchor="middle" fill="#cfd4dc" font-size="6.5" font-weight="700">
+                            DEMO
+                          </text>
+                        </svg>
+                      ),
+                    },
+                    {
+                      key: 'BRIGHT',
+                      label: 'Brightness',
+                      icon: (
+                        <svg width="36" height="36" viewBox="0 0 24 24">
+                          <circle cx="12" cy="12" r="4.5" fill="#ffffff" />
+                          <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.2 2.2M16.5 16.5l2.2 2.2M18.7 5.3l-2.2 2.2M7.5 16.5l-2.2 2.2" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
+                        </svg>
+                      ),
+                    },
                   ].map((item) => (
                     <button
                       key={item.key}
                       type="button"
                       class="axis-dock-btn"
-                      style={{ height: '76px', padding: '6px 4px', gap: '4px', background: 'transparent', border: 'none' }}
+                      style={{ height: '84px', padding: '6px 4px', gap: '5px', background: 'transparent', border: 'none' }}
                       onClick={() => {
                         if (item.key === 'DISPLAY' || item.key === 'LRU' || item.key === 'DB') {
                           setMsgTab('MAINT');
@@ -1031,18 +1143,18 @@ export function MfwPane({
                         setAppsGridOpen(false);
                       }}
                     >
-                      <span style={{ fontSize: '26px', lineHeight: 1, color: '#ffffff' }}>{item.sym}</span>
-                      <span style={{ fontSize: '14px', fontWeight: 500 }}>{item.label}</span>
+                      {item.icon}
+                      <span style={{ fontSize: '15px', fontWeight: 500 }}>{item.label}</span>
                     </button>
                   ))}
               </div>
 
               {/* Right-Side Vertical Category Tabs (Exact 03_apps.png / 20_apps_quick_actions.png / 21_apps_settings_tools.png!) */}
-              <div class="axis-vtab-rail" style={{ width: '92px' }}>
+              <div class="axis-vtab-rail" style={{ width: '94px' }}>
                 <button
                   type="button"
                   class={`axis-vtab ${appsTab === 'PRIMARY' ? 'active' : ''}`}
-                  style={{ height: '66px' }}
+                  style={{ height: '72px' }}
                   onClick={() => setAppsTab('PRIMARY')}
                 >
                   Primary
@@ -1050,7 +1162,7 @@ export function MfwPane({
                 <button
                   type="button"
                   class={`axis-vtab ${appsTab === 'QUICK' ? 'active' : ''}`}
-                  style={{ height: '66px' }}
+                  style={{ height: '72px' }}
                   onClick={() => setAppsTab('QUICK')}
                 >
                   Quick Actions
@@ -1058,7 +1170,7 @@ export function MfwPane({
                 <button
                   type="button"
                   class={`axis-vtab ${appsTab === 'SETTINGS' ? 'active' : ''}`}
-                  style={{ height: '66px' }}
+                  style={{ height: '72px' }}
                   onClick={() => setAppsTab('SETTINGS')}
                 >
                   Settings &amp; Tools
@@ -1069,7 +1181,7 @@ export function MfwPane({
         </div>
       )}
 
-      {/* Authentic Garmin AXIS PFW Menu Overlay (Exact 10_menu.png, toggled by Left MENU bezel key!) */}
+      {/* Authentic Garmin AXIS PFW Menu Overlay (Exact 10_menu.png W=382 H=485 botGap=28!) */}
       {pfwMenuVisible && (
         <div
           class="axis-right-modal-backdrop"
@@ -1080,7 +1192,7 @@ export function MfwPane({
         >
           <div
             class="axis-trainer-modal"
-            style={{ width: '368px', padding: '10px 14px 14px' }}
+            style={{ width: '382px', height: '485px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
@@ -1269,22 +1381,52 @@ export function MfwPane({
         </div>
       )}
 
-      {/* Garmin AXIS Bottom Icon App Dock + 3x3 Apps Grid Icon */}
+      {/* Garmin AXIS Bottom 6-Slot Scrollable Icon App Dock + 3x3 Apps Grid Icon (Exact 11_map.png!) */}
       <nav class="axis-app-dock" aria-label="MFW App Dock">
-        {DOCK_APPS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            class={`axis-dock-btn ${activeApp === tab.id && !appsGridOpen ? 'active' : ''}`}
-            onClick={() => {
-              setAppsGridOpen(false);
-              onCommand({ type: 'DISPLAY_SET_APP', displayId, app: tab.id });
-            }}
-          >
-            <DockIcon app={tab.id} />
-            <span>{tab.label}</span>
-          </button>
-        ))}
+        {(() => {
+          const effPage = activeApp === 'ENGINE' ? 1 : activeApp === 'MAP' ? 0 : dockPage;
+          const visibleApps = effPage === 0 ? DOCK_APPS.slice(0, 6) : DOCK_APPS.slice(1, 7);
+          return (
+            <>
+              {effPage === 1 && (
+                <button
+                  type="button"
+                  class="axis-dock-btn"
+                  style={{ flex: '0 0 18px', width: '18px', padding: 0, color: '#9ea5b0', fontSize: '12px' }}
+                  onClick={() => setDockPage(0)}
+                  title="Show Map"
+                >
+                  ◂
+                </button>
+              )}
+              {visibleApps.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  class={`axis-dock-btn ${activeApp === tab.id && !appsGridOpen ? 'active' : ''}`}
+                  onClick={() => {
+                    setAppsGridOpen(false);
+                    onCommand({ type: 'DISPLAY_SET_APP', displayId, app: tab.id });
+                  }}
+                >
+                  <DockIcon app={tab.id} size={26} />
+                  <span>{tab.label}</span>
+                </button>
+              ))}
+              {effPage === 0 && (
+                <button
+                  type="button"
+                  class="axis-dock-btn"
+                  style={{ flex: '0 0 18px', width: '18px', padding: 0, color: '#9ea5b0', fontSize: '12px' }}
+                  onClick={() => setDockPage(1)}
+                  title="Show Engine"
+                >
+                  ▸
+                </button>
+              )}
+            </>
+          );
+        })()}
 
         <div class="axis-dock-divider" />
 
@@ -1294,7 +1436,7 @@ export function MfwPane({
           onClick={() => setAppsGridOpen((v) => !v)}
           title="Apps Window"
         >
-          <svg width="32" height="32" viewBox="0 0 26 26">
+          <svg width="28" height="28" viewBox="0 0 26 26">
             {[2, 10, 18].map((y, yi) =>
               [2, 10, 18].map((x, xi) => (
                 <rect

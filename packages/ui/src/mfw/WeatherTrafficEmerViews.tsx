@@ -221,6 +221,7 @@ export function WeatherAppView({
   }, [state.telemetry.latDeg, state.telemetry.lonDeg, world.terrain, world.navdata.airports, reports, rangeNm, showRadar, showMetars, showLightning]);
 
   return (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
     <div style={{ position: 'relative', flex: 1, minHeight: 0, borderRadius: '8px', overflow: 'hidden', background: '#000000' }}>
       <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
 
@@ -369,11 +370,16 @@ export function WeatherAppView({
           </div>
         </div>
       )}
+    </div>
 
-      {/* Exact 18_weather_menu.png FIS-B Weather Menu Modal */}
+      {/* Exact 18_weather_menu.png FIS-B Weather Menu Modal (W=382, H=596, botGap=28) */}
       {menuOpen && (
         <div class="axis-right-modal-backdrop" onClick={closeMenu}>
-          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '382px', height: '596px', display: 'flex', flexDirection: 'column', padding: '10px 14px 14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div class="axis-modal-topbar">
               <button type="button" class="axis-modal-back-btn" onClick={closeMenu}>
                 <svg width="24" height="20" viewBox="0 0 24 20">
@@ -733,10 +739,14 @@ export function TrafficAppView({
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
       </div>
 
-      {/* Exact 16_traffic_menu.png Traffic Menu Modal */}
+      {/* Exact 16_traffic_menu.png Traffic Menu Modal (W=382, H=596, botGap=28) */}
       {menuOpen && (
         <div class="axis-right-modal-backdrop" onClick={closeMenu}>
-          <div class="axis-trainer-modal" style={{ width: '368px' }} onClick={(e) => e.stopPropagation()}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '382px', height: '596px', display: 'flex', flexDirection: 'column', padding: '10px 14px 14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div class="axis-modal-topbar">
               <button type="button" class="axis-modal-back-btn" onClick={closeMenu}>
                 <svg width="24" height="20" viewBox="0 0 24 20">
@@ -887,7 +897,7 @@ export function EmerSmartGlideView({
     <div class="axis-right-modal-backdrop top-aligned" onClick={() => onClose?.()}>
       <div
         class="axis-trainer-modal"
-        style={{ width: '496px', padding: '12px 16px 16px' }}
+        style={{ width: '499px', height: '581px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
@@ -897,7 +907,7 @@ export function EmerSmartGlideView({
             </svg>
           </button>
           <span class="axis-modal-title">Emergency</span>
-          <svg width="22" height="18" viewBox="0 0 24 18" style={{ color: '#dfe4ec' }}>
+          <svg width="26" height="20" viewBox="0 0 24 18" style={{ color: '#dfe4ec' }}>
             <line x1="2" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
             <line x1="2" y1="9" x2="22" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
             <line x1="2" y1="15" x2="22" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -905,16 +915,16 @@ export function EmerSmartGlideView({
         </div>
 
         {/* Main 2-Column Body: Left 3 Action Keys | Right Nearest Airport + Glide Map + Position/AGL */}
-        <div style={{ display: 'grid', gridTemplateColumns: '124px 1fr', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '132px 1fr', gap: '12px', flex: 1, minHeight: 0 }}>
           {/* Left Column: Smart Glide / Activate 180° Turn / Level Mode */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <button
               type="button"
               class={`axis-pill-btn ${sg.active ? 'selected' : 'cyan-outline'}`}
               style={{
-                height: '66px',
+                height: '76px',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
                 padding: '6px',
                 background: sg.active
                   ? 'linear-gradient(180deg, #b81a7a 0%, #6d0d49 100%)'
@@ -942,11 +952,11 @@ export function EmerSmartGlideView({
                 }
               }}
             >
-              <svg width="28" height="18" viewBox="0 0 32 20">
+              <svg width="32" height="22" viewBox="0 0 32 20">
                 <path d="M5 10 L18 7 L28 11 L16 12 Z" fill="#9ea5b0" />
                 <path d="M4 15 Q16 17 28 14" fill="none" stroke="#62b4ff" stroke-width="1.6" />
               </svg>
-              <span style={{ fontSize: '14px', fontWeight: 500, color: sg.active ? '#ffffff' : '#9ea5b0' }}>
+              <span style={{ fontSize: '15px', fontWeight: 500, color: sg.active ? '#ffffff' : '#9ea5b0' }}>
                 {sg.active ? 'Glide Active' : 'Smart Glide'}
               </span>
             </button>
@@ -955,11 +965,11 @@ export function EmerSmartGlideView({
               type="button"
               class="axis-pill-btn"
               style={{
-                height: '66px',
+                height: '76px',
                 flexDirection: 'column',
                 gap: '0px',
                 padding: '6px',
-                fontSize: '16px',
+                fontSize: '18px',
                 fontWeight: 500,
                 lineHeight: 1.15,
               }}
@@ -976,7 +986,7 @@ export function EmerSmartGlideView({
             <button
               type="button"
               class="axis-pill-btn"
-              style={{ height: '66px', fontSize: '16px', fontWeight: 500 }}
+              style={{ height: '76px', fontSize: '18px', fontWeight: 500 }}
               onClick={() => onCommand({ type: 'AFCS_PRESS_LVL' })}
             >
               Level Mode
@@ -984,7 +994,7 @@ export function EmerSmartGlideView({
           </div>
 
           {/* Right Column: Nearest Airport + Olive-Green Glide Map + Current Position / AGL */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
               <div style={{ lineHeight: 1.15 }}>
                 <div style={{ fontSize: '12px', color: '#cfd4dc' }}>Nearest Airport</div>
@@ -1030,7 +1040,8 @@ export function EmerSmartGlideView({
             <div
               style={{
                 position: 'relative',
-                height: '274px',
+                flex: 1,
+                minHeight: '260px',
                 borderRadius: '8px',
                 overflow: 'hidden',
                 background: '#486b24',

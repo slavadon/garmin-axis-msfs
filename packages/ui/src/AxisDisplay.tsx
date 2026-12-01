@@ -348,18 +348,19 @@ export function AxisDisplay({
 
   return (
     <div class="axis-root">
-      {disp.reversionary && (
-        <div class="axis-rev-banner">REVERSIONARY MODE — GDU1 OFFLINE</div>
-      )}
+      <div class="axis-lcd-stage">
+        {disp.reversionary && (
+          <div class="axis-rev-banner">REVERSIONARY MODE — GDU1 OFFLINE</div>
+        )}
 
-      <CnsDataBar
-        state={state}
-        displayId={displayId}
-        connectionStatus={status}
-        latencyMs={latencyMs}
-        onCommand={sendCommand}
-        auditScreen={auditScreen}
-      />
+        <CnsDataBar
+          state={state}
+          displayId={displayId}
+          connectionStatus={status}
+          latencyMs={latencyMs}
+          onCommand={sendCommand}
+          auditScreen={auditScreen}
+        />
 
       <main class="axis-main">
         {showEisStrip && <EisStrip state={state} />}
@@ -536,16 +537,6 @@ export function AxisDisplay({
         </div>
       </div>
 
-      {showVirtualBezel && (
-        <VirtualBezel
-          state={state}
-          displayId={displayId}
-          onCommand={sendCommand}
-          onOpenDirectTo={() => setDirectToOpen(true)}
-          onOpenMfwMenu={() => setMfwMenuOpen((v) => !v)}
-        />
-      )}
-
       {directToOpen && (
         <DirectToModal
           state={state}
@@ -562,6 +553,17 @@ export function AxisDisplay({
           state={state}
           onClose={() => setAudioOpen(false)}
           onCommand={sendCommand}
+        />
+      )}
+      </div>
+
+      {showVirtualBezel && (
+        <VirtualBezel
+          state={state}
+          displayId={displayId}
+          onCommand={sendCommand}
+          onOpenDirectTo={() => setDirectToOpen(true)}
+          onOpenMfwMenu={() => setMfwMenuOpen((v) => !v)}
         />
       )}
     </div>

@@ -69,8 +69,8 @@ export function renderPfwCanvas(
   ctx.clearRect(0, 0, width, height);
 
   const cx = width * 0.5;
-  // Exact Trainer calibration from audit_pfw_upper.png & audit_pfw_lower.png:
-  const adiCy = height * 0.338;
+  // Exact 1:1 Trainer calibration measured from 11_map.png (566x640 PFD):
+  const adiCy = height * 0.3333;
   const pxPerDegPitch = Math.max(8.5, height * 0.0176);
 
   // =========================================================================
@@ -120,14 +120,14 @@ export function renderPfwCanvas(
     renderSvtLayer(ctx, width, height, cx, adiCy, pxPerDegPitch, t, world);
   }
 
-  // Exact Trainer calibration from audit_pfw_upper.png & audit_pfw_lower.png!
-  const rollRadius = Math.min(width * 0.275, height * 0.258);
-  const hsiR = Math.min(width * 0.295, height * 0.244);
-  const hsiCy = height * 0.816;
-  const hdgBoxW = 76;
-  const hdgBoxH = 35;
+  // Exact 1:1 Trainer calibration measured from 11_map.png (566x640 PFD):
+  const rollRadius = Math.min(width * 0.285, height * 0.252);
+  const hsiR = Math.min(width * 0.285, height * 0.248);
+  const hsiCy = height * 0.795;
+  const hdgBoxW = 78;
+  const hdgBoxH = 34;
   const hdgBoxTop = hsiCy - hsiR - 35;
-  const latDevY = hdgBoxTop - 15;
+  const latDevY = hdgBoxTop - 16;
 
   // Clip pitch ladder strictly inside the clear ADI window (below roll pointer, above NO DTK bar)
   const pitchClipTop = adiCy - rollRadius + 28;
@@ -446,15 +446,15 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact 02_split_pfd.png Alignment!)
+  // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact 11_map.png 1:1 Alignment!)
   // =========================================================================
-  const marginX = 8;
-  const tapeW = Math.max(88, Math.min(100, width * 0.175));
-  const tapeTop = Math.max(38, adiCy - height * 0.250);
-  const headerH = 28;
-  const tapeH = Math.max(210, height * 0.432);
-  const tapeMidY = adiCy; // Align airspeed & altimeter centers EXACTLY with the horizon line!
+  const marginX = Math.round(width * 0.048); // 27px on 566px PFD (exact Trainer match!)
+  const tapeW = Math.max(94, Math.min(108, Math.round(width * 0.184))); // 104px on 566px PFD
+  const tapeTop = Math.max(40, Math.round(height * 0.072)); // 46px on 640px PFD
+  const headerH = 30;
   const iasBodyY = tapeTop + headerH;
+  const tapeMidY = adiCy; // Align airspeed & altimeter centers EXACTLY with the horizon line!
+  const tapeH = Math.max(210, Math.round((tapeMidY - iasBodyY) * 2)); // 274px symmetric around horizon!
   const pxPerKt = tapeH / 52;
 
   // Selected IAS rounded header (borderless satin dark pill)
@@ -574,65 +574,72 @@ export function renderPfwCanvas(
   }
   ctx.restore();
 
-  // Classic Garmin AXIS Notched Rolling-Drum Airspeed Box (Exact 02_split_pfd.png Scale!)
+  // Classic Garmin AXIS Notched Rolling-Drum Airspeed Box (Exact 11_map.png Scale, Zero Overlap!)
   const spdVal = Math.max(0, t.iasKt);
   const spdInt = Math.floor(spdVal);
   const spdFrac = spdVal - spdInt;
-  const boxX = marginX + 10;
-  const boxW = tapeW - 19;
-  const drumW = 26;
-  const ptrTipX = marginX + tapeW - 1;
+  const boxX = marginX + 4;
+  const boxW = tapeW - 14;
+  const drumW = 28;
+  const ptrTipX = marginX + tapeW + 2;
 
   ctx.save();
   ctx.fillStyle = '#000000';
   ctx.strokeStyle = '#e0e5ec';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(boxX, tapeMidY - 20);
-  ctx.lineTo(boxX + boxW - drumW, tapeMidY - 20);
-  ctx.lineTo(boxX + boxW - drumW, tapeMidY - 31);
-  ctx.lineTo(boxX + boxW, tapeMidY - 31);
+  ctx.moveTo(boxX, tapeMidY - 21);
+  ctx.lineTo(boxX + boxW - drumW, tapeMidY - 21);
+  ctx.lineTo(boxX + boxW - drumW, tapeMidY - 32);
+  ctx.lineTo(boxX + boxW, tapeMidY - 32);
   ctx.lineTo(boxX + boxW, tapeMidY - 10);
   ctx.lineTo(ptrTipX, tapeMidY);
   ctx.lineTo(boxX + boxW, tapeMidY + 10);
-  ctx.lineTo(boxX + boxW, tapeMidY + 31);
-  ctx.lineTo(boxX + boxW - drumW, tapeMidY + 31);
-  ctx.lineTo(boxX + boxW - drumW, tapeMidY + 20);
-  ctx.lineTo(boxX, tapeMidY + 20);
+  ctx.lineTo(boxX + boxW, tapeMidY + 32);
+  ctx.lineTo(boxX + boxW - drumW, tapeMidY + 32);
+  ctx.lineTo(boxX + boxW - drumW, tapeMidY + 21);
+  ctx.lineTo(boxX, tapeMidY + 21);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Hundreds/tens digits
-  const tensStr = spdInt >= 10 ? String(Math.floor(spdInt / 10)) : '';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `500 30px ${FONT}`;
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(tensStr, boxX + boxW - drumW - 3, tapeMidY + 1);
-
-  // Rolling ones-digit wheel with smooth top/bottom drum shadow vignette
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(boxX + boxW - drumW + 1, tapeMidY - 29, drumW - 2, 58);
-  ctx.clip();
-  ctx.textAlign = 'center';
-  ctx.font = `500 28px ${FONT}`;
-  const onesCx = boxX + boxW - drumW * 0.5;
-  for (let off = -1; off <= 1; off++) {
-    const digit = (((spdInt + off) % 10) + 10) % 10;
-    const dy = (spdFrac - off) * 23;
+  // Hundreds/tens digits + Rolling ones-digit wheel (matches Trainer: shows --- below 20 KT!)
+  if (spdVal < 20) {
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(String(digit), onesCx, tapeMidY + dy + 1);
+    ctx.font = `500 30px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('---', boxX + boxW * 0.48, tapeMidY + 1);
+  } else {
+    const tensStr = String(Math.floor(spdInt / 10));
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `500 29px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tensStr, boxX + boxW - drumW - 5, tapeMidY + 1);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(boxX + boxW - drumW + 1, tapeMidY - 30, drumW - 2, 60);
+    ctx.clip();
+    ctx.textAlign = 'center';
+    ctx.font = `500 26px ${FONT}`;
+    const onesCx = boxX + boxW - drumW * 0.5;
+    for (let off = -1; off <= 1; off++) {
+      const digit = (((spdInt + off) % 10) + 10) % 10;
+      const dy = (spdFrac - off) * 24;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(String(digit), onesCx, tapeMidY + dy + 1);
+    }
+    const spdFade = ctx.createLinearGradient(0, tapeMidY - 30, 0, tapeMidY + 30);
+    spdFade.addColorStop(0, 'rgba(0,0,0,0.88)');
+    spdFade.addColorStop(0.28, 'rgba(0,0,0,0)');
+    spdFade.addColorStop(0.72, 'rgba(0,0,0,0)');
+    spdFade.addColorStop(1, 'rgba(0,0,0,0.88)');
+    ctx.fillStyle = spdFade;
+    ctx.fillRect(boxX + boxW - drumW + 1, tapeMidY - 30, drumW - 2, 60);
+    ctx.restore();
   }
-  const spdFade = ctx.createLinearGradient(0, tapeMidY - 29, 0, tapeMidY + 29);
-  spdFade.addColorStop(0, 'rgba(0,0,0,0.85)');
-  spdFade.addColorStop(0.28, 'rgba(0,0,0,0)');
-  spdFade.addColorStop(0.72, 'rgba(0,0,0,0)');
-  spdFade.addColorStop(1, 'rgba(0,0,0,0.85)');
-  ctx.fillStyle = spdFade;
-  ctx.fillRect(boxX + boxW - drumW + 1, tapeMidY - 29, drumW - 2, 58);
-  ctx.restore();
   ctx.restore();
 
   // TAS / GS dark footer under airspeed tape (Exact 02_split_pfd.png: height 42px)
@@ -818,12 +825,12 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 6. FLOATING BORDERLESS ALTIMETER + CHAMFERED VSI TAPE (RIGHT — Exact Trainer Match!)
+  // 6. FLOATING BORDERLESS ALTIMETER + CHAMFERED VSI TAPE (RIGHT — Exact 11_map.png 1:1 Match!)
   // =========================================================================
-  const vsiW = 30;
-  const altW = Math.max(92, Math.min(106, width * 0.180));
-  const altX = width - 4 - vsiW - altW;
-  const vsiX = altX + altW;
+  const vsiW = 28;
+  const altW = Math.max(94, Math.min(106, Math.round(width * 0.177))); // 100px on 566px PFD
+  const altX = width - 4 - vsiW - altW; // 434px on 566px PFD (exact match to altL=433.9!)
+  const vsiX = altX + altW; // 534px -> rightEnd=562px (exact match to 561.3!)
   const altBodyY = tapeTop + headerH;
   const pxPerFt = tapeH / 720;
 
@@ -858,12 +865,18 @@ export function renderPfwCanvas(
   ctx.fillStyle = 'rgba(0, 8, 22, 0.50)';
   ctx.fillRect(altX, altBodyY, altW, tapeH);
 
-  // VNAV / Glideslope Vertical Deviation Indicator (VDI) docked on LEFT edge of Altimeter tape!
+  // VNAV / Glideslope Vertical Deviation Indicator (VDI) — only when active VNAV constraint or ILS GS!
   const fplNav = state.flightPlan.nav;
-  if (fplNav.vdiDeflection !== null || (state.cdiSource === 'LOC1' && t.radios.nav1HasGs)) {
-    const vdiW = 16;
-    const vdiX = altX - vdiW - 2;
-    const vdiH = tapeH * 0.56;
+  const hasValidVdi =
+    (fplNav.nextConstraintAltFt !== null &&
+      fplNav.vdiDeflection !== null &&
+      Number.isFinite(fplNav.vdiDeflection) &&
+      Math.abs(fplNav.vdiDeflection) <= 2.0) ||
+    (state.cdiSource === 'LOC1' && t.radios.nav1HasGs);
+  if (hasValidVdi) {
+    const vdiW = 15;
+    const vdiX = altX - vdiW - 4;
+    const vdiH = tapeH * 0.54;
     const vdiTop = tapeMidY - vdiH * 0.5;
     const isGs = state.cdiSource === 'LOC1' && t.radios.nav1HasGs;
     const vdiDefl = isGs ? t.radios.nav1GsDeflection : fplNav.vdiDeflection ?? 0;
@@ -992,35 +1005,35 @@ export function renderPfwCanvas(
   ctx.stroke();
   ctx.restore();
 
-  // Classic Garmin AXIS Notched Rolling-Drum Altitude Box (Exact 02_split_pfd.png Scale!)
+  // Classic Garmin AXIS Notched Rolling-Drum Altitude Box (Exact 11_map.png Scale, Zero Overlap!)
   const altRounded = t.indicatedAltFt;
   const alt20Base = Math.floor(altRounded / 20) * 20;
   const alt20Frac = (altRounded - alt20Base) / 20;
-  const aBoxLeft = altX + 12;
-  const aBoxRight = altX + altW - 1;
-  const aDrumW = 31;
+  const aBoxLeft = altX + 8;
+  const aBoxRight = altX + altW - 2;
+  const aDrumW = 33;
 
   ctx.save();
   ctx.fillStyle = '#000000';
   ctx.strokeStyle = '#e0e5ec';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(altX + 2, tapeMidY);
+  ctx.moveTo(altX - 1, tapeMidY);
   ctx.lineTo(aBoxLeft, tapeMidY - 10);
-  ctx.lineTo(aBoxLeft, tapeMidY - 20);
-  ctx.lineTo(aBoxRight - aDrumW, tapeMidY - 20);
-  ctx.lineTo(aBoxRight - aDrumW, tapeMidY - 31);
-  ctx.lineTo(aBoxRight, tapeMidY - 31);
-  ctx.lineTo(aBoxRight, tapeMidY + 31);
-  ctx.lineTo(aBoxRight - aDrumW, tapeMidY + 31);
-  ctx.lineTo(aBoxRight - aDrumW, tapeMidY + 20);
-  ctx.lineTo(aBoxLeft, tapeMidY + 20);
+  ctx.lineTo(aBoxLeft, tapeMidY - 21);
+  ctx.lineTo(aBoxRight - aDrumW, tapeMidY - 21);
+  ctx.lineTo(aBoxRight - aDrumW, tapeMidY - 32);
+  ctx.lineTo(aBoxRight, tapeMidY - 32);
+  ctx.lineTo(aBoxRight, tapeMidY + 32);
+  ctx.lineTo(aBoxRight - aDrumW, tapeMidY + 32);
+  ctx.lineTo(aBoxRight - aDrumW, tapeMidY + 21);
+  ctx.lineTo(aBoxLeft, tapeMidY + 21);
   ctx.lineTo(aBoxLeft, tapeMidY + 10);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Thousands + hundreds static digits
+  // Thousands + hundreds static digits (cleanly spaced left of rolling 20-ft drum!)
   const signAlt = alt20Base < 0 ? '-' : '';
   const absBase = Math.abs(alt20Base);
   const aThou = Math.floor(absBase / 1000);
@@ -1028,34 +1041,34 @@ export function renderPfwCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'right';
-  ctx.font = `500 25px ${FONT}`;
-  ctx.fillText(String(aHund), aBoxRight - aDrumW - 3, tapeMidY + 1);
+  ctx.font = `500 24px ${FONT}`;
+  ctx.fillText(String(aHund), aBoxRight - aDrumW - 5, tapeMidY + 1);
   if (aThou > 0 || signAlt) {
-    ctx.font = `500 30px ${FONT}`;
-    ctx.fillText(`${signAlt}${aThou}`, aBoxRight - aDrumW - 16, tapeMidY + 1);
+    ctx.font = `500 29px ${FONT}`;
+    ctx.fillText(`${signAlt}${aThou}`, aBoxRight - aDrumW - 19, tapeMidY + 1);
   }
 
   // Rolling 20-ft wheel with smooth top/bottom drum shadow vignette
   ctx.save();
   ctx.beginPath();
-  ctx.rect(aBoxRight - aDrumW + 1, tapeMidY - 29, aDrumW - 2, 58);
+  ctx.rect(aBoxRight - aDrumW + 1, tapeMidY - 30, aDrumW - 2, 60);
   ctx.clip();
   ctx.textAlign = 'center';
   ctx.font = `500 22px ${FONT}`;
   const aDrumCx = aBoxRight - aDrumW * 0.5;
   for (let off = -1; off <= 1; off++) {
     const val20 = (((Math.floor(absBase / 20) + off) * 20) % 100 + 100) % 100;
-    const dy = (alt20Frac - off) * 22;
+    const dy = (alt20Frac - off) * 23;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(String(val20).padStart(2, '0'), aDrumCx, tapeMidY + dy + 1);
   }
-  const altFade = ctx.createLinearGradient(0, tapeMidY - 29, 0, tapeMidY + 29);
-  altFade.addColorStop(0, 'rgba(0,0,0,0.85)');
+  const altFade = ctx.createLinearGradient(0, tapeMidY - 30, 0, tapeMidY + 30);
+  altFade.addColorStop(0, 'rgba(0,0,0,0.88)');
   altFade.addColorStop(0.28, 'rgba(0,0,0,0)');
   altFade.addColorStop(0.72, 'rgba(0,0,0,0)');
-  altFade.addColorStop(1, 'rgba(0,0,0,0.85)');
+  altFade.addColorStop(1, 'rgba(0,0,0,0.88)');
   ctx.fillStyle = altFade;
-  ctx.fillRect(aBoxRight - aDrumW + 1, tapeMidY - 29, aDrumW - 2, 58);
+  ctx.fillRect(aBoxRight - aDrumW + 1, tapeMidY - 30, aDrumW - 2, 60);
   ctx.restore();
   ctx.restore();
 
@@ -1336,10 +1349,10 @@ export function renderPfwCanvas(
       ctx.save();
       ctx.rotate(deg * DEG2RAD);
       ctx.fillStyle = '#ffffff';
-      ctx.font = `500 ${cardinals[deg] ? 20 : 18}px ${FONT}`;
+      ctx.font = `500 ${cardinals[deg] ? 19 : 17}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(lbl, 0, -(drawR - 23));
+      ctx.fillText(lbl, 0, -(drawR - 27));
       ctx.restore();
     }
   }
@@ -1396,45 +1409,45 @@ export function renderPfwCanvas(
   drawBearingPointer(state.pfwOptions?.bearing1Source, false);
   drawBearingPointer(state.pfwOptions?.bearing2Source, true);
 
-  // Cyan notched Heading Bug (Exact 02_split_pfd.png wide bracket!)
+  // Cyan notched Heading Bug (rides cleanly on outer compass rim, never colliding with numerals!)
   ctx.save();
   ctx.rotate(bugs.selectedHeadingDeg * DEG2RAD);
   ctx.fillStyle = '#00ffff';
   ctx.strokeStyle = '#000000';
   ctx.lineWidth = 1.3;
   ctx.beginPath();
-  ctx.moveTo(-12, -drawR - 3);
-  ctx.lineTo(12, -drawR - 3);
-  ctx.lineTo(12, -drawR + 9);
-  ctx.lineTo(5, -drawR + 9);
-  ctx.lineTo(0, -drawR + 3);
-  ctx.lineTo(-5, -drawR + 9);
-  ctx.lineTo(-12, -drawR + 9);
+  ctx.moveTo(-12, -drawR - 4);
+  ctx.lineTo(12, -drawR - 4);
+  ctx.lineTo(12, -drawR + 7);
+  ctx.lineTo(5, -drawR + 7);
+  ctx.lineTo(0, -drawR + 2);
+  ctx.lineTo(-5, -drawR + 7);
+  ctx.lineTo(-12, -drawR + 7);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.restore();
 
-  // Dashed gray Track line + Magenta Track Diamond Bug
+  // Dashed gray Track line + Hollow/Crisp Magenta Track Diamond Bug riding cleanly on outer rim
   ctx.save();
   ctx.rotate(t.trackTrueDeg * DEG2RAD);
-  ctx.strokeStyle = 'rgba(200, 205, 212, 0.72)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(200, 205, 212, 0.65)';
+  ctx.lineWidth = 1.8;
   ctx.setLineDash([5, 5]);
   ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(0, -drawR + 4);
+  ctx.moveTo(0, -18);
+  ctx.lineTo(0, -(drawR - 11));
   ctx.stroke();
   ctx.setLineDash([]);
 
   ctx.fillStyle = '#f265ff';
   ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.moveTo(0, -drawR - 4);
-  ctx.lineTo(5, -drawR + 3);
-  ctx.lineTo(0, -drawR + 10);
-  ctx.lineTo(-5, -drawR + 3);
+  ctx.moveTo(0, -drawR - 5);
+  ctx.lineTo(4.5, -drawR + 1.5);
+  ctx.lineTo(0, -drawR + 8);
+  ctx.lineTo(-4.5, -drawR + 1.5);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -1593,12 +1606,12 @@ export function renderPfwCanvas(
   ctx.textBaseline = 'middle';
   ctx.fillText(`${padHeading(t.headingMagDeg)}°`, cx, hdgBoxTop + hdgBoxH * 0.5 + 1);
 
-  // Flanking Rounded Semi-Transparent Corner Pills tucked cleanly beside 346° box (Exact 02_split_pfd.png!)
-  const pillW = 66;
+  // Flanking Rounded Semi-Transparent Corner Pills tucked cleanly beside 346° box (Exact 11_map.png!)
+  const pillW = 68;
   const pillH = 44;
-  const pillY = hdgBoxTop + 1;
-  const leftPillX = cx - hdgBoxW * 0.5 - pillW - 10;
-  const rightPillX = cx + hdgBoxW * 0.5 + 10;
+  const pillY = hdgBoxTop + 2;
+  const leftPillX = cx - hdgBoxW * 0.5 - pillW - 12;
+  const rightPillX = cx + hdgBoxW * 0.5 + 12;
 
   // HDG pill (borderless translucent dark satin)
   drawRoundedRect(ctx, leftPillX, pillY, pillW, pillH, 8);
