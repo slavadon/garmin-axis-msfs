@@ -158,6 +158,12 @@ export function hitTestPfw(x: number, y: number, width: number, height: number):
  * - Floating circular radial-dark HSI with Turn Rate arc & HDG/DTK corner pills
  * Zero WebGL — 100% compatible with MSFS Coherent GT and iPad Safari.
  */
+export interface PfwDisplayPrefs {
+  altMeters: boolean;
+  baroUnits: 'IN' | 'HPA';
+  fdStyle: 'SINGLE' | 'DUAL';
+}
+
 export function renderPfwCanvas(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -165,7 +171,8 @@ export function renderPfwCanvas(
   state: AxisState,
   displayId: DisplayId,
   world?: WorldSnapshot,
-  svtEnabled = true
+  svtEnabled = true,
+  displayPrefs?: PfwDisplayPrefs
 ): void {
   const t = state.telemetry;
   const bugs = state.bugs;
@@ -443,36 +450,48 @@ export function renderPfwCanvas(
   ctx.restore();
 
   // =========================================================================
-  // 3. FLIGHT DIRECTOR (MAGENTA) & 3D-BEVELED WHITE AIRCRAFT SYMBOL
+  // 3. FLIGHT DIRECTOR (MAGENTA SINGLE-CUE V-BAR OR DUAL-CUE CROSSHAIRS) & 3D-BEVELED AIRCRAFT SYMBOL
   // =========================================================================
   if (afcs.fdActive) {
     ctx.save();
     ctx.translate(cx, adiCy);
     const fdY = Math.max(-46, Math.min(46, -(afcs.fdPitchDeg - t.pitchDeg) * pxPerDegPitch));
-    ctx.rotate((afcs.fdBankDeg - t.bankDeg) * DEG2RAD);
-    ctx.translate(0, fdY);
-
     ctx.fillStyle = '#f265ff';
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = 1.3;
-    // Left magenta wing
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-56, 13);
-    ctx.lineTo(-47, 17);
-    ctx.lineTo(0, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Right magenta wing
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(56, 13);
-    ctx.lineTo(47, 17);
-    ctx.lineTo(0, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+
+    if (displayPrefs?.fdStyle === 'DUAL') {
+      // Exact Garmin AXIS Dual-Cue Flight Director (GUID-955E92F5): orthogonal pitch + roll command bars!
+      const fdX = Math.max(-46, Math.min(46, (afcs.fdBankDeg - t.bankDeg) * 1.9));
+      // Horizontal pitch command bar
+      ctx.fillRect(-58, fdY - 2.6, 116, 5.2);
+      ctx.strokeRect(-58, fdY - 2.6, 116, 5.2);
+      // Vertical roll command bar
+      ctx.fillRect(fdX - 2.6, -54, 5.2, 108);
+      ctx.strokeRect(fdX - 2.6, -54, 5.2, 108);
+    } else {
+      // Single-Cue Magenta V-Bar chevron
+      ctx.rotate((afcs.fdBankDeg - t.bankDeg) * DEG2RAD);
+      ctx.translate(0, fdY);
+      // Left magenta wing
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-56, 13);
+      ctx.lineTo(-47, 17);
+      ctx.lineTo(0, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Right magenta wing
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(56, 13);
+      ctx.lineTo(47, 17);
+      ctx.lineTo(0, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1323,7 +1342,42 @@ export function renderPfwCanvas(
   ctx.restore();
   ctx.restore();
 
-  // Borderless Satin Dark-Gray Baro Touch Button below Altimeter (Exact 02_split_pfd.png!)
+  // Exact Garmin AXIS Altimeter Meters Overlay (GUID-6D3DD614!)
+  if (displayPrefs?.altMeters) {
+    // 1. Metric Selected Altitude Pill tucked directly above the FT Selected Altitude header
+    const selMeters = Math.round(bugs.selectedAltitudeFt * 0.3048);
+    ctx.save();
+    drawRoundedRect(ctx, altX + 6, Math.max(4, tapeTop - 22), altW - 12, 19, 4);
+    ctx.fillStyle = 'rgba(0, 10, 26, 0.88)';
+    ctx.fill();
+    ctx.strokeStyle = '#00ffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#00ffff';
+    ctx.font = `600 13px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${selMeters}M`, altX + altW * 0.5, Math.max(4, tapeTop - 22) + 9.5);
+    ctx.restore();
+
+    // 2. Metric Current Altitude Pill tucked cleanly above the Altimeter rolling drum chevron
+    const curMeters = Math.round(t.indicatedAltFt * 0.3048);
+    ctx.save();
+    drawRoundedRect(ctx, aBoxLeft, tapeMidY - 58, aBoxRight - aBoxLeft, 19, 4);
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+    ctx.strokeStyle = '#e4e8ef';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `600 13.5px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${curMeters}M`, (aBoxLeft + aBoxRight) * 0.5, tapeMidY - 48.5);
+    ctx.restore();
+  }
+
+  // Borderless Satin Dark-Gray Baro Touch Button below Altimeter (Exact 02_split_pfd.png — IN or HPA!)
   const baroY = altBodyY + tapeH + 2;
   drawRoundedRect(ctx, altX, baroY, altW, 32, 6);
   ctx.fillStyle = 'rgba(30, 32, 36, 0.85)';
@@ -1332,10 +1386,19 @@ export function renderPfwCanvas(
   ctx.fillStyle = '#00ffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `500 22px ${FONT}`;
-  const baroStr = bugs.baroStd ? 'STD' : bugs.baroInHg.toFixed(2);
-  ctx.fillText(baroStr, altX + altW * 0.5 - (bugs.baroStd ? 0 : 9), baroY + 16);
-  if (!bugs.baroStd) {
+  const useHpa = displayPrefs?.baroUnits === 'HPA';
+  if (bugs.baroStd) {
+    ctx.font = `500 22px ${FONT}`;
+    ctx.fillText('STD', altX + altW * 0.5, baroY + 16);
+  } else if (useHpa) {
+    const hpa = Math.round(bugs.baroInHg * 33.8639);
+    ctx.font = `500 20px ${FONT}`;
+    ctx.fillText(String(hpa), altX + altW * 0.5 - 14, baroY + 16);
+    ctx.font = `500 12px ${FONT}`;
+    ctx.fillText('HPA', altX + altW * 0.5 + 23, baroY + 17.5);
+  } else {
+    ctx.font = `500 22px ${FONT}`;
+    ctx.fillText(bugs.baroInHg.toFixed(2), altX + altW * 0.5 - 9, baroY + 16);
     ctx.font = `500 13.5px ${FONT}`;
     ctx.fillText('IN', altX + altW * 0.5 + 26, baroY + 18);
   }

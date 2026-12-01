@@ -278,22 +278,22 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: `repeat(${eis.cylinders.length}, 1fr)`,
-                      gap: '6px',
-                      paddingLeft: '10px',
+                      gridTemplateColumns: `repeat(${eis.cylinders.length}, minmax(0, 1fr))`,
+                      gap: eis.cylinders.length >= 6 ? '2px' : '6px',
+                      paddingLeft: eis.cylinders.length >= 6 ? '6px' : '10px',
                       marginBottom: '3px',
                     }}
                   >
                     {eis.cylinders.map((c) => {
                       const isHot = c.cylIndex === eis.hottestChtCyl;
                       return (
-                        <div key={c.cylIndex} style={{ textAlign: 'center' }}>
+                        <div key={c.cylIndex} style={{ textAlign: 'center', minWidth: 0 }}>
                           <span
                             style={{
                               display: 'inline-block',
-                              padding: '0 6px',
+                              padding: eis.cylinders.length >= 6 ? '0 2px' : '0 6px',
                               borderRadius: '2px',
-                              fontSize: '17px',
+                              fontSize: eis.cylinders.length >= 6 ? '14px' : '17px',
                               fontWeight: 600,
                               background: isHot ? '#27db27' : 'transparent',
                               color: isHot ? '#000000' : '#27db27',
@@ -459,9 +459,9 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: `repeat(${eis.cylinders.length}, 1fr)`,
-                      gap: '6px',
-                      paddingLeft: '10px',
+                      gridTemplateColumns: `repeat(${eis.cylinders.length}, minmax(0, 1fr))`,
+                      gap: eis.cylinders.length >= 6 ? '2px' : '6px',
+                      paddingLeft: eis.cylinders.length >= 6 ? '6px' : '10px',
                       marginTop: '3px',
                     }}
                   >
@@ -471,13 +471,13 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                       const isLast = isLean && eis.lastPeakCyl === c.cylIndex && !isFirst;
                       const showDelta = isLean && c.deltaFromPeakF !== null;
                       return (
-                        <div key={c.cylIndex} style={{ textAlign: 'center' }}>
+                        <div key={c.cylIndex} style={{ textAlign: 'center', minWidth: 0 }}>
                           <span
                             style={{
                               display: 'inline-block',
-                              padding: '0 5px',
+                              padding: eis.cylinders.length >= 6 ? '0 2px' : '0 5px',
                               borderRadius: '2px',
-                              fontSize: '15.5px',
+                              fontSize: eis.cylinders.length >= 6 ? '13px' : '15.5px',
                               fontWeight: 600,
                               border: isLast && showDelta ? '1.5px solid #00ffff' : '1.5px solid transparent',
                               background: showDelta

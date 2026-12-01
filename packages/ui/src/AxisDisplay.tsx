@@ -14,7 +14,7 @@ import { EisStrip } from './eis/EisStrip.js';
 import { DirectToModal } from './mfw/FplAndWptViews.js';
 import { MfwPane } from './mfw/MfwPane.js';
 import { AudioPanelModal } from './mfw/WeatherTrafficEmerViews.js';
-import { hitTestPfw, renderPfwCanvas, type PfwTouchTarget } from './pfw/PfwCanvas.js';
+import { hitTestPfw, renderPfwCanvas, type PfwDisplayPrefs, type PfwTouchTarget } from './pfw/PfwCanvas.js';
 import { PfwTouchModal } from './pfw/PfwTouchModal.js';
 import { AxisWsClient, type ConnectionStatus } from './transport/wsClient.js';
 import { WorldDataClient, type WorldSnapshot } from './world/worldDataStore.js';
@@ -157,7 +157,7 @@ function applyAuditOverrides(
     };
   }
 
-  if (auditState === 'airborne') {
+  if (auditState === 'airborne' || auditState === 'metric') {
     next = {
       ...next,
       telemetry: {
@@ -485,7 +485,35 @@ export function AxisDisplay({
   const [mapRangeNm, setMapRangeNm] = useState<number>(12);
   const [directToOpen, setDirectToOpen] = useState<boolean>(auditScreen === 'direct_to');
   const [mfwMenuOpen, setMfwMenuOpen] = useState<boolean>(false);
-  const [audioOpen, setAudioOpen] = useState<boolean>(false);
+  const [audioOpen, setAudioOpen] = useState<boolean>(auditScreen === 'audio');
+  const [pfwPrefs, setPfwPrefs] = useState<PfwDisplayPrefs>(() => {
+    try {
+      const raw = window.localStorage?.getItem('axis_pfw_prefs_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PfwDisplayPrefs>;
+        return {
+          altMeters: Boolean(parsed.altMeters),
+          baroUnits: parsed.baroUnits === 'HPA' ? 'HPA' : 'IN',
+          fdStyle: parsed.fdStyle === 'DUAL' ? 'DUAL' : 'SINGLE',
+        };
+      }
+    } catch {
+      // ignore storage errors in Coherent GT
+    }
+    return { altMeters: false, baroUnits: 'IN', fdStyle: 'SINGLE' };
+  });
+
+  const updatePfwPrefs = (patch: Partial<PfwDisplayPrefs>) => {
+    setPfwPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage?.setItem('axis_pfw_prefs_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [pfwTouchTarget, setPfwTouchTarget] = useState<Exclude<PfwTouchTarget, null | 'HSI_CENTER'> | null>(() =>
     auditScreen === 'baro_touch'
       ? 'BARO'
@@ -507,6 +535,7 @@ export function AxisDisplay({
   const latestStateRef = useRef<AxisState>(state);
   const latestWorldRef = useRef<WorldSnapshot>(world);
   const svtEnabledRef = useRef<boolean>(svtEnabled);
+  const pfwPrefsRef = useRef<PfwDisplayPrefs>(pfwPrefs);
   const latencyMsRef = useRef<number | null>(latencyMs);
   const statusRef = useRef<ConnectionStatus>(status);
   const onStatsRef = useRef(onStats);
@@ -516,11 +545,14 @@ export function AxisDisplay({
 
   // Effective display state (identical to live state unless ?auditState / ?auditScreen=full_pfd is active)
   const effectiveState = applyAuditOverrides(state, auditScreen, auditState, displayId);
+  const effectivePfwPrefs: PfwDisplayPrefs =
+    auditState === 'metric' ? { altMeters: true, baroUnits: 'HPA', fdStyle: 'DUAL' } : pfwPrefs;
 
   // Keep latest refs synchronized for the 60fps Canvas 2D loop
   latestStateRef.current = effectiveState;
   latestWorldRef.current = world;
   svtEnabledRef.current = svtEnabled;
+  pfwPrefsRef.current = effectivePfwPrefs;
   latencyMsRef.current = latencyMs;
   statusRef.current = status;
   onStatsRef.current = onStats;
@@ -627,7 +659,8 @@ export function AxisDisplay({
               latestStateRef.current,
               displayId,
               latestWorldRef.current,
-              svtEnabledRef.current
+              svtEnabledRef.current,
+              pfwPrefsRef.current
             );
           } finally {
             ctx.restore();
@@ -819,6 +852,8 @@ export function AxisDisplay({
             world={world}
             svtEnabled={svtEnabled}
             onToggleSvt={() => setSvtEnabled((v) => !v)}
+            pfwPrefs={effectivePfwPrefs}
+            onUpdatePfwPrefs={updatePfwPrefs}
             onMapRangeChange={setMapRangeNm}
             onCommand={sendCommand}
             auditScreen={auditScreen}
@@ -912,6 +947,10 @@ export function AxisDisplay({
           state={effectiveState}
           onClose={() => setPfwTouchTarget(null)}
           onCommand={sendCommand}
+          baroUnits={effectivePfwPrefs.baroUnits}
+          onToggleBaroUnits={() =>
+            updatePfwPrefs({ baroUnits: effectivePfwPrefs.baroUnits === 'HPA' ? 'IN' : 'HPA' })
+          }
         />
       )}
 

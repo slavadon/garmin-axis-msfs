@@ -6,6 +6,7 @@ import { EngineAppView } from './EngineAppView.js';
 import { FplAppView, WptInfoView } from './FplAndWptViews.js';
 import { MovingMap } from './MovingMap.js';
 import { EmerSmartGlideView, TrafficAppView, WeatherAppView } from './WeatherTrafficEmerViews.js';
+import type { PfwDisplayPrefs } from '../pfw/PfwCanvas.js';
 
 export interface MfwPaneProps {
   state: AxisState;
@@ -13,6 +14,8 @@ export interface MfwPaneProps {
   world: WorldSnapshot;
   svtEnabled: boolean;
   onToggleSvt: () => void;
+  pfwPrefs?: PfwDisplayPrefs;
+  onUpdatePfwPrefs?: (patch: Partial<PfwDisplayPrefs>) => void;
   onMapRangeChange: (rangeNm: number) => void;
   onCommand: (cmd: DisplayCommand) => void;
   auditScreen?: string | null;
@@ -131,6 +134,8 @@ export function MfwPane({
   world,
   svtEnabled,
   onToggleSvt,
+  pfwPrefs,
+  onUpdatePfwPrefs,
   onMapRangeChange,
   onCommand,
   auditScreen = null,
@@ -934,13 +939,32 @@ export function MfwPane({
                     )}
 
                     {msgTab === 'TIMERS' && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        <div style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>Flight Timer</div>
-                        <div style={{ fontSize: '26px', color: 'var(--axis-cyan)', fontWeight: 500 }}>{formatTimer()}</div>
-                        <div style={{ display: 'flex', gap: '8px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                          <span style={{ fontSize: '18px', color: '#ffffff', fontWeight: 500 }}>Quick Timer</span>
+                          <span style={{ fontSize: '13px', color: '#00ffff', fontWeight: 600 }}>
+                            {state.pfwOptions?.timerMode === 'DOWN' ? 'COUNT DOWN' : 'COUNT UP'}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '30px',
+                            color:
+                              state.pfwOptions?.timerMode === 'DOWN' &&
+                              state.pfwOptions.timerElapsedSec >= state.pfwOptions.timerTargetSec
+                                ? '#ffbe00'
+                                : 'var(--axis-cyan)',
+                            fontWeight: 600,
+                            letterSpacing: '0.04em',
+                          }}
+                        >
+                          {formatTimer()}
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                           <button
                             type="button"
-                            class="axis-pill-btn selected"
+                            class={`axis-pill-btn ${state.pfwOptions?.timerRunning ? 'selected' : 'cyan-outline'}`}
+                            style={{ height: '48px', fontSize: '16px', fontWeight: 600 }}
                             onClick={() => onCommand({ type: 'TIMER_ACTION', action: 'START_STOP' })}
                           >
                             {state.pfwOptions?.timerRunning ? 'Stop' : 'Start'}
@@ -948,10 +972,39 @@ export function MfwPane({
                           <button
                             type="button"
                             class="axis-pill-btn"
+                            style={{ height: '48px', fontSize: '16px' }}
                             onClick={() => onCommand({ type: 'TIMER_ACTION', action: 'RESET' })}
                           >
                             Reset
                           </button>
+                        </div>
+
+                        <div style={{ fontSize: '12.5px', color: '#9ea5b0', marginTop: '4px' }}>
+                          Countdown Presets (Hold / Approach / Tank Switch)
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '7px' }}>
+                          {[
+                            { label: '1 MIN', sec: 60 },
+                            { label: '3 MIN', sec: 180 },
+                            { label: '5 MIN', sec: 300 },
+                            { label: '15 MIN', sec: 900 },
+                            { label: '30 MIN', sec: 1800 },
+                            { label: '60 MIN', sec: 3600 },
+                          ].map((p) => (
+                            <button
+                              key={p.sec}
+                              type="button"
+                              class={`axis-pill-btn ${
+                                state.pfwOptions?.timerMode === 'DOWN' && state.pfwOptions?.timerTargetSec === p.sec
+                                  ? 'active-cyan'
+                                  : ''
+                              }`}
+                              style={{ height: '42px', fontSize: '13.5px', fontWeight: 600 }}
+                              onClick={() => onCommand({ type: 'TIMER_ACTION', action: 'SET_DOWN', targetSec: p.sec })}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
                         </div>
                       </div>
                     )}
@@ -1599,6 +1652,42 @@ export function MfwPane({
                   >
                     <span>Bearing 2</span>
                     <span class="axis-menu-row-val">{state.pfwOptions?.bearing2Source ?? 'OFF'}</span>
+                  </button>
+                </div>
+
+                {/* Authentic Pilot's Guide PFW Settings: Altimeter Meters Overlay (GUID-6D3DD614), Baro Units, Dual-Cue FD (GUID-955E92F5)! */}
+                <div class="axis-menu-group">
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => onUpdatePfwPrefs?.({ altMeters: !(pfwPrefs?.altMeters ?? false) })}
+                  >
+                    <span>Altitude Meters</span>
+                    <span class={`axis-toggle-pill ${pfwPrefs?.altMeters ? 'on' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() =>
+                      onUpdatePfwPrefs?.({ baroUnits: pfwPrefs?.baroUnits === 'HPA' ? 'IN' : 'HPA' })
+                    }
+                  >
+                    <span>Baro Units</span>
+                    <span class="axis-menu-row-val">{pfwPrefs?.baroUnits === 'HPA' ? 'HPA' : 'IN'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() =>
+                      onUpdatePfwPrefs?.({ fdStyle: pfwPrefs?.fdStyle === 'DUAL' ? 'SINGLE' : 'DUAL' })
+                    }
+                  >
+                    <span>Flight Director</span>
+                    <span class="axis-menu-row-val">
+                      {pfwPrefs?.fdStyle === 'DUAL' ? 'Dual Cue' : 'Single Cue'}
+                    </span>
                   </button>
                 </div>
               </div>

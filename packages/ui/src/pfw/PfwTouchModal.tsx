@@ -7,6 +7,8 @@ export interface PfwTouchModalProps {
   state: AxisState;
   onClose: () => void;
   onCommand: (cmd: DisplayCommand) => void;
+  baroUnits?: 'IN' | 'HPA';
+  onToggleBaroUnits?: () => void;
 }
 
 function pad3(deg: number): string {
@@ -18,7 +20,14 @@ function pad3(deg: number): string {
  * Direct-touch Garmin AXIS PFD Control Modals (Baro, Selected Altitude, Selected Heading,
  * CDI/Course, Selected Airspeed, and Quick GFC 500 AFCS Controller).
  */
-export function PfwTouchModal({ target, state, onClose, onCommand }: PfwTouchModalProps) {
+export function PfwTouchModal({
+  target,
+  state,
+  onClose,
+  onCommand,
+  baroUnits = 'IN',
+  onToggleBaroUnits,
+}: PfwTouchModalProps) {
   const [digits, setDigits] = useState<string>('');
   const bugs = state.bugs;
   const afcs = state.afcs;
@@ -45,6 +54,10 @@ export function PfwTouchModal({ target, state, onClose, onCommand }: PfwTouchMod
 
   const displayText = (() => {
     if (target === 'BARO') {
+      if (baroUnits === 'HPA') {
+        if (digits.length > 0) return `${digits.padEnd(4, '_')} HPA`;
+        return bugs.baroStd ? 'STD (1013)' : `${Math.round(bugs.baroInHg * 33.8639)} HPA`;
+      }
       if (digits.length > 0) {
         const padded = digits.padEnd(4, '_');
         return `${padded.slice(0, 2)}.${padded.slice(2)} IN`;
@@ -77,7 +90,14 @@ export function PfwTouchModal({ target, state, onClose, onCommand }: PfwTouchMod
       return;
     }
     if (target === 'BARO') {
-      const inHg = digits.length >= 4 ? val / 100 : digits.length === 3 ? val / 10 : val;
+      const inHg =
+        baroUnits === 'HPA'
+          ? val / 33.8639
+          : digits.length >= 4
+            ? val / 100
+            : digits.length === 3
+              ? val / 10
+              : val;
       if (inHg >= 27.5 && inHg <= 31.5) {
         onCommand({ type: 'BUG_SET_BARO', baroInHg: Number(inHg.toFixed(2)) });
       }
@@ -335,34 +355,53 @@ export function PfwTouchModal({ target, state, onClose, onCommand }: PfwTouchMod
                     <button
                       type="button"
                       class={`axis-pill-btn ${bugs.baroStd ? 'active-cyan' : ''}`}
-                      style={{ height: '54px', fontSize: '17px', fontWeight: 600 }}
+                      style={{ height: '48px', fontSize: '16px', fontWeight: 600 }}
                       onClick={() => {
                         onCommand({ type: 'BUG_TOGGLE_STD_BARO' });
                         onClose();
                       }}
                     >
-                      STD 29.92
+                      {baroUnits === 'HPA' ? 'STD 1013' : 'STD 29.92'}
                     </button>
+                    {onToggleBaroUnits && (
+                      <button
+                        type="button"
+                        class="axis-pill-btn"
+                        style={{ height: '42px', fontSize: '14.5px', fontWeight: 600, color: '#00ffff' }}
+                        onClick={() => {
+                          setDigits('');
+                          onToggleBaroUnits();
+                        }}
+                      >
+                        Units: {baroUnits}
+                      </button>
+                    )}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                       <button
                         type="button"
                         class="axis-pill-btn"
-                        style={{ height: '48px', fontSize: '18px' }}
+                        style={{ height: '44px', fontSize: '16px' }}
                         onClick={() =>
-                          onCommand({ type: 'BUG_SET_BARO', baroInHg: Number((bugs.baroInHg - 0.01).toFixed(2)) })
+                          onCommand({
+                            type: 'BUG_SET_BARO',
+                            baroInHg: Number((bugs.baroInHg - (baroUnits === 'HPA' ? 1 / 33.8639 : 0.01)).toFixed(2)),
+                          })
                         }
                       >
-                        −.01
+                        {baroUnits === 'HPA' ? '−1' : '−.01'}
                       </button>
                       <button
                         type="button"
                         class="axis-pill-btn"
-                        style={{ height: '48px', fontSize: '18px' }}
+                        style={{ height: '44px', fontSize: '16px' }}
                         onClick={() =>
-                          onCommand({ type: 'BUG_SET_BARO', baroInHg: Number((bugs.baroInHg + 0.01).toFixed(2)) })
+                          onCommand({
+                            type: 'BUG_SET_BARO',
+                            baroInHg: Number((bugs.baroInHg + (baroUnits === 'HPA' ? 1 / 33.8639 : 0.01)).toFixed(2)),
+                          })
                         }
                       >
-                        +.01
+                        {baroUnits === 'HPA' ? '+1' : '+.01'}
                       </button>
                     </div>
                   </>

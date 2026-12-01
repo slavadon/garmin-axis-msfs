@@ -1473,12 +1473,17 @@ export function AudioPanelModal({
   onCommand: (cmd: DisplayCommand) => void;
 }) {
   const au = state.audio;
+  const [audio3d, setAudio3d] = useState<boolean>(true);
   return (
-    <div class="axis-modal-backdrop" onClick={onClose}>
-      <div class="axis-trainer-modal" style={{ width: '92%', maxWidth: '410px' }} onClick={(e) => e.stopPropagation()}>
+    <div class="axis-right-modal-backdrop top-aligned" onClick={onClose}>
+      <div
+        class="axis-trainer-modal"
+        style={{ width: '436px', maxWidth: '94vw', padding: '12px 14px 14px' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div class="axis-modal-topbar">
           <button type="button" class="axis-modal-back-btn" onClick={onClose}>
-            <svg width="22" height="18" viewBox="0 0 24 20">
+            <svg width="24" height="20" viewBox="0 0 24 20">
               <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
             </svg>
           </button>
@@ -1490,6 +1495,7 @@ export function AudioPanelModal({
           <button
             type="button"
             class={`axis-pill-btn ${au.com1Mic ? 'selected' : ''}`}
+            style={{ height: '50px', fontSize: '15px' }}
             onClick={() => onCommand({ type: 'AUDIO_SET', patch: { com1Mic: true } })}
           >
             COM 1 MIC {au.com1Mic ? '● TX' : ''}
@@ -1497,6 +1503,7 @@ export function AudioPanelModal({
           <button
             type="button"
             class={`axis-pill-btn ${au.com2Mic ? 'selected' : ''}`}
+            style={{ height: '50px', fontSize: '15px' }}
             onClick={() => onCommand({ type: 'AUDIO_SET', patch: { com2Mic: true } })}
           >
             COM 2 MIC {au.com2Mic ? '● TX' : ''}
@@ -1504,6 +1511,7 @@ export function AudioPanelModal({
           <button
             type="button"
             class={`axis-pill-btn ${au.com1Mon ? 'cyan-outline' : ''}`}
+            style={{ height: '48px', fontSize: '14.5px' }}
             onClick={() => onCommand({ type: 'AUDIO_SET', patch: { com1Mon: !au.com1Mon } })}
           >
             COM 1 MON {au.com1Mon ? 'ON' : 'OFF'}
@@ -1511,6 +1519,7 @@ export function AudioPanelModal({
           <button
             type="button"
             class={`axis-pill-btn ${au.com2Mon ? 'cyan-outline' : ''}`}
+            style={{ height: '48px', fontSize: '14.5px' }}
             onClick={() => onCommand({ type: 'AUDIO_SET', patch: { com2Mon: !au.com2Mon } })}
           >
             COM 2 MON {au.com2Mon ? 'ON' : 'OFF'}
@@ -1518,6 +1527,7 @@ export function AudioPanelModal({
           <button
             type="button"
             class={`axis-pill-btn ${au.nav1Mon ? 'cyan-outline' : ''}`}
+            style={{ height: '48px', fontSize: '14.5px' }}
             onClick={() => onCommand({ type: 'AUDIO_SET', patch: { nav1Mon: !au.nav1Mon } })}
           >
             NAV 1 AUDIO {au.nav1Mon ? 'ON' : 'OFF'}
@@ -1525,6 +1535,7 @@ export function AudioPanelModal({
           <button
             type="button"
             class={`axis-pill-btn ${au.nav2Mon ? 'cyan-outline' : ''}`}
+            style={{ height: '48px', fontSize: '14.5px' }}
             onClick={() => onCommand({ type: 'AUDIO_SET', patch: { nav2Mon: !au.nav2Mon } })}
           >
             NAV 2 AUDIO {au.nav2Mon ? 'ON' : 'OFF'}
@@ -1532,6 +1543,7 @@ export function AudioPanelModal({
           <button
             type="button"
             class={`axis-pill-btn ${au.splitCom ? 'selected' : ''}`}
+            style={{ height: '48px', fontSize: '14.5px' }}
             onClick={() => onCommand({ type: 'AUDIO_SET', patch: { splitCom: !au.splitCom } })}
           >
             SPLIT COM {au.splitCom ? 'ON' : 'OFF'}
@@ -1539,22 +1551,31 @@ export function AudioPanelModal({
           <button
             type="button"
             class={`axis-pill-btn ${au.mkrMute ? 'selected' : ''}`}
+            style={{ height: '48px', fontSize: '14.5px' }}
             onClick={() => onCommand({ type: 'AUDIO_SET', patch: { mkrMute: !au.mkrMute } })}
           >
             MKR {au.mkrMute ? 'MUTED' : 'ACTIVE'}
           </button>
+          <button
+            type="button"
+            class={`axis-pill-btn ${audio3d ? 'cyan-outline' : ''}`}
+            style={{ height: '46px', fontSize: '14.5px', gridColumn: '1 / -1' }}
+            onClick={() => setAudio3d((v) => !v)}
+          >
+            3D AUDIO SPATIAL {audio3d ? 'ON' : 'OFF'}
+          </button>
         </div>
 
-        <div style={{ fontSize: '11px', color: 'var(--axis-muted)', fontWeight: 700, marginBottom: '6px' }}>
+        <div style={{ fontSize: '12px', color: 'var(--axis-muted)', fontWeight: 700, marginBottom: '6px' }}>
           INTERCOM ISOLATION
         </div>
-        <div style={{ display: 'flex', gap: '6px' }}>
+        <div style={{ display: 'flex', gap: '8px' }}>
           {(['ALL', 'PILOT', 'CREW'] as const).map((iso) => (
             <button
               key={iso}
               type="button"
               class={`axis-pill-btn ${au.icsIsolate === iso ? 'selected' : ''}`}
-              style={{ flex: 1 }}
+              style={{ flex: 1, height: '46px', fontSize: '15px' }}
               onClick={() => onCommand({ type: 'AUDIO_SET', patch: { icsIsolate: iso } })}
             >
               {iso}
