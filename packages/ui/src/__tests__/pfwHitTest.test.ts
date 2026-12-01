@@ -28,4 +28,15 @@ describe('PfwCanvas direct-touch hitTestPfw', () => {
     expect(hitTestPfw(80, 300, 1132, 640)).toBeNull();
     expect(hitTestPfw(1050, 300, 1132, 640)).toBeNull();
   });
+
+  it('maps narrow iPad 1024x768 Split PFD (445x640) without overlap', () => {
+    const cx = 222.5;
+    expect(hitTestPfw(cx, 18, 445, 640)).toBe('AFCS_FMA');
+    expect(hitTestPfw(50, 60, 445, 640)).toBe('IAS_BUG');
+    expect(hitTestPfw(375, 60, 445, 640)).toBe('ALT_BUG');
+    expect(hitTestPfw(375, 376, 445, 640)).toBe('BARO');
+    expect(hitTestPfw(cx - 60, 372, 445, 640)).toBe('HDG_PILL');
+    expect(hitTestPfw(cx + 60, 372, 445, 640)).toBe('DTK_PILL');
+    expect(hitTestPfw(cx, 509, 445, 640)).toBe('HSI_CENTER');
+  });
 });

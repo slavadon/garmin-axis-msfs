@@ -1376,3 +1376,72 @@
   padding: 2px 8px;
   border-bottom: 1px solid var(--axis-amber);
 }
+
+/* =========================================================
+   RESPONSIVE COMPACT BREAKPOINT (iPad 1024x768 & Narrow MSFS Panels)
+   Zero effect at >= 1141px (1280x782 Trainer 1:1 remains untouched!)
+   ========================================================= */
+@media (max-width: 1140px) {
+  .axis-cns-bar {
+    gap: 4px;
+    padding: 2px 3px;
+  }
+  .axis-emer-key,
+  .axis-split-key {
+    width: 58px;
+    min-width: 58px;
+    padding: 3px 4px 2px;
+  }
+  .axis-emer-key span,
+  .axis-split-key span {
+    font-size: 13px;
+  }
+  .axis-com1-pair {
+    width: 178px;
+    min-width: 178px;
+  }
+  .axis-nav-key {
+    width: 90px;
+    min-width: 90px;
+  }
+  .axis-xpdr-pair {
+    width: 178px;
+    min-width: 178px;
+  }
+  .axis-freq-big {
+    font-size: 18.5px;
+  }
+  .axis-xpdr-code {
+    font-size: 20px;
+  }
+  .axis-xpdr-mode {
+    font-size: 13px;
+  }
+  .axis-ident-btn {
+    font-size: 15.5px;
+    padding: 0 4px;
+  }
+  .axis-databar {
+    min-width: 110px;
+    gap: 2px;
+  }
+  .axis-databar-lbl {
+    font-size: 11.5px;
+  }
+  .axis-databar-val {
+    font-size: 18.5px;
+  }
+  .axis-eis-strip {
+    width: 126px;
+    min-width: 126px;
+  }
+  .axis-main {
+    gap: 5px;
+  }
+  .axis-app-dock-item {
+    min-width: 0;
+  }
+  .axis-app-dock-item span {
+    font-size: 12.5px;
+  }
+}

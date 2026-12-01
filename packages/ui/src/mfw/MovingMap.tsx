@@ -214,7 +214,7 @@ export function MovingMap({
     if (!d.moved) return;
 
     const rect = canvasRef.current.getBoundingClientRect();
-    const ringRadiusPx = Math.min(rect.width, rect.height) * 0.36;
+    const ringRadiusPx = Math.min(rect.width, rect.height) * 0.295;
     const pxPerNm = ringRadiusPx / Math.max(0.25, rangeNm);
     const rotRad = (orientation === 'TRACK_UP' ? state.telemetry.trackTrueDeg : 0) * (Math.PI / 180);
 
@@ -266,7 +266,7 @@ export function MovingMap({
         navaid: best.navaid,
       });
     } else {
-      const ringRadiusPx = Math.min(rect.width, rect.height) * 0.36;
+      const ringRadiusPx = Math.min(rect.width, rect.height) * 0.295;
       const pxPerNm = ringRadiusPx / Math.max(0.25, rangeNm);
       const rotDeg = orientation === 'TRACK_UP' ? state.telemetry.trackTrueDeg : 0;
       const pos = mapScreenToLatLon(
@@ -581,7 +581,7 @@ export function MovingMap({
             position: 'absolute',
             left: '8px',
             right: '8px',
-            bottom: '8px',
+            bottom: vsdOpen && !compact ? '166px' : '8px',
             background: 'rgba(14, 16, 20, 0.94)',
             border: '1.5px solid #00ffff',
             borderRadius: '8px',

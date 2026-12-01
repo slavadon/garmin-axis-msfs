@@ -91,8 +91,11 @@ export function hitTestPfw(x: number, y: number, width: number, height: number):
   if (x >= fmaX && x <= fmaX + fmaW && y >= 0 && y <= fmaH + 4) return 'AFCS_FMA';
 
   // 2. IAS / ALT Tape geometry
-  const marginX = Math.round(pfdLeft + pfdClusterW * 0.048);
-  const tapeW = Math.max(94, Math.min(108, Math.round(centerClusterW * 0.184)));
+  const isNarrowPfd = width < 500;
+  const marginX = Math.round(pfdLeft + pfdClusterW * (isNarrowPfd ? 0.024 : 0.048));
+  const tapeW = isNarrowPfd
+    ? Math.max(78, Math.round(width * 0.19))
+    : Math.max(94, Math.min(108, Math.round(centerClusterW * 0.184)));
   const tapeTop = Math.max(40, Math.round(height * 0.072));
   const headerH = 30;
   const iasBodyY = tapeTop + headerH;
@@ -102,8 +105,10 @@ export function hitTestPfw(x: number, y: number, width: number, height: number):
     return 'IAS_BUG';
   }
 
-  const vsiW = 28;
-  const altW = Math.max(94, Math.min(106, Math.round(centerClusterW * 0.177)));
+  const vsiW = isNarrowPfd ? 24 : 28;
+  const altW = isNarrowPfd
+    ? Math.max(78, Math.round(width * 0.185))
+    : Math.max(94, Math.min(106, Math.round(centerClusterW * 0.177)));
   const altX = Math.round(pfdRight - 4 - vsiW - altW);
   if (x >= altX && x <= altX + altW && y >= tapeTop && y <= tapeTop + headerH + 4) {
     return 'ALT_BUG';
@@ -117,13 +122,14 @@ export function hitTestPfw(x: number, y: number, width: number, height: number):
   // 3. HDG & DTK/CRS Pills flanking HSI Heading Box
   const hsiR = Math.min(centerClusterW * 0.271, height * 0.239);
   const hsiCy = height * 0.795;
-  const hdgBoxW = 78;
+  const hdgBoxW = isNarrowPfd ? 66 : 78;
   const hdgBoxTop = hsiCy - hsiR - 36;
-  const pillW = 68;
+  const pillW = isNarrowPfd ? 54 : 68;
   const pillH = 44;
   const pillY = hdgBoxTop + 2;
-  const leftPillX = cx - hdgBoxW * 0.5 - pillW - 12;
-  const rightPillX = cx + hdgBoxW * 0.5 + 12;
+  const pillGap = isNarrowPfd ? 6 : 12;
+  const leftPillX = cx - hdgBoxW * 0.5 - pillW - pillGap;
+  const rightPillX = cx + hdgBoxW * 0.5 + pillGap;
 
   if (x >= leftPillX && x <= leftPillX + pillW && y >= pillY && y <= pillY + pillH) {
     return 'HDG_PILL';
@@ -230,10 +236,11 @@ export function renderPfwCanvas(
   const pfdLeft = cx - pfdClusterW * 0.5;
   const pfdRight = cx + pfdClusterW * 0.5;
 
+  const isNarrowPfd = width < 500;
   const rollRadius = Math.min(centerClusterW * 0.252, height * 0.2225); // 142.4px -> roll arc top at 74.4px!
   const hsiR = Math.min(centerClusterW * 0.271, height * 0.239); // 153px exact outer compass ring!
   const hsiCy = height * 0.795; // 509px exact HSI center (0px delta on 346° box, outer ring, inner circle & dots!)
-  const hdgBoxW = 78;
+  const hdgBoxW = isNarrowPfd ? 66 : 78;
   const hdgBoxH = 34;
   const hdgBoxTop = hsiCy - hsiR - 36;
   const latDevY = hdgBoxTop - 16;
@@ -585,8 +592,10 @@ export function renderPfwCanvas(
   // =========================================================================
   // 5. FLOATING BORDERLESS GLASS AIRSPEED TAPE (Exact 11_map.png & 01_full_pfd.png 1:1 Alignment!)
   // =========================================================================
-  const marginX = Math.round(pfdLeft + pfdClusterW * 0.048); // 27px on 566px Split PFD; centered in Full PFD!
-  const tapeW = Math.max(94, Math.min(108, Math.round(centerClusterW * 0.184))); // 104px exact!
+  const marginX = Math.round(pfdLeft + pfdClusterW * (isNarrowPfd ? 0.024 : 0.048)); // 27px on 566px Split PFD; centered in Full PFD!
+  const tapeW = isNarrowPfd
+    ? Math.max(78, Math.round(width * 0.19))
+    : Math.max(94, Math.min(108, Math.round(centerClusterW * 0.184))); // 104px exact!
   const tapeTop = Math.max(40, Math.round(height * 0.072)); // 46px on 640px PFD
   const headerH = 30;
   const iasBodyY = tapeTop + headerH;
@@ -1009,8 +1018,10 @@ export function renderPfwCanvas(
   // =========================================================================
   // 6. FLOATING BORDERLESS ALTIMETER + CHAMFERED VSI TAPE (RIGHT — Exact 11_map.png & 01_full_pfd.png 1:1 Match!)
   // =========================================================================
-  const vsiW = 28;
-  const altW = Math.max(94, Math.min(106, Math.round(centerClusterW * 0.177))); // 100px exact!
+  const vsiW = isNarrowPfd ? 24 : 28;
+  const altW = isNarrowPfd
+    ? Math.max(78, Math.round(width * 0.185))
+    : Math.max(94, Math.min(106, Math.round(centerClusterW * 0.177))); // 100px exact!
   const altX = Math.round(pfdRight - 4 - vsiW - altW); // 434px on 566px Split PFD; centered in Full PFD!
   const vsiX = altX + altW; // 534px -> rightEnd=562px (exact match to 561.3!)
   const altBodyY = tapeTop + headerH;
@@ -1905,22 +1916,23 @@ export function renderPfwCanvas(
   ctx.fillText(`${padHeading(t.headingMagDeg)}°`, cx, hdgBoxTop + hdgBoxH * 0.5 + 1);
 
   // Flanking Rounded Semi-Transparent Corner Pills tucked cleanly beside 346° box (Exact 11_map.png!)
-  const pillW = 68;
+  const pillW = isNarrowPfd ? 54 : 68;
   const pillH = 44;
   const pillY = hdgBoxTop + 2;
-  const leftPillX = cx - hdgBoxW * 0.5 - pillW - 12;
-  const rightPillX = cx + hdgBoxW * 0.5 + 12;
+  const pillGap = isNarrowPfd ? 6 : 12;
+  const leftPillX = cx - hdgBoxW * 0.5 - pillW - pillGap;
+  const rightPillX = cx + hdgBoxW * 0.5 + pillGap;
 
   // HDG pill (borderless translucent dark satin)
   drawRoundedRect(ctx, leftPillX, pillY, pillW, pillH, 8);
   ctx.fillStyle = 'rgba(24, 24, 24, 0.72)';
   ctx.fill();
   ctx.fillStyle = '#c8cdd4';
-  ctx.font = `500 14px ${FONT}`;
+  ctx.font = `500 ${isNarrowPfd ? 12 : 14}px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillText('HDG', leftPillX + pillW * 0.5, pillY + 12);
   ctx.fillStyle = '#00ffff';
-  ctx.font = `500 22px ${FONT}`;
+  ctx.font = `500 ${isNarrowPfd ? 19 : 22}px ${FONT}`;
   ctx.fillText(`${padHeading(bugs.selectedHeadingDeg)}°`, leftPillX + pillW * 0.5, pillY + 32);
 
   // DTK / CRS pill
@@ -1928,10 +1940,10 @@ export function renderPfwCanvas(
   ctx.fillStyle = 'rgba(24, 24, 24, 0.72)';
   ctx.fill();
   ctx.fillStyle = '#c8cdd4';
-  ctx.font = `500 14px ${FONT}`;
+  ctx.font = `500 ${isNarrowPfd ? 12 : 14}px ${FONT}`;
   ctx.fillText(state.cdiSource === 'GPS' ? 'DTK' : 'CRS', rightPillX + pillW * 0.5, pillY + 12);
   ctx.fillStyle = cdiColor;
-  ctx.font = `500 22px ${FONT}`;
+  ctx.font = `500 ${isNarrowPfd ? 19 : 22}px ${FONT}`;
   ctx.fillText(`${padHeading(bugs.selectedCourseDeg)}°`, rightPillX + pillW * 0.5, pillY + 32);
 
   // Exact Garmin AXIS Bottom HSI Navigation Status Banner (PFW_Navigation_Status__GUID-4D0E818A!)
