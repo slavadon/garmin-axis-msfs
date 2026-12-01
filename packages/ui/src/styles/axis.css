@@ -37,6 +37,25 @@
   box-sizing: border-box;
 }
 
+/* Sleek 5px Garmin Avionics Scrollbar (no chunky white OS scrollbars!) */
+.axis-root ::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.axis-root ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.axis-root ::-webkit-scrollbar-thumb {
+  background: #4e545f;
+  border-radius: 3px;
+}
+
+.axis-root ::-webkit-scrollbar-thumb:hover {
+  background: #6c7482;
+}
+
 .axis-lcd-stage {
   position: relative;
   flex: 1;
@@ -376,6 +395,7 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .axis-menu-row {

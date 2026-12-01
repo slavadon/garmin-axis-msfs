@@ -164,7 +164,11 @@ export function MfwPane({
   const activeApp: MfwAppId =
     auditScreen === 'map' || auditScreen === 'map_menu'
       ? 'MAP'
-      : auditScreen === 'fpl' || auditScreen === 'fpl_menu' || auditScreen === 'procedures'
+      : auditScreen === 'fpl' ||
+          auditScreen === 'fpl_menu' ||
+          auditScreen === 'fpl_add' ||
+          auditScreen === 'fpl_wpt_opts' ||
+          auditScreen === 'procedures'
         ? 'FPL'
         : auditScreen === 'waypoint' || auditScreen === 'waypoint_menu'
           ? 'WPT'
@@ -242,9 +246,12 @@ export function MfwPane({
             world={world}
             onMapRangeChange={onMapRangeChange}
             onCommand={onCommand}
+            onOpenWptInfo={() => onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'WPT' })}
             externalMenuOpen={mfwMenuOpen || auditScreen === 'fpl_menu'}
             onExternalMenuClose={onMfwMenuClose}
             externalProcOpen={auditScreen === 'procedures'}
+            externalAddOpen={auditScreen === 'fpl_add'}
+            externalWptOptsOpen={auditScreen === 'fpl_wpt_opts'}
           />
         )}
 

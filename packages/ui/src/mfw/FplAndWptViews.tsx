@@ -138,10 +138,64 @@ export interface FplAppViewProps {
   world: WorldSnapshot;
   onMapRangeChange: (r: number) => void;
   onCommand: (cmd: DisplayCommand) => void;
+  onOpenWptInfo?: (ident: string) => void;
   externalMenuOpen?: boolean;
   onExternalMenuClose?: () => void;
   externalProcOpen?: boolean;
   onExternalProcClose?: () => void;
+  externalAddOpen?: boolean;
+  externalWptOptsOpen?: boolean;
+}
+
+function WaypointSymbolIcon({
+  kind,
+  isOrigin = false,
+  isActive = false,
+  size = 28,
+}: {
+  kind: string;
+  isOrigin?: boolean;
+  isActive?: boolean;
+  size?: number;
+}) {
+  if (kind === 'AIRPORT') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 28 28" style={{ flexShrink: 0, display: 'block' }}>
+        {isOrigin && (
+          <g>
+            <line x1="6" y1="3" x2="6" y2="12" stroke="#14e814" stroke-width="1.8" stroke-linecap="round" />
+            <polygon points="6,3 14,5.5 6,8.5" fill="#14e814" />
+          </g>
+        )}
+        <circle cx="14.5" cy="15.5" r="8.2" fill="#2c7be5" stroke={isActive ? '#f265ff' : '#94c5ff'} stroke-width="1.6" />
+        <line x1="11.5" y1="11.5" x2="17.5" y2="19.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
+      </svg>
+    );
+  }
+  if (kind === 'VOR' || kind === 'NAVAID') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 28 28" style={{ flexShrink: 0, display: 'block' }}>
+        <polygon points="14,4 16.5,11.5 14,14 11.5,11.5" fill={isActive ? '#f265ff' : '#ffffff'} />
+        <polygon points="14,24 16.5,16.5 14,14 11.5,16.5" fill={isActive ? '#f265ff' : '#ffffff'} />
+        <polygon points="5.3,9 11.5,12.5 14,14 10,15" fill={isActive ? '#f265ff' : '#ffffff'} />
+        <polygon points="22.7,19 16.5,15.5 14,14 18,13" fill={isActive ? '#f265ff' : '#ffffff'} />
+        <polygon points="22.7,9 18,15 14,14 16.5,12.5" fill={isActive ? '#f265ff' : '#ffffff'} />
+        <polygon points="5.3,19 10,13 14,14 11.5,15.5" fill={isActive ? '#f265ff' : '#ffffff'} />
+        <circle cx="14" cy="14" r="2.2" fill="#121418" />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" style={{ flexShrink: 0, display: 'block' }}>
+      <polygon
+        points="6,10 14,14 23,20 12,17"
+        fill={isActive ? '#f265ff' : '#00d8ff'}
+        stroke="#ffffff"
+        stroke-width="0.9"
+      />
+      <polygon points="6,10 14,12 19,17 11,15" fill="#ffffff" />
+    </svg>
+  );
 }
 
 export function FplAppView({
@@ -149,18 +203,26 @@ export function FplAppView({
   world,
   onMapRangeChange,
   onCommand,
+  onOpenWptInfo,
   externalMenuOpen = false,
   onExternalMenuClose,
   externalProcOpen = false,
   onExternalProcClose,
+  externalAddOpen = false,
+  externalWptOptsOpen = false,
 }: FplAppViewProps) {
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addInsertIdx, setAddInsertIdx] = useState<number | null>(null);
+  const [addTab, setAddTab] = useState<'KEYPAD' | 'FIND'>('KEYPAD');
+  const [findSubTab, setFindSubTab] = useState<'NEAREST' | 'RECENT' | 'FPL' | 'AIRPORTS' | 'VORS'>('NEAREST');
+  const [recentIdents, setRecentIdents] = useState<string[]>([]);
   const [localProcOpen, setLocalProcOpen] = useState(false);
   const [localFplMenuOpen, setLocalFplMenuOpen] = useState(false);
   const [procSubView, setProcSubView] = useState<'LANDING' | 'PICK'>('LANDING');
   const [insetType, setInsetType] = useState<'Map' | 'Off'>('Map');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [wptOptsUid, setWptOptsUid] = useState<string | null>(null);
   const [procTab, setProcTab] = useState<'APPROACH' | 'DEPARTURE' | 'ARRIVAL'>('APPROACH');
   const [procApproachKind, setProcApproachKind] = useState<'RNAV_LPV' | 'VISUAL'>('RNAV_LPV');
   const [wtProcCatalog, setWtProcCatalog] = useState<WtProcedureCatalog | null>(null);
@@ -170,6 +232,7 @@ export function FplAppView({
 
   const procModalOpen = localProcOpen || externalProcOpen;
   const fplMenuOpen = localFplMenuOpen || externalMenuOpen;
+  const isAddModalVisible = addModalOpen || externalAddOpen;
   const closeProcModal = () => {
     setLocalProcOpen(false);
     setProcSubView('LANDING');
@@ -179,11 +242,122 @@ export function FplAppView({
     setLocalFplMenuOpen(false);
     onExternalMenuClose?.();
   };
+  const closeAddModal = () => {
+    setAddModalOpen(false);
+    setAddInsertIdx(null);
+    setAddTab('KEYPAD');
+  };
 
   const fpl = state.flightPlan;
   const t = state.telemetry;
   const wtActive = Boolean(state.wtSync?.active);
   const searchResults = useNavSearch(world.httpBase, searchQuery, t.latDeg, t.lonDeg);
+
+  // Active waypoint for <IDENT> Options modal
+  const activeWptOpts =
+    (wptOptsUid ? fpl.waypoints.find((w) => w.uid === wptOptsUid) : null) ??
+    (externalWptOptsOpen ? fpl.waypoints[0] ?? null : null);
+  const activeWptOptsIdx = activeWptOpts
+    ? fpl.waypoints.findIndex((w) => w.uid === activeWptOpts.uid)
+    : -1;
+
+  // FastFind top predictive match (exact server search if typed, else nearest airport)
+  const localAirportMatches: SearchResultItem[] = world.navdata.airports
+    .filter((a) => a.type !== 'heliport')
+    .filter(
+      (a) =>
+        searchQuery.length === 0 ||
+        a.ident.toUpperCase().includes(searchQuery) ||
+        a.name.toUpperCase().includes(searchQuery)
+    )
+    .slice(0, 12)
+    .map((a) => ({
+      ident: a.ident,
+      name: a.name,
+      kind: 'AIRPORT' as const,
+      lat: a.lat,
+      lon: a.lon,
+      elevFt: a.elevFt,
+      distanceNm: a.distanceNm ?? 0,
+      bearingDeg: a.bearingDeg ?? 0,
+      airport: a,
+    }));
+
+  const localVorMatches: SearchResultItem[] = world.navdata.navaids
+    .filter(
+      (n) =>
+        searchQuery.length === 0 ||
+        n.ident.toUpperCase().includes(searchQuery) ||
+        n.name.toUpperCase().includes(searchQuery)
+    )
+    .slice(0, 12)
+    .map((n) => ({
+      ident: n.ident,
+      name: n.name,
+      kind: 'NAVAID' as const,
+      lat: n.lat,
+      lon: n.lon,
+      distanceNm: n.distanceNm ?? 0,
+      bearingDeg: n.bearingDeg ?? 0,
+      navaid: n,
+    }));
+
+  const activeCandidates: SearchResultItem[] =
+    searchQuery.length > 0
+      ? searchResults.length > 0
+        ? searchResults
+        : [...localAirportMatches, ...localVorMatches]
+      : localAirportMatches;
+
+  const fastFindMatch: SearchResultItem | null =
+    searchQuery.length > 0 ? activeCandidates[0] ?? null : null;
+
+  const commitAddWaypoint = (item: {
+    ident: string;
+    name: string;
+    kind: 'AIRPORT' | 'NAVAID' | 'FIX' | 'RWY' | 'USER';
+    lat: number;
+    lon: number;
+    elevFt?: number;
+  }) => {
+    const wpInput: FplWaypointInput = {
+      ident: item.ident,
+      name: item.name,
+      kind: item.kind,
+      lat: item.lat,
+      lon: item.lon,
+      elevFt: item.elevFt,
+    };
+    if (addInsertIdx !== null) {
+      onCommand({ type: 'FPL_INSERT_WAYPOINT', index: addInsertIdx, waypoint: wpInput });
+    } else {
+      onCommand({ type: 'FPL_APPEND_WAYPOINT', waypoint: wpInput });
+    }
+    setRecentIdents((prev) => [item.ident, ...prev.filter((id) => id !== item.ident)].slice(0, 8));
+    closeAddModal();
+  };
+
+  // Physical keyboard support while Add Waypoint keypad modal is open
+  useEffect(() => {
+    if (!isAddModalVisible || addTab !== 'KEYPAD') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeAddModal();
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        setSearchQuery((q) => q.slice(0, -1));
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (fastFindMatch) commitAddWaypoint(fastFindMatch);
+      } else if (/^[a-zA-Z0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setSearchQuery((q) => (q.length < 7 ? q + e.key.toUpperCase() : q));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAddModalVisible, addTab, fastFindMatch, addInsertIdx]);
 
   // Pick destination airport for Procedures modal (origin for DEPARTURE, last AIRPORT for ARRIVAL/APPROACH)
   const origFplApt = fpl.waypoints.find((w) => w.kind === 'AIRPORT');
@@ -226,12 +400,14 @@ export function FplAppView({
     };
   }, [procModalOpen, wtActive, procTargetIdent, world.httpBase]);
 
-  const originIdent = fpl.waypoints[0]?.ident ?? '----';
-  const destIdent = fpl.waypoints.length > 1 ? fpl.waypoints[fpl.waypoints.length - 1].ident : originIdent;
+  const originIdent = fpl.waypoints.length > 1 ? fpl.waypoints[0].ident : '----';
+  const destIdent = fpl.waypoints.length > 0 ? fpl.waypoints[fpl.waypoints.length - 1].ident : '----';
+  const hasVnavConstraints =
+    fpl.nav.nextConstraintAltFt !== null || fpl.waypoints.some((w) => w.altitudeConstraintFt !== null);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, minHeight: 0 }}>
-      {/* Top Split Moving Map showing live Magenta Active Route (Exact 07_fpl.png!) */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', flex: 1, minHeight: 0, background: '#000000' }}>
+      {/* Top Split Moving Map showing live Magenta Active Route (Exact 07_fpl.png height=258px, ZERO extra buttons below!) */}
       {insetType === 'Map' && (
         <MovingMap
           state={state}
@@ -240,82 +416,25 @@ export function FplAppView({
           onRangeChange={onMapRangeChange}
           initialRangeNm={15}
           compact
+          compactHeight="258px"
         />
       )}
 
-      {/* Quick FPL Action Row */}
-      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <button
-          type="button"
-          class="axis-pill-btn cyan-outline"
-          style={{ padding: '4px 9px', fontSize: '12px' }}
-          onClick={() => {
-            setProcSubView('LANDING');
-            setLocalProcOpen(true);
-          }}
-        >
-          PROC
-        </button>
-        <button
-          type="button"
-          class={`axis-pill-btn ${fpl.obsActive ? 'selected' : ''}`}
-          style={{ padding: '4px 9px', fontSize: '12px' }}
-          onClick={() => onCommand({ type: 'FPL_TOGGLE_OBS' })}
-        >
-          OBS
-        </button>
-        <button
-          type="button"
-          class={`axis-pill-btn ${fpl.suspended ? 'selected' : ''}`}
-          style={{ padding: '4px 9px', fontSize: '12px' }}
-          onClick={() => onCommand({ type: 'FPL_TOGGLE_SUSP' })}
-        >
-          SUSP
-        </button>
-        {state.wtSync?.connected && (
-          <button
-            type="button"
-            class="axis-pill-btn"
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              borderColor: wtActive ? '#00d800' : '#565c66',
-              color: wtActive ? '#00ff00' : '#aeb5c0',
-            }}
-            onClick={() =>
-              onCommand({ type: 'WT_SET_SYNC_MODE', mode: wtActive ? 'standalone' : 'auto' })
-            }
-            title="Toggle WT G1000 NXi Single-Source-of-Truth Sync"
-          >
-            {wtActive
-              ? `G1000 SYNC${state.wtSync.enhancementsVer ? ' +Enh' : ''}`
-              : 'G1000 OFF'}
-          </button>
-        )}
-        <button
-          type="button"
-          class="axis-pill-btn"
-          style={{ padding: '4px 9px', fontSize: '12px', marginLeft: 'auto' }}
-          onClick={() => setLocalFplMenuOpen(true)}
-          title="Flight Plan Menu"
-        >
-          Menu
-        </button>
-      </div>
-
-      {/* Exact 07_fpl.png / Procedures__...png Column Header */}
+      {/* Exact 07_fpl.png / Procedures__...png Column Header (242px | 96px | 104px | 1fr) */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: '1.6fr 74px 72px 62px',
-          fontSize: '10.5px',
-          fontWeight: 600,
-          color: 'var(--axis-muted)',
-          padding: '2px 6px',
-          borderBottom: '1px solid #30343a',
+          gridTemplateColumns: '242px 96px 104px 1fr',
+          gap: '8px',
+          fontSize: '14.5px',
+          fontWeight: 500,
+          color: '#cfd4dc',
+          padding: '8px 10px 6px',
+          borderBottom: '1.5px solid #484c54',
+          flexShrink: 0,
         }}
       >
-        <span>
+        <span style={{ color: '#e2e6ed' }}>
           {originIdent} / {destIdent}
         </span>
         <span style={{ textAlign: 'center' }}>ALT</span>
@@ -328,22 +447,24 @@ export function FplAppView({
         <div
           class="axis-card active"
           style={{
-            padding: '5px 10px',
+            margin: '6px 10px 0',
+            padding: '6px 10px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            fontSize: '11.5px',
-            fontWeight: 700,
+            fontSize: '13px',
+            fontWeight: 600,
             borderColor: '#f265ff',
           }}
         >
           <span style={{ color: '#ff8cff' }}>
-            HOLD {fpl.hold.ident} · {fpl.hold.turnDirection} {String(Math.round(fpl.hold.inboundCourseDeg)).padStart(3, '0')}° ({fpl.hold.entryType})
+            HOLD {fpl.hold.ident} · {fpl.hold.turnDirection}{' '}
+            {String(Math.round(fpl.hold.inboundCourseDeg)).padStart(3, '0')}° ({fpl.hold.entryType})
           </span>
           <button
             type="button"
             class="axis-pill-btn selected"
-            style={{ padding: '3px 8px', fontSize: '10.5px' }}
+            style={{ padding: '4px 10px', fontSize: '12px' }}
             onClick={() => onCommand({ type: 'FPL_EXIT_HOLD' })}
           >
             Exit Hold
@@ -351,59 +472,107 @@ export function FplAppView({
         </div>
       )}
 
-      {/* Active Procedure Header Pill */}
+      {/* Active Procedure Header Pill (Exact Procedures__GUID-9AB7F172...png!) */}
       {fpl.activeProcedureName && (
         <div
-          class="axis-card"
           style={{
-            padding: '5px 10px',
+            margin: '8px 10px 0',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background: 'linear-gradient(180deg, #27292e 0%, #16181c 100%)',
+            border: '1px solid #353940',
             display: 'flex',
             justifyContent: 'space-between',
-            fontSize: '12px',
-            fontWeight: 700,
+            alignItems: 'center',
+            fontSize: '18px',
+            fontWeight: 500,
           }}
         >
-          <span>Approach</span>
+          <span>
+            Approach – <span style={{ color: 'var(--axis-cyan)' }}>{destIdent}</span>
+          </span>
           <span style={{ color: 'var(--axis-cyan)' }}>{fpl.activeProcedureName}</span>
         </div>
       )}
 
-      {/* Scrollable Waypoint List */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+      {/* Scrollable Waypoint List (Exact 07_fpl.png + Procedures__GUID-9AB7F172...png 4-column floating pills!) */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
+          padding: '10px 10px 12px',
+        }}
+      >
         {fpl.waypoints.map((wp, idx) => {
           const isActive = idx === fpl.activeLegIndex;
-          const isSelected = selectedUid === wp.uid;
+          const isFocused = selectedUid ? selectedUid === wp.uid : idx === 0;
+          const showLegNumbers = idx > 0 || fpl.waypoints.length > 1;
           return (
-            <div key={wp.uid} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <div
-                class={`axis-card ${isActive || isSelected ? 'active' : ''}`}
+            <div
+              key={wp.uid}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '242px 96px 104px 1fr',
+                gap: '8px',
+                alignItems: 'center',
+              }}
+            >
+              {/* Col 1: Exact 242x70px Trainer Waypoint Pill Button */}
+              <button
+                type="button"
                 style={{
-                  padding: '6px 8px',
-                  display: 'grid',
-                  gridTemplateColumns: '1.6fr 74px 72px 62px',
+                  width: '242px',
+                  minHeight: '70px',
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  background: 'linear-gradient(180deg, #282b30 0%, #16181c 100%)',
+                  border: isFocused
+                    ? '2px solid #00ffff'
+                    : isActive
+                      ? '2px solid #f265ff'
+                      : '1px solid #353940',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: '10px',
                   cursor: 'pointer',
-                  borderColor: isActive ? '#f265ff' : isSelected ? '#00ffff' : undefined,
+                  textAlign: 'left',
+                  color: '#ffffff',
+                  fontFamily: 'var(--axis-font)',
                 }}
-                onClick={() => setSelectedUid(isSelected ? null : wp.uid)}
+                onClick={() => {
+                  setSelectedUid(wp.uid);
+                  setWptOptsUid(wp.uid);
+                }}
               >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                    {isActive && <span style={{ color: '#f265ff', fontWeight: 800 }}>→</span>}
-                    <span style={{ fontSize: '14px', fontWeight: 700, color: isActive ? '#ff7aff' : '#ffffff' }}>
+                <WaypointSymbolIcon kind={wp.kind} isOrigin={idx === 0} isActive={isActive} size={28} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '4px' }}>
+                    <span
+                      style={{
+                        fontSize: '22px',
+                        fontWeight: 500,
+                        lineHeight: 1.05,
+                        color: isActive ? '#ff75ff' : '#ffffff',
+                      }}
+                    >
                       {wp.ident}
                     </span>
                     {wp.legRole !== 'ENROUTE' && (
-                      <span style={{ fontSize: '10px', color: 'var(--axis-muted)', textTransform: 'lowercase' }}>
+                      <span style={{ fontSize: '14px', color: '#aeb4be', textTransform: 'lowercase' }}>
                         {wp.legRole}
                       </span>
                     )}
                   </div>
                   <div
                     style={{
-                      fontSize: '10.5px',
-                      color: 'var(--axis-muted)',
+                      fontSize: '14.5px',
+                      color: '#cfd4dc',
+                      lineHeight: 1.15,
+                      marginTop: '2px',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
@@ -412,282 +581,802 @@ export function FplAppView({
                     {wp.name}
                   </div>
                 </div>
+              </button>
 
-                {/* Tappable VNAV Altitude Constraint Box */}
-                <button
-                  type="button"
-                  class="axis-pill-btn"
-                  style={{
-                    padding: '4px 4px',
-                    fontSize: '11.5px',
-                    color: wp.altitudeConstraintFt !== null ? '#00ffff' : '#808690',
-                    textDecoration: wp.altitudeConstraintFt !== null ? 'underline' : 'none',
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const cur = wp.altitudeConstraintFt;
-                    const next =
-                      cur === null
-                        ? Math.max(1500, Math.round((t.indicatedAltFt - 1000) / 500) * 500)
-                        : cur >= 1000
-                          ? cur - 500
-                          : null;
-                    onCommand({ type: 'FPL_SET_ALT_CONSTRAINT', uid: wp.uid, altitudeFt: next });
-                  }}
-                  title="Tap to step VNAV altitude constraint"
-                >
-                  {wp.altitudeConstraintFt !== null ? `${wp.altitudeConstraintFt}FT` : '----FT'}
-                </button>
+              {/* Col 2: Standalone Floating 96x70px ALT Button Pill (exact Procedures__GUID-9AB7F172; clean empty slot when unset like 07_fpl.png!) */}
+              <button
+                type="button"
+                style={{
+                  width: '96px',
+                  height: '70px',
+                  borderRadius: '10px',
+                  background:
+                    wp.altitudeConstraintFt !== null
+                      ? 'linear-gradient(180deg, #282b30 0%, #16181c 100%)'
+                      : 'transparent',
+                  border: wp.altitudeConstraintFt !== null ? '1px solid #353940' : '1px solid transparent',
+                  color: wp.altitudeConstraintFt !== null ? (isActive ? '#f265ff' : '#00ffff') : 'transparent',
+                  fontSize: '20px',
+                  fontWeight: 500,
+                  fontFamily: 'var(--axis-font)',
+                  textDecoration: wp.altitudeConstraintFt !== null ? 'underline' : 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                onClick={() => {
+                  const cur = wp.altitudeConstraintFt;
+                  const next =
+                    cur === null
+                      ? Math.max(1500, Math.round((t.indicatedAltFt + 1000) / 500) * 500)
+                      : cur >= 1000
+                        ? cur - 500
+                        : null;
+                  onCommand({ type: 'FPL_SET_ALT_CONSTRAINT', uid: wp.uid, altitudeFt: next });
+                }}
+                title="Tap to set or adjust VNAV altitude constraint"
+              >
+                {wp.altitudeConstraintFt !== null ? (
+                  <span>
+                    {wp.altitudeConstraintFt}
+                    <span style={{ fontSize: '13px' }}>FT</span>
+                  </span>
+                ) : (
+                  ''
+                )}
+              </button>
 
-                <div style={{ textAlign: 'center', lineHeight: 1.15, fontSize: '11.5px' }}>
-                  <div style={{ fontWeight: 700 }}>
-                    {wp.dtkDeg !== null ? `${String(wp.dtkDeg).padStart(3, '0')}°` : '---°'}
-                  </div>
-                  <div style={{ color: '#cfd4dc', fontSize: '10.5px' }}>
-                    {wp.legDistNm !== null ? `${wp.legDistNm.toFixed(1)}NM` : '--'}
-                  </div>
-                </div>
-
-                <div style={{ textAlign: 'right', fontSize: '12px', fontWeight: 700 }}>
-                  {wp.cumDistNm !== null ? `${wp.cumDistNm.toFixed(1)}NM` : '--'}
-                </div>
+              {/* Col 3: Plain Floating DTK / DIS Text (NO card wrapper — exact 07_fpl.png!) */}
+              <div
+                style={{
+                  textAlign: 'center',
+                  lineHeight: 1.15,
+                  color: isActive ? '#ff75ff' : '#ffffff',
+                }}
+              >
+                {showLegNumbers && wp.dtkDeg !== null ? (
+                  <>
+                    <div style={{ fontSize: '20px', fontWeight: 500 }}>
+                      {String(wp.dtkDeg).padStart(3, '0')}°
+                    </div>
+                    <div style={{ fontSize: '18px', fontWeight: 500, color: isActive ? '#ff75ff' : '#e6eaf0' }}>
+                      {wp.legDistNm !== null ? (
+                        <>
+                          {wp.legDistNm.toFixed(1)}
+                          <span style={{ fontSize: '13px' }}>NM</span>
+                        </>
+                      ) : (
+                        ''
+                      )}
+                    </div>
+                  </>
+                ) : null}
               </div>
 
-              {/* Inline Waypoint Action Drawer when tapped */}
-              {isSelected && (
-                <div style={{ display: 'flex', gap: '6px', padding: '0 4px' }}>
-                  <button
-                    type="button"
-                    class="axis-pill-btn selected"
-                    style={{ flex: 1, padding: '4px 8px', fontSize: '11px' }}
-                    onClick={() => {
-                      onCommand({ type: 'FPL_DIRECT_TO', waypoint: wp });
-                      setSelectedUid(null);
-                    }}
-                  >
-                    D→ Direct-To
-                  </button>
-                  <button
-                    type="button"
-                    class="axis-pill-btn"
-                    style={{ flex: 1, padding: '4px 8px', fontSize: '11px' }}
-                    onClick={() => {
-                      onCommand({ type: 'FPL_ACTIVATE_LEG', index: idx });
-                      setSelectedUid(null);
-                    }}
-                  >
-                    Activate Leg
-                  </button>
-                  <button
-                    type="button"
-                    class="axis-pill-btn"
-                    style={{ padding: '4px 8px', fontSize: '11px' }}
-                    onClick={() => {
-                      onCommand({
-                        type: 'FPL_SET_HOLD',
-                        uid: wp.uid,
-                        inboundCourseDeg: wp.dtkDeg ?? fpl.nav.dtkDeg ?? 360,
-                        turnDirection: 'R',
-                        legDistNm: 4.0,
-                      });
-                      setSelectedUid(null);
-                    }}
-                  >
-                    Hold R
-                  </button>
-                  <button
-                    type="button"
-                    class="axis-pill-btn"
-                    style={{ padding: '4px 8px', fontSize: '11px' }}
-                    onClick={() => {
-                      onCommand({
-                        type: 'FPL_SET_HOLD',
-                        uid: wp.uid,
-                        inboundCourseDeg: wp.dtkDeg ?? fpl.nav.dtkDeg ?? 360,
-                        turnDirection: 'L',
-                        legDistNm: 4.0,
-                      });
-                      setSelectedUid(null);
-                    }}
-                  >
-                    Hold L
-                  </button>
-                  <button
-                    type="button"
-                    class="axis-pill-btn danger"
-                    style={{ padding: '4px 10px', fontSize: '11px' }}
-                    onClick={() => {
-                      onCommand({ type: 'FPL_DELETE_WAYPOINT', uid: wp.uid });
-                      setSelectedUid(null);
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
+              {/* Col 4: Plain Floating DIS (CUM) Text (NO card wrapper — exact 07_fpl.png!) */}
+              <div
+                style={{
+                  textAlign: 'right',
+                  fontSize: '20px',
+                  fontWeight: 500,
+                  color: isActive ? '#ff75ff' : '#ffffff',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {showLegNumbers && wp.cumDistNm !== null && (idx > 0 || wp.cumDistNm > 0) ? (
+                  <>
+                    {wp.cumDistNm >= 100 ? Math.round(wp.cumDistNm) : wp.cumDistNm.toFixed(1)}
+                    <span style={{ fontSize: '13px' }}>NM</span>
+                  </>
+                ) : null}
+              </div>
             </div>
           );
         })}
 
-        {/* Exact 07_fpl.png "+ Add Waypoint" Button */}
+        {/* Exact 07_fpl.png Measured "+ Add Waypoint" Button (W=337px, H=66px, left-aligned!) */}
         <button
           type="button"
-          class="axis-card"
           style={{
+            width: '337px',
+            height: '66px',
+            minHeight: '66px',
+            borderRadius: '10px',
+            background: 'linear-gradient(180deg, #2a2c31 0%, #17191d 100%)',
+            border: '1px solid #353940',
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
-            padding: '10px 12px',
+            gap: '14px',
+            padding: '0 20px',
             color: '#ffffff',
-            fontSize: '14px',
-            fontWeight: 600,
+            fontSize: '22px',
+            fontWeight: 500,
+            fontFamily: 'var(--axis-font)',
             cursor: 'pointer',
+            textAlign: 'left',
           }}
           onClick={() => {
+            setAddInsertIdx(null);
+            setAddTab('KEYPAD');
             setSearchQuery('');
             setAddModalOpen(true);
           }}
         >
-          <span
-            style={{
-              width: '18px',
-              height: '18px',
-              borderRadius: '50%',
-              background: '#ffffff',
-              color: '#000000',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '14px',
-            }}
-          >
-            +
-          </span>
+          <svg width="26" height="26" viewBox="0 0 26 26" style={{ flexShrink: 0, display: 'block' }}>
+            <circle cx="13" cy="13" r="11.5" fill="#ffffff" />
+            <path d="M13 7.2 V18.8 M7.2 13 H18.8" stroke="#181a1f" stroke-width="2.8" stroke-linecap="round" />
+          </svg>
           <span>Add Waypoint</span>
         </button>
       </div>
 
-      {/* Exact Procedures__...png Bottom VNAV Status Footer */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          borderTop: '1px solid #3c4046',
-          paddingTop: '4px',
-          fontSize: '10.5px',
-          color: '#cfd4dc',
-        }}
-      >
-        <span>
-          TOD <strong>{fpl.nav.todDistNm !== null ? `${fpl.nav.todDistNm.toFixed(1)}NM` : '--.-'}</strong>
-        </span>
-        <span>
-          VSR <strong>{fpl.nav.vsrFpm !== null ? `${fpl.nav.vsrFpm}FPM` : '----FPM'}</strong>
-        </span>
-        <span>
-          VDEV{' '}
-          <strong>
-            {fpl.nav.vertDevFt !== null && Math.abs(fpl.nav.vertDevFt) < 99999
-              ? `${Math.round(fpl.nav.vertDevFt)}FT`
-              : '----FT'}
-          </strong>
-        </span>
-        <span>
-          FPA <strong>{fpl.nav.fpaDeg.toFixed(1)}°</strong>
-        </span>
-      </div>
+      {/* Exact Procedures__...png Bottom VNAV Status Footer (shown only when VNAV altitude constraints exist!) */}
+      {hasVnavConstraints && (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            borderTop: '1.5px solid #484c54',
+            padding: '6px 10px 4px',
+            fontSize: '14px',
+            color: '#cfd4dc',
+            flexShrink: 0,
+          }}
+        >
+          <span>
+            TOD <strong style={{ color: '#ffffff' }}>{fpl.nav.todDistNm !== null ? `${fpl.nav.todDistNm.toFixed(1)}NM` : '--:--'}</strong>
+          </span>
+          <span>
+            VSR <strong style={{ color: '#ffffff' }}>{fpl.nav.vsrFpm !== null ? `${fpl.nav.vsrFpm}FPM` : '----FPM'}</strong>
+          </span>
+          <span>
+            VERT DEV{' '}
+            <strong style={{ color: '#ffffff' }}>
+              {fpl.nav.vertDevFt !== null && Math.abs(fpl.nav.vertDevFt) < 99999
+                ? `${Math.round(fpl.nav.vertDevFt)}FT`
+                : '----FT'}
+            </strong>
+          </span>
+          <span>
+            FPA <strong style={{ color: '#ffffff' }}>{fpl.nav.fpaDeg.toFixed(2)}°</strong>
+          </span>
+        </div>
+      )}
 
-      {/* Add Waypoint Identifier Search Modal */}
-      {addModalOpen && (
-        <div class="axis-modal-backdrop" onClick={() => setAddModalOpen(false)}>
-          <div class="axis-trainer-modal" style={{ width: '92%', maxWidth: '400px' }} onClick={(e) => e.stopPropagation()}>
+      {/* Exact Garmin AXIS "<IDENT> Options" Modal (Procedures__GUID-9CB0B247...png, W=382px, right-pane anchored!) */}
+      {activeWptOpts && (
+        <div class="axis-right-modal-backdrop" onClick={() => setWptOptsUid(null)}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '382px', maxHeight: '596px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div class="axis-modal-topbar">
-              <button type="button" class="axis-modal-back-btn" onClick={() => setAddModalOpen(false)}>
-                <svg width="22" height="18" viewBox="0 0 24 20">
+              <button type="button" class="axis-modal-back-btn" onClick={() => setWptOptsUid(null)}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
                   <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
                 </svg>
               </button>
-              <span class="axis-modal-title">Add Waypoint to Flight Plan</span>
-              <span style={{ width: '24px' }} />
+              <span class="axis-modal-title">{activeWptOpts.ident} Options</span>
+              <span style={{ width: '26px' }} />
             </div>
 
-            <input
-              type="text"
-              autoFocus
-              placeholder="Enter ICAO / VOR / City (e.g. KPAE, KSEA, PAE)"
-              value={searchQuery}
-              onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value.toUpperCase())}
-              style={{
-                width: '100%',
-                background: '#000000',
-                color: '#00ffff',
-                border: '2px solid #00ffff',
-                borderRadius: '6px',
-                padding: '8px 10px',
-                fontSize: '16px',
-                fontWeight: 700,
-                letterSpacing: '0.05em',
-                marginBottom: '8px',
-              }}
-            />
-
-            <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-              {(searchQuery.length > 0
-                ? searchResults
-                : world.navdata.airports
-                    .filter((a) => a.type !== 'heliport')
-                    .slice(0, 8)
-                    .map((a) => ({
-                      ident: a.ident,
-                      name: a.name,
-                      kind: 'AIRPORT' as const,
-                      lat: a.lat,
-                      lon: a.lon,
-                      elevFt: a.elevFt,
-                      distanceNm: a.distanceNm ?? 0,
-                      bearingDeg: a.bearingDeg ?? 0,
-                    }))
-              ).map((item) => (
+            <div class="axis-menu-stack" style={{ overflowY: 'auto', flex: 1 }}>
+              <div class="axis-menu-group">
                 <button
-                  key={`${item.kind}_${item.ident}_${item.lat}`}
                   type="button"
-                  class="axis-card"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '7px 10px',
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                  }}
+                  class="axis-menu-row"
                   onClick={() => {
-                    onCommand({
-                      type: 'FPL_APPEND_WAYPOINT',
-                      waypoint: {
-                        ident: item.ident,
-                        name: item.name,
-                        kind: item.kind,
-                        lat: item.lat,
-                        lon: item.lon,
-                        elevFt: item.elevFt,
-                      },
-                    });
-                    setAddModalOpen(false);
+                    onCommand({ type: 'FPL_DIRECT_TO', waypoint: activeWptOpts });
+                    setWptOptsUid(null);
                   }}
                 >
-                  <div>
-                    <div style={{ fontSize: '14px', fontWeight: 700 }}>{item.ident}</div>
-                    <div style={{ fontSize: '11px', color: 'var(--axis-muted)' }}>{item.name}</div>
-                  </div>
-                  <div style={{ textAlign: 'right', fontSize: '11px', color: 'var(--axis-cyan)' }}>
-                    <div>{item.distanceNm.toFixed(1)} NM</div>
-                    <div>{String(item.bearingDeg).padStart(3, '0')}°</div>
-                  </div>
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 28 28">
+                      <text x="5" y="20" fill="#ffffff" font-size="18" font-weight="700" font-family="sans-serif">D</text>
+                      <path d="M3 14 H23 M18 9 L24 14 L18 19" fill="none" stroke="#f265ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span>Direct To</span>
+                  </span>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    if (activeWptOptsIdx >= 0) onCommand({ type: 'FPL_ACTIVATE_LEG', index: activeWptOptsIdx });
+                    setWptOptsUid(null);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 28 28">
+                      <path d="M21 7 H9 V20 H22 M17 15 L23 20 L17 25" fill="none" stroke="#f265ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span>Activate Leg</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    onOpenWptInfo?.(activeWptOpts.ident);
+                    setWptOptsUid(null);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                      <circle cx="11" cy="11" r="6" fill="none" stroke="#ffffff" stroke-width="2" />
+                      <path d="M11 2v3M11 17v3M2 11h3M17 11h3" stroke="#ffffff" stroke-width="2" />
+                      <circle cx="17.5" cy="17.5" r="4.5" fill="#1e88e5" />
+                      <text x="17.5" y="20" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="700">i</text>
+                    </svg>
+                    <span>Waypoint Info</span>
+                  </span>
+                </button>
+              </div>
+
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row focused"
+                  onClick={() => {
+                    setWptOptsUid(null);
+                    setProcSubView('LANDING');
+                    setLocalProcOpen(true);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                      <path d="M6 19 L11 7 C12.5 5 18 5 18 9.5 C18 13.5 14 14 10 14" fill="none" stroke="#f265ff" stroke-width="2.4" stroke-linecap="round" />
+                      <polygon points="5,20 8.5,14 11,17.5" fill="#ffffff" />
+                    </svg>
+                    <span>Load Procedure</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    setWptOptsUid(null);
+                    setProcTab('APPROACH');
+                    setProcSubView('PICK');
+                    setLocalProcOpen(true);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                      <path d="M8 4 L4 20 H20 L16 4 Z" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round" />
+                      <path d="M12 6 V9 M12 12 V15 M12 17.5 V19" stroke="#ffffff" stroke-width="1.8" />
+                    </svg>
+                    <span>Select Runway</span>
+                  </span>
+                </button>
+              </div>
+
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    setAddInsertIdx(Math.max(0, activeWptOptsIdx));
+                    setWptOptsUid(null);
+                    setAddTab('KEYPAD');
+                    setSearchQuery('');
+                    setAddModalOpen(true);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                      <path d="M12 4 L5 12 H9.5 V20 H14.5 V12 H19 Z" fill="#ffffff" />
+                    </svg>
+                    <span>Insert Before</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    setAddInsertIdx(activeWptOptsIdx + 1);
+                    setWptOptsUid(null);
+                    setAddTab('KEYPAD');
+                    setSearchQuery('');
+                    setAddModalOpen(true);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                      <path d="M12 20 L5 12 H9.5 V4 H14.5 V12 H19 Z" fill="#ffffff" />
+                    </svg>
+                    <span>Insert After</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    onCommand({ type: 'FPL_DELETE_WAYPOINT', uid: activeWptOpts.uid });
+                    setWptOptsUid(null);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                      <circle cx="12" cy="12" r="9.5" fill="#ffffff" />
+                      <path d="M8.5 8.5 L15.5 15.5 M15.5 8.5 L8.5 15.5" stroke="#181a1f" stroke-width="2.5" stroke-linecap="round" />
+                    </svg>
+                    <span>Remove Waypoint</span>
+                  </span>
+                </button>
+              </div>
+
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    onCommand({
+                      type: 'FPL_SET_HOLD',
+                      uid: activeWptOpts.uid,
+                      inboundCourseDeg: activeWptOpts.dtkDeg ?? fpl.nav.dtkDeg ?? 360,
+                      turnDirection: 'R',
+                      legDistNm: 4.0,
+                    });
+                    setWptOptsUid(null);
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg class="axis-menu-row-icon" viewBox="0 0 24 24">
+                      <rect x="4" y="7" width="16" height="10" rx="5" fill="none" stroke="#f265ff" stroke-width="2.2" />
+                      <polygon points="15,4.5 19,7 15,9.5" fill="#f265ff" />
+                    </svg>
+                    <span>Hold at Waypoint (R)</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    onCommand({ type: 'FPL_TOGGLE_OBS' });
+                    setWptOptsUid(null);
+                  }}
+                >
+                  <span>OBS Mode</span>
+                  <span class={`axis-toggle-pill ${fpl.obsActive ? 'on' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    onCommand({ type: 'FPL_TOGGLE_SUSP' });
+                    setWptOptsUid(null);
+                  }}
+                >
+                  <span>Suspend Sequencing</span>
+                  <span class={`axis-toggle-pill ${fpl.suspended ? 'on' : ''}`} />
+                </button>
+              </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Exact Garmin AXIS "Add Waypoint" Right-Pane Touchscreen Alphanumeric Keypad + FastFind + Find Submenu */}
+      {isAddModalVisible && (
+        <div class="axis-right-modal-backdrop top-aligned" onClick={closeAddModal}>
+          <div
+            class="axis-trainer-modal"
+            style={{
+              width: '508px',
+              minHeight: '554px',
+              display: 'flex',
+              flexDirection: 'column',
+              padding: '10px 12px 12px',
+              gap: '8px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar" style={{ marginBottom: '2px' }}>
+              <button
+                type="button"
+                class="axis-modal-back-btn"
+                onClick={() => {
+                  if (addTab === 'FIND') setAddTab('KEYPAD');
+                  else closeAddModal();
+                }}
+              >
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">
+                {addTab === 'FIND'
+                  ? 'Find Waypoint'
+                  : addInsertIdx !== null
+                    ? 'Insert Waypoint'
+                    : 'Add Waypoint'}
+              </span>
+              <span style={{ width: '34px' }} />
+            </div>
+
+            {addTab === 'KEYPAD' ? (
+              <>
+                {/* Top Garmin Identifier Readout Bar (Cyan typed text + muted FastFind ghost suffix + ⌫ Backspace) */}
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'stretch' }}>
+                  <div
+                    style={{
+                      flex: 1,
+                      height: '52px',
+                      background: '#000000',
+                      border: '2px solid #00ffff',
+                      borderRadius: '8px',
+                      padding: '0 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        fontSize: '30px',
+                        fontWeight: 600,
+                        letterSpacing: '0.08em',
+                        fontFamily: 'var(--axis-font)',
+                      }}
+                    >
+                      <span style={{ color: '#00ffff' }}>{searchQuery}</span>
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          width: '14px',
+                          height: '28px',
+                          background: 'rgba(0, 255, 255, 0.85)',
+                          marginLeft: '2px',
+                          borderRadius: '2px',
+                        }}
+                      />
+                      {fastFindMatch &&
+                        searchQuery.length > 0 &&
+                        fastFindMatch.ident.toUpperCase().startsWith(searchQuery) && (
+                          <span style={{ color: '#5c6674', marginLeft: '1px' }}>
+                            {fastFindMatch.ident.slice(searchQuery.length)}
+                          </span>
+                        )}
+                      {searchQuery.length === 0 && (
+                        <span style={{ color: '#56606e', fontSize: '18px', letterSpacing: '0.02em', marginLeft: '10px', fontWeight: 500 }}>
+                          Enter Identifier
+                        </span>
+                      )}
+                    </div>
+                    {fastFindMatch && (
+                      <span style={{ fontSize: '13.5px', color: '#cfd4dc', whiteSpace: 'nowrap', marginLeft: '8px' }}>
+                        {fastFindMatch.distanceNm.toFixed(1)}NM
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Garmin ⌫ Backspace Key (matches 05_com_tune.png!) */}
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{
+                      width: '66px',
+                      height: '52px',
+                      padding: 0,
+                      borderRadius: '8px',
+                      background: 'linear-gradient(180deg, #2d3037 0%, #17191e 100%)',
+                    }}
+                    onClick={() => setSearchQuery((q) => q.slice(0, -1))}
+                    title="Backspace"
+                  >
+                    <svg width="38" height="24" viewBox="0 0 38 24">
+                      <path
+                        d="M13 3 H34 C35.5 3 36.5 4 36.5 5.5 V18.5 C36.5 20 35.5 21 34 21 H13 L3 12 Z"
+                        fill="#ffffff"
+                      />
+                      <path d="M18 8 L28 16 M28 8 L18 16" stroke="#181a1f" stroke-width="2.6" stroke-linecap="round" />
+                    </svg>
+                  </button>
+                </div>
+
+                {/* Garmin FastFind Live Prediction Strip (1-tap accept!) */}
+                <button
+                  type="button"
+                  disabled={!fastFindMatch}
+                  style={{
+                    width: '100%',
+                    height: '58px',
+                    borderRadius: '9px',
+                    padding: '6px 12px',
+                    background: fastFindMatch
+                      ? 'linear-gradient(180deg, #252b34 0%, #15181e 100%)'
+                      : 'rgba(18, 20, 24, 0.7)',
+                    border: fastFindMatch ? '1.6px solid #00ffff' : '1px solid #2b2f38',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    cursor: fastFindMatch ? 'pointer' : 'default',
+                    textAlign: 'left',
+                    color: '#ffffff',
+                    fontFamily: 'var(--axis-font)',
+                  }}
+                  onClick={() => {
+                    if (fastFindMatch) commitAddWaypoint(fastFindMatch);
+                  }}
+                >
+                  {fastFindMatch ? (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <WaypointSymbolIcon kind={fastFindMatch.kind} size={26} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                            <span style={{ fontSize: '20px', fontWeight: 600, color: '#00ffff' }}>
+                              {fastFindMatch.ident}
+                            </span>
+                            <span style={{ fontSize: '12px', color: '#8f98a6', fontWeight: 500 }}>FastFind</span>
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '14px',
+                              color: '#d4d9e1',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {fastFindMatch.name}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right', fontSize: '14px', color: '#cfd4dc', flexShrink: 0, lineHeight: 1.15 }}>
+                        <div style={{ color: '#00ffff', fontWeight: 600 }}>{fastFindMatch.distanceNm.toFixed(1)}NM</div>
+                        <div>{String(Math.round(fastFindMatch.bearingDeg)).padStart(3, '0')}°</div>
+                      </div>
+                    </>
+                  ) : (
+                    <span style={{ fontSize: '15px', color: '#788290', margin: '0 auto' }}>
+                      FastFind — Type an identifier or tap Find
+                    </span>
+                  )}
+                </button>
+
+                {/* Runner-up FastFind Quick Chips (when multiple matches exist) */}
+                {searchQuery.length > 0 && activeCandidates.length > 1 && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                    {activeCandidates.slice(1, 4).map((cand) => (
+                      <button
+                        key={`${cand.kind}_${cand.ident}_${cand.lat}`}
+                        type="button"
+                        class="axis-pill-btn"
+                        style={{
+                          padding: '5px 8px',
+                          justifyContent: 'space-between',
+                          fontSize: '14px',
+                          background: 'linear-gradient(180deg, #242830 0%, #15171c 100%)',
+                        }}
+                        onClick={() => commitAddWaypoint(cand)}
+                      >
+                        <span style={{ color: '#00ffff', fontWeight: 600 }}>{cand.ident}</span>
+                        <span style={{ color: '#aeb5c0', fontSize: '12px' }}>{cand.distanceNm.toFixed(0)}NM</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Exact Garmin AXIS Touchscreen Alphanumeric Keyboard (4 rows) */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '2px' }}>
+                  {[
+                    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+                    ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+                    ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+                    ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
+                  ].map((row, rIdx) => (
+                    <div
+                      key={rIdx}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'center',
+                        gap: '5px',
+                      }}
+                    >
+                      {row.map((ch) => (
+                        <button
+                          key={ch}
+                          type="button"
+                          style={{
+                            width: '43px',
+                            height: '48px',
+                            borderRadius: '7px',
+                            background: 'linear-gradient(180deg, #2d3037 0%, #17191e 100%)',
+                            border: '1px solid #3c414b',
+                            color: '#ffffff',
+                            fontSize: '21px',
+                            fontWeight: 500,
+                            fontFamily: 'var(--axis-font)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          onClick={() => setSearchQuery((q) => (q.length < 7 ? q + ch : q))}
+                        >
+                          {ch}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Bottom Action Row: Find | Clear | Enter */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.25fr', gap: '10px', marginTop: 'auto', paddingTop: '6px' }}>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{
+                      height: '54px',
+                      fontSize: '18px',
+                      fontWeight: 500,
+                      borderRadius: '9px',
+                      background: 'linear-gradient(180deg, #2b2e35 0%, #17191e 100%)',
+                    }}
+                    onClick={() => setAddTab('FIND')}
+                  >
+                    <svg width="24" height="24" viewBox="0 0 24 24">
+                      <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#ffffff" stroke-width="2.2" />
+                      <line x1="15.5" y1="15.5" x2="21" y2="21" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
+                    </svg>
+                    <span>Find</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{
+                      height: '54px',
+                      fontSize: '18px',
+                      fontWeight: 500,
+                      borderRadius: '9px',
+                      background: 'linear-gradient(180deg, #2b2e35 0%, #17191e 100%)',
+                    }}
+                    onClick={() => setSearchQuery('')}
+                  >
+                    <span>Clear</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn cyan-outline"
+                    disabled={!fastFindMatch}
+                    style={{
+                      height: '54px',
+                      fontSize: '19px',
+                      fontWeight: 500,
+                      borderRadius: '9px',
+                      color: '#ffffff',
+                      opacity: fastFindMatch ? 1 : 0.45,
+                      background: 'linear-gradient(180deg, #2a2f38 0%, #171a20 100%)',
+                    }}
+                    onClick={() => {
+                      if (fastFindMatch) commitAddWaypoint(fastFindMatch);
+                    }}
+                  >
+                    <span>Enter</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              /* Garmin AXIS "Find Waypoint" Tabbed Submenu (Nearest | Recent | Flight Plan | Airports | VORs) */
+              <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+                <div class="axis-htab-row">
+                  {(
+                    [
+                      ['NEAREST', 'Nearest'],
+                      ['RECENT', 'Recent'],
+                      ['FPL', 'Flight Plan'],
+                      ['AIRPORTS', 'Airports'],
+                      ['VORS', 'VORs'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      class={`axis-htab ${findSubTab === id ? 'active' : ''}`}
+                      style={{ minHeight: '44px', fontSize: '15px' }}
+                      onClick={() => setFindSubTab(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  class="axis-folder-panel"
+                  style={{
+                    flex: 1,
+                    minHeight: 0,
+                    maxHeight: '420px',
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '7px',
+                  }}
+                >
+                  {(() => {
+                    const list: SearchResultItem[] =
+                      findSubTab === 'NEAREST' || findSubTab === 'AIRPORTS'
+                        ? localAirportMatches
+                        : findSubTab === 'VORS'
+                          ? localVorMatches
+                          : findSubTab === 'FPL'
+                            ? fpl.waypoints.map((w) => ({
+                                ident: w.ident,
+                                name: w.name,
+                                kind: w.kind === 'AIRPORT' ? 'AIRPORT' : 'NAVAID',
+                                lat: w.lat,
+                                lon: w.lon,
+                                elevFt: w.elevFt,
+                                distanceNm: w.legDistNm ?? 0,
+                                bearingDeg: w.dtkDeg ?? 0,
+                              }))
+                            : recentIdents
+                                .map((id) => localAirportMatches.find((a) => a.ident === id) ?? localVorMatches.find((v) => v.ident === id))
+                                .filter((x): x is SearchResultItem => Boolean(x));
+
+                    if (list.length === 0) {
+                      return (
+                        <div style={{ padding: '24px', textAlign: 'center', color: '#8f98a6', fontSize: '16px' }}>
+                          No {findSubTab.toLowerCase()} waypoints available yet.
+                        </div>
+                      );
+                    }
+                    return list.map((item) => (
+                      <button
+                        key={`${item.kind}_${item.ident}_${item.lat}`}
+                        type="button"
+                        style={{
+                          width: '100%',
+                          padding: '10px 12px',
+                          borderRadius: '9px',
+                          background: 'linear-gradient(180deg, #272a30 0%, #16181c 100%)',
+                          border: '1px solid #353940',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          color: '#ffffff',
+                          fontFamily: 'var(--axis-font)',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                        onClick={() => commitAddWaypoint(item)}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                          <WaypointSymbolIcon kind={item.kind} size={26} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '19px', fontWeight: 500, color: '#00ffff' }}>{item.ident}</div>
+                            <div
+                              style={{
+                                fontSize: '13.5px',
+                                color: '#cfd4dc',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {item.name}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right', fontSize: '14px', color: '#cfd4dc', flexShrink: 0 }}>
+                          <div style={{ color: '#ffffff', fontWeight: 500 }}>{item.distanceNm.toFixed(1)}NM</div>
+                          <div>{String(Math.round(item.bearingDeg)).padStart(3, '0')}°</div>
+                        </div>
+                      </button>
+                    ));
+                  })()}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -710,7 +1399,7 @@ export function FplAppView({
               <span style={{ width: '26px' }} />
             </div>
 
-            <div class="axis-menu-stack">
+            <div class="axis-menu-stack" style={{ overflowY: 'auto', flex: 1 }}>
               <div class="axis-menu-group">
                 <button
                   type="button"
@@ -829,6 +1518,50 @@ export function FplAppView({
                     <span>Edit Data Fields</span>
                   </span>
                 </button>
+              </div>
+
+              {/* Scrollable Flight Plan Controls (Procedures, OBS, Suspend, WT G1000 NXi Sync) */}
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    closeFplMenu();
+                    setProcSubView('LANDING');
+                    setLocalProcOpen(true);
+                  }}
+                >
+                  <span>Procedures</span>
+                  <span class="axis-menu-row-val">PROC</span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => onCommand({ type: 'FPL_TOGGLE_OBS' })}
+                >
+                  <span>OBS Mode</span>
+                  <span class={`axis-toggle-pill ${fpl.obsActive ? 'on' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => onCommand({ type: 'FPL_TOGGLE_SUSP' })}
+                >
+                  <span>Suspend Leg</span>
+                  <span class={`axis-toggle-pill ${fpl.suspended ? 'on' : ''}`} />
+                </button>
+                {state.wtSync?.connected && (
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() =>
+                      onCommand({ type: 'WT_SET_SYNC_MODE', mode: wtActive ? 'standalone' : 'auto' })
+                    }
+                  >
+                    <span>WT G1000 NXi Sync</span>
+                    <span class={`axis-toggle-pill ${wtActive ? 'on' : ''}`} />
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1784,7 +2517,7 @@ export function WptInfoView({
               <span style={{ width: '26px' }} />
             </div>
 
-            <div class="axis-menu-stack">
+            <div class="axis-menu-stack" style={{ overflowY: 'auto', flex: 1 }}>
               <div class="axis-menu-group">
                 <button
                   type="button"
