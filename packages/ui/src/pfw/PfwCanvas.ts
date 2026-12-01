@@ -76,7 +76,6 @@ export function renderPfwCanvas(
   // =========================================================================
   // 1. FULL-BLEED SKY & EARTH ADI + PITCH LADDER
   // =========================================================================
-  ctx.save();
   const bankRad = -t.bankDeg * DEG2RAD;
   const pitchOffset = t.pitchDeg * pxPerDegPitch;
 
@@ -1346,6 +1345,7 @@ export function renderPfwCanvas(
   }
 
   // Cyan Bearing Pointers 1 & 2 (Single-line & Double-line arrows on HSI!)
+  const nav = state.flightPlan.nav;
   const drawBearingPointer = (src: 'OFF' | 'GPS' | 'NAV1' | 'NAV2' | undefined, isDouble: boolean) => {
     if (!src || src === 'OFF') return;
     let brg: number | null = null;
@@ -1477,7 +1477,6 @@ export function renderPfwCanvas(
   ctx.stroke();
 
   // TO/FROM triangle (points UP for TO, DOWN for FROM)
-  const nav = state.flightPlan.nav;
   const toFromDir = state.cdiSource === 'GPS' ? (nav.toFrom === 'FROM' ? -1 : 1) : 1;
   if (state.cdiSource !== 'GPS' || nav.toFrom !== 'NONE') {
     ctx.beginPath();

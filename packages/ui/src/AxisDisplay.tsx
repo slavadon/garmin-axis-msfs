@@ -164,6 +164,9 @@ export function AxisDisplay({
   const latestStateRef = useRef<AxisState>(state);
   const latestWorldRef = useRef<WorldSnapshot>(world);
   const svtEnabledRef = useRef<boolean>(svtEnabled);
+  const latencyMsRef = useRef<number | null>(latencyMs);
+  const statusRef = useRef<ConnectionStatus>(status);
+  const onStatsRef = useRef(onStats);
   const worldClientRef = useRef<WorldDataClient | null>(null);
   const wsClientRef = useRef<AxisWsClient | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -172,6 +175,9 @@ export function AxisDisplay({
   latestStateRef.current = state;
   latestWorldRef.current = world;
   svtEnabledRef.current = svtEnabled;
+  latencyMsRef.current = latencyMs;
+  statusRef.current = status;
+  onStatsRef.current = onStats;
 
   // Shared worldwide DEM terrain & OurAirports navdata client
   useEffect(() => {
@@ -264,18 +270,23 @@ export function AxisDisplay({
         }
         const ctx = canvas.getContext('2d');
         if (ctx) {
+          // Use absolute setTransform (never cumulative ctx.scale) so Retina dpr=2 on iPadOS can never drift
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.save();
-          ctx.scale(dpr, dpr);
-          renderPfwCanvas(
-            ctx,
-            rect.width,
-            rect.height,
-            latestStateRef.current,
-            displayId,
-            latestWorldRef.current,
-            svtEnabledRef.current
-          );
-          ctx.restore();
+          try {
+            renderPfwCanvas(
+              ctx,
+              rect.width,
+              rect.height,
+              latestStateRef.current,
+              displayId,
+              latestWorldRef.current,
+              svtEnabledRef.current
+            );
+          } finally {
+            ctx.restore();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+          }
         }
       }
 
@@ -284,7 +295,7 @@ export function AxisDisplay({
         const fps = Math.round((frames * 1000) / (now - lastFpsTick));
         frames = 0;
         lastFpsTick = now;
-        onStats?.({ fps, latencyMs, status });
+        onStatsRef.current?.({ fps, latencyMs: latencyMsRef.current, status: statusRef.current });
       }
 
       rafId = window.requestAnimationFrame(draw);
@@ -294,7 +305,7 @@ export function AxisDisplay({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [displayId, latencyMs, status, onStats]);
+  }, [displayId]);
 
   const sendCommand = (cmd: DisplayCommand) => {
     if (cmd.type === 'BEZEL_KEY' && cmd.key === 'BACK' && !cmd.longPress && directToOpen) {

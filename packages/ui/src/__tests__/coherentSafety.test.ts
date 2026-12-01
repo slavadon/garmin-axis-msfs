@@ -28,4 +28,16 @@ describe('MSFS Coherent GT compatibility invariants', () => {
       expect(content).not.toMatch(/WebGLRenderingContext|WebGL2RenderingContext/);
     }
   });
+
+  it('keeps Canvas 2D save()/restore() strictly balanced so Retina (dpr>=2) never drifts', () => {
+    const srcDir = path.resolve(__dirname, '..');
+    const files = collectSourceFiles(srcDir);
+
+    for (const file of files) {
+      const content = fs.readFileSync(file, 'utf8');
+      const saves = (content.match(/\.save\(\)/g) || []).length;
+      const restores = (content.match(/\.restore\(\)/g) || []).length;
+      expect(saves, `Unbalanced ctx.save()/ctx.restore() in ${path.basename(file)}`).toBe(restores);
+    }
+  });
 });
