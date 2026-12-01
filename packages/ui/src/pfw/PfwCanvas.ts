@@ -62,6 +62,84 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+export type PfwTouchTarget =
+  | 'BARO'
+  | 'ALT_BUG'
+  | 'IAS_BUG'
+  | 'HDG_PILL'
+  | 'DTK_PILL'
+  | 'HSI_CENTER'
+  | 'AFCS_FMA'
+  | null;
+
+/**
+ * Exact pixel hit-test for direct-touch Garmin AXIS PFD controls (works in both Split & Full PFD).
+ */
+export function hitTestPfw(x: number, y: number, width: number, height: number): PfwTouchTarget {
+  if (width <= 0 || height <= 0) return null;
+  const cx = width * 0.5;
+  const adiCy = height * 0.3388;
+  const pfdClusterW = Math.min(width, 574);
+  const pfdLeft = cx - pfdClusterW * 0.5;
+  const pfdRight = cx + pfdClusterW * 0.5;
+
+  // 1. AFCS FMA Scoreboard (top center)
+  const fmaW = Math.min(340, pfdClusterW * 0.56);
+  const fmaH = 38;
+  const fmaX = cx - fmaW * 0.5;
+  if (x >= fmaX && x <= fmaX + fmaW && y >= 0 && y <= fmaH + 4) return 'AFCS_FMA';
+
+  // 2. IAS / ALT Tape geometry
+  const marginX = Math.round(pfdLeft + pfdClusterW * 0.048);
+  const tapeW = Math.max(94, Math.min(108, Math.round(pfdClusterW * 0.184)));
+  const tapeTop = Math.max(40, Math.round(height * 0.072));
+  const headerH = 30;
+  const iasBodyY = tapeTop + headerH;
+  const tapeH = Math.max(210, Math.round((adiCy - iasBodyY) * 2));
+
+  if (x >= marginX && x <= marginX + tapeW && y >= tapeTop && y <= tapeTop + headerH + 4) {
+    return 'IAS_BUG';
+  }
+
+  const vsiW = 28;
+  const altW = Math.max(94, Math.min(106, Math.round(pfdClusterW * 0.177)));
+  const altX = Math.round(pfdRight - 4 - vsiW - altW);
+  if (x >= altX && x <= altX + altW && y >= tapeTop && y <= tapeTop + headerH + 4) {
+    return 'ALT_BUG';
+  }
+
+  const baroY = iasBodyY + tapeH + 2;
+  if (x >= altX && x <= altX + altW && y >= baroY - 2 && y <= baroY + 34) {
+    return 'BARO';
+  }
+
+  // 3. HDG & DTK/CRS Pills flanking HSI Heading Box
+  const hsiR = Math.min(pfdClusterW * 0.271, height * 0.239);
+  const hsiCy = height * 0.795;
+  const hdgBoxW = 78;
+  const hdgBoxTop = hsiCy - hsiR - 36;
+  const pillW = 68;
+  const pillH = 44;
+  const pillY = hdgBoxTop + 2;
+  const leftPillX = cx - hdgBoxW * 0.5 - pillW - 12;
+  const rightPillX = cx + hdgBoxW * 0.5 + 12;
+
+  if (x >= leftPillX && x <= leftPillX + pillW && y >= pillY && y <= pillY + pillH) {
+    return 'HDG_PILL';
+  }
+  if (x >= rightPillX && x <= rightPillX + pillW && y >= pillY && y <= pillY + pillH) {
+    return 'DTK_PILL';
+  }
+
+  // 4. HSI Center (Tap to toggle 360° / ARC mode)
+  const distHsi = Math.hypot(x - cx, y - hsiCy);
+  if (distHsi <= hsiR * 0.55) {
+    return 'HSI_CENTER';
+  }
+
+  return null;
+}
+
 /**
  * Pure HTML5 Canvas 2D Garmin AXIS Primary Flight Window (PFW) renderer.
  * Modeled directly from Garmin AXIS Pilot's Guide (190-03123-01) figures:

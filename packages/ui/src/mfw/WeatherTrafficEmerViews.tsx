@@ -95,7 +95,7 @@ export function WeatherAppView({
     const h = rect.height;
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const ringR = Math.min(w, h) * 0.305;
+    const ringR = Math.min(w, h) * 0.275;
     const pxPerNm = ringR / rangeNm;
     const ownLat = state.telemetry.latDeg;
     const ownLon = state.telemetry.lonDeg;

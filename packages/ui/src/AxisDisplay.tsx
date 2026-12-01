@@ -14,7 +14,8 @@ import { EisStrip } from './eis/EisStrip.js';
 import { DirectToModal } from './mfw/FplAndWptViews.js';
 import { MfwPane } from './mfw/MfwPane.js';
 import { AudioPanelModal } from './mfw/WeatherTrafficEmerViews.js';
-import { renderPfwCanvas } from './pfw/PfwCanvas.js';
+import { hitTestPfw, renderPfwCanvas, type PfwTouchTarget } from './pfw/PfwCanvas.js';
+import { PfwTouchModal } from './pfw/PfwTouchModal.js';
 import { AxisWsClient, type ConnectionStatus } from './transport/wsClient.js';
 import { WorldDataClient, type WorldSnapshot } from './world/worldDataStore.js';
 import './styles/axis.css';
@@ -137,6 +138,199 @@ function createBootState(): AxisState {
   };
 }
 
+function applyAuditOverrides(
+  base: AxisState,
+  auditScreen: string | null,
+  auditState: string | null,
+  displayId: DisplayId
+): AxisState {
+  if (auditScreen !== 'full_pfd' && !auditState) return base;
+  let next: AxisState = base;
+
+  if (auditScreen === 'full_pfd') {
+    next = {
+      ...next,
+      displays: {
+        ...next.displays,
+        [displayId]: { ...next.displays[displayId], splitScreen: false },
+      },
+    };
+  }
+
+  if (auditState === 'airborne') {
+    next = {
+      ...next,
+      telemetry: {
+        ...next.telemetry,
+        iasKt: 107,
+        tasKt: 112,
+        groundSpeedKt: 114,
+        indicatedAltFt: 2720,
+        pressureAltFt: 2700,
+        radarAltFt: 2240,
+        verticalSpeedFpm: -420,
+        pitchDeg: -2.2,
+        bankDeg: 6,
+        headingMagDeg: 342,
+        headingTrueDeg: 358,
+        trackTrueDeg: 345,
+        windDirTrueDeg: 280,
+        windSpeedKt: 12,
+        onGround: false,
+      },
+      bugs: {
+        ...next.bugs,
+        selectedHeadingDeg: 345,
+        selectedAltitudeFt: 2000,
+        selectedCourseDeg: 345,
+        selectedIasKt: 105,
+      },
+      afcs: {
+        ...next.afcs,
+        fdActive: true,
+        apEngaged: true,
+        ydEngaged: true,
+        lateralActive: 'GPS',
+        verticalActive: 'VS',
+        verticalRefLabel: '↓400FPM',
+        verticalArmed: 'ALTS',
+        fdPitchDeg: -2.0,
+        fdBankDeg: 5.5,
+      },
+      flightPlan: {
+        ...next.flightPlan,
+        nav: {
+          ...next.flightPlan.nav,
+          fromIdent: 'KAWO',
+          activeIdent: 'KPAE',
+          dtkDeg: 183,
+          disNm: 14.3,
+          eteSec: 465,
+          etaMs: next.serverTimeMs + 465_000,
+          xtkNm: 0.14,
+          cdiDeflection: 0.14,
+          toFrom: 'TO',
+          rnpNm: 1.0,
+          nextConstraintAltFt: 2000,
+          vdiDeflection: 0.35,
+          vsrFpm: -450,
+        },
+      },
+    };
+  } else if (auditState === 'ils') {
+    next = {
+      ...next,
+      cdiSource: 'LOC1',
+      telemetry: {
+        ...next.telemetry,
+        iasKt: 88,
+        tasKt: 90,
+        groundSpeedKt: 86,
+        indicatedAltFt: 1840,
+        pressureAltFt: 1840,
+        radarAltFt: 1320,
+        verticalSpeedFpm: -480,
+        pitchDeg: -3.0,
+        bankDeg: 1.5,
+        headingMagDeg: 164,
+        headingTrueDeg: 180,
+        trackTrueDeg: 165,
+        windDirTrueDeg: 190,
+        windSpeedKt: 7,
+        onGround: false,
+        radios: {
+          ...next.telemetry.radios,
+          nav1ActiveKhz: 109300,
+          nav1Ident: 'IPAE',
+          nav1ObsDeg: 164,
+          nav1HasLoc: true,
+          nav1HasGs: true,
+          nav1CdiDeflection: -0.18,
+          nav1GsDeflection: 0.22,
+        },
+      },
+      bugs: {
+        ...next.bugs,
+        selectedHeadingDeg: 164,
+        selectedAltitudeFt: 2000,
+        selectedCourseDeg: 164,
+        selectedIasKt: 85,
+      },
+      afcs: {
+        ...next.afcs,
+        fdActive: true,
+        apEngaged: true,
+        ydEngaged: true,
+        lateralActive: 'LOC',
+        verticalActive: 'GS',
+        verticalRefLabel: null,
+        verticalArmed: null,
+        apprArmed: true,
+        fdPitchDeg: -3.2,
+        fdBankDeg: 0,
+      },
+    };
+  } else if (auditState === 'unusual') {
+    next = {
+      ...next,
+      telemetry: {
+        ...next.telemetry,
+        iasKt: 158,
+        tasKt: 164,
+        groundSpeedKt: 160,
+        indicatedAltFt: 1920,
+        pressureAltFt: 1920,
+        radarAltFt: 1140,
+        verticalSpeedFpm: -2100,
+        pitchDeg: -34,
+        bankDeg: 42,
+        onGround: false,
+      },
+      alerts: [
+        {
+          id: 'audit_terrain',
+          severity: 'WARNING',
+          message: 'TERRAIN',
+          acknowledged: false,
+          timestampMs: next.serverTimeMs,
+        },
+      ],
+    };
+  } else if (auditState === 'lean') {
+    next = {
+      ...next,
+      telemetry: {
+        ...next.telemetry,
+        engine: {
+          ...next.telemetry.engine,
+          rpm: 2380,
+          fuelFlowGph: 8.6,
+          chtF: [302, 311, 302, 293],
+          egtF: [1520, 1535, 1510, 1480],
+        },
+      },
+      eis: {
+        ...next.eis,
+        leanMode: 'LEAN',
+        hottestChtCyl: 2,
+        hottestEgtCyl: 2,
+        firstPeakCyl: 2,
+        lastPeakCyl: 4,
+        chtSpreadF: 18,
+        egtSpreadF: 55,
+        cylinders: [
+          { cylIndex: 1, chtF: 302, egtF: 1520, peakEgtF: 1538, deltaFromPeakF: -18, peaked: true, peakOrder: 2 },
+          { cylIndex: 2, chtF: 311, egtF: 1535, peakEgtF: 1571, deltaFromPeakF: -36, peaked: true, peakOrder: 1 },
+          { cylIndex: 3, chtF: 302, egtF: 1510, peakEgtF: 1524, deltaFromPeakF: -14, peaked: true, peakOrder: 3 },
+          { cylIndex: 4, chtF: 293, egtF: 1480, peakEgtF: 1570, deltaFromPeakF: -90, peaked: true, peakOrder: 4 },
+        ],
+      },
+    };
+  }
+
+  return next;
+}
+
 export function AxisDisplay({
   displayId,
   wsUrl,
@@ -144,12 +338,12 @@ export function AxisDisplay({
   showVirtualBezel = true,
   onStats,
 }: AxisDisplayProps) {
-  const auditScreen = (() => {
+  const { auditScreen, auditState } = (() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      return sp.get('auditScreen');
+      return { auditScreen: sp.get('auditScreen'), auditState: sp.get('auditState') };
     } catch {
-      return null;
+      return { auditScreen: null, auditState: null };
     }
   })();
 
@@ -161,6 +355,14 @@ export function AxisDisplay({
   const [directToOpen, setDirectToOpen] = useState<boolean>(auditScreen === 'direct_to');
   const [mfwMenuOpen, setMfwMenuOpen] = useState<boolean>(false);
   const [audioOpen, setAudioOpen] = useState<boolean>(false);
+  const [pfwTouchTarget, setPfwTouchTarget] = useState<Exclude<PfwTouchTarget, null | 'HSI_CENTER'> | null>(() =>
+    auditScreen === 'baro_touch'
+      ? 'BARO'
+      : auditScreen === 'afcs_touch'
+        ? 'AFCS_FMA'
+        : null
+  );
+  const [pfwHovering, setPfwHovering] = useState<boolean>(false);
   const [world, setWorld] = useState<WorldSnapshot>({
     httpBase: '',
     terrain: null,
@@ -181,8 +383,11 @@ export function AxisDisplay({
   const wsClientRef = useRef<AxisWsClient | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  // Effective display state (identical to live state unless ?auditState / ?auditScreen=full_pfd is active)
+  const effectiveState = applyAuditOverrides(state, auditScreen, auditState, displayId);
+
   // Keep latest refs synchronized for the 60fps Canvas 2D loop
-  latestStateRef.current = state;
+  latestStateRef.current = effectiveState;
   latestWorldRef.current = world;
   svtEnabledRef.current = svtEnabled;
   latencyMsRef.current = latencyMs;
@@ -226,7 +431,7 @@ export function AxisDisplay({
         setStatus(nextStatus);
       },
       onStateSnapshot: (nextState) => {
-        latestStateRef.current = nextState;
+        latestStateRef.current = applyAuditOverrides(nextState, auditScreen, auditState, displayId);
         setState(nextState);
         lastDomUpdateMs = performance.now();
       },
@@ -238,7 +443,7 @@ export function AxisDisplay({
           serverTimeMs,
           telemetry,
         };
-        latestStateRef.current = merged;
+        latestStateRef.current = applyAuditOverrides(merged, auditScreen, auditState, displayId);
 
         // Throttle DOM/Preact re-renders (CNS bar, EIS, MFW) to ~15Hz for silky Coherent GT perf
         const now = performance.now();
@@ -319,6 +524,10 @@ export function AxisDisplay({
 
   const sendCommand = (cmd: DisplayCommand) => {
     if (cmd.type === 'BEZEL_KEY' && cmd.key === 'BACK' && !cmd.longPress) {
+      if (pfwTouchTarget) {
+        setPfwTouchTarget(null);
+        return;
+      }
       if (directToOpen) {
         setDirectToOpen(false);
         return;
@@ -331,10 +540,31 @@ export function AxisDisplay({
     wsClientRef.current?.sendCommand(cmd);
   };
 
-  const disp = state.displays[displayId];
+  const handlePfwClick = (ev: MouseEvent) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const hit = hitTestPfw(ev.clientX - rect.left, ev.clientY - rect.top, rect.width, rect.height);
+    if (!hit) return;
+    if (hit === 'HSI_CENTER') {
+      sendCommand({ type: 'DISPLAY_TOGGLE_HSI_MODE', displayId });
+      return;
+    }
+    setPfwTouchTarget(hit);
+  };
+
+  const handlePfwMove = (ev: MouseEvent) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const hit = hitTestPfw(ev.clientX - rect.left, ev.clientY - rect.top, rect.width, rect.height);
+    setPfwHovering(hit !== null);
+  };
+
+  const disp = effectiveState.displays[displayId];
   const showPfw = disp.role === 'PFD1' || disp.role === 'PFD2' || disp.reversionary;
   const showMfw = disp.role === 'MFD1' || disp.splitScreen || disp.reversionary;
-  const unitCfg = state.config.displays.find((d) => d.id === displayId);
+  const unitCfg = effectiveState.config.displays.find((d) => d.id === displayId);
   const showEisStrip =
     disp.reversionary || (unitCfg ? unitCfg.eisStripSide !== 'none' : displayId === 'GDU1');
 
@@ -354,7 +584,7 @@ export function AxisDisplay({
         )}
 
         <CnsDataBar
-          state={state}
+          state={effectiveState}
           displayId={displayId}
           connectionStatus={status}
           latencyMs={latencyMs}
@@ -364,16 +594,23 @@ export function AxisDisplay({
         />
 
       <main class="axis-main">
-        {showEisStrip && <EisStrip state={state} />}
+        {showEisStrip && <EisStrip state={effectiveState} />}
 
         {showPfw && (
           <section class="axis-pfw-pane" aria-label="Primary Flight Window" style={{ position: 'relative' }}>
-            <canvas ref={canvasRef} class="axis-pfw-canvas" />
+            <canvas
+              ref={canvasRef}
+              class="axis-pfw-canvas"
+              style={{ cursor: pfwHovering ? 'pointer' : 'default' }}
+              onClick={handlePfwClick}
+              onMouseMove={handlePfwMove}
+              onMouseLeave={() => setPfwHovering(false)}
+            />
             {/* Exact 01_full_pfd.png CAS System Alert Window (SAW): [ Close | ALERT | Inhibit ] */}
             {(() => {
               const activeAlert =
-                state.alerts.find((a) => !a.acknowledged && a.severity === 'WARNING') ??
-                state.alerts.find((a) => !a.acknowledged && a.severity === 'CAUTION');
+                effectiveState.alerts.find((a) => !a.acknowledged && a.severity === 'WARNING') ??
+                effectiveState.alerts.find((a) => !a.acknowledged && a.severity === 'CAUTION');
               if (!activeAlert) return null;
               const isWarn = activeAlert.severity === 'WARNING';
               return (
@@ -446,7 +683,7 @@ export function AxisDisplay({
 
         {showMfw && (
           <MfwPane
-            state={state}
+            state={effectiveState}
             displayId={displayId}
             world={world}
             svtEnabled={svtEnabled}
@@ -480,9 +717,9 @@ export function AxisDisplay({
             style={{
               background: 'transparent',
               border: 'none',
-              color: state.pfwOptions?.timerRunning ? '#00ffff' : '#cfd4dc',
+              color: effectiveState.pfwOptions?.timerRunning ? '#00ffff' : '#cfd4dc',
               fontSize: 'inherit',
-              fontWeight: state.pfwOptions?.timerRunning ? 700 : 500,
+              fontWeight: effectiveState.pfwOptions?.timerRunning ? 700 : 500,
               cursor: 'pointer',
               padding: 0,
             }}
@@ -492,7 +729,7 @@ export function AxisDisplay({
           >
             Timer{' '}
             {(() => {
-              const pfw = state.pfwOptions;
+              const pfw = effectiveState.pfwOptions;
               if (!pfw || (pfw.timerElapsedSec === 0 && !pfw.timerRunning)) return '--:--:--';
               const dispSec =
                 pfw.timerMode === 'DOWN'
@@ -505,10 +742,10 @@ export function AxisDisplay({
             })()}
           </button>
           <span>
-            {formatUtcSec(state.serverTimeMs)}
+            {formatUtcSec(effectiveState.serverTimeMs)}
             <span style={{ fontSize: '9px', color: '#9ea5b0' }}>UTC</span>
           </span>
-          <span>OAT {Math.round(state.telemetry.oatC)}°C</span>
+          <span>OAT {Math.round(effectiveState.telemetry.oatC)}°C</span>
           <button
             type="button"
             class="axis-system-chip"
@@ -527,7 +764,7 @@ export function AxisDisplay({
         </div>
 
         <div class="axis-dck-hint-inline">
-          <span>{showMfw ? 'Selection' : 'Course'}</span>
+          <span>{showMfw ? 'Selection' : 'None'}</span>
           <svg width="18" height="10" viewBox="0 0 18 10">
             <line x1="1" y1="5" x2="5" y2="5" stroke="#c8cdd4" stroke-width="1.2" />
             <circle cx="9" cy="5" r="4" fill="none" stroke="#c8cdd4" stroke-width="1.2" />
@@ -538,9 +775,18 @@ export function AxisDisplay({
         </div>
       </div>
 
+      {pfwTouchTarget && (
+        <PfwTouchModal
+          target={pfwTouchTarget}
+          state={effectiveState}
+          onClose={() => setPfwTouchTarget(null)}
+          onCommand={sendCommand}
+        />
+      )}
+
       {directToOpen && (
         <DirectToModal
-          state={state}
+          state={effectiveState}
           world={world}
           onClose={() => setDirectToOpen(false)}
           onCommand={sendCommand}
@@ -551,7 +797,7 @@ export function AxisDisplay({
 
       {audioOpen && (
         <AudioPanelModal
-          state={state}
+          state={effectiveState}
           onClose={() => setAudioOpen(false)}
           onCommand={sendCommand}
         />
@@ -560,7 +806,7 @@ export function AxisDisplay({
 
       {showVirtualBezel && (
         <VirtualBezel
-          state={state}
+          state={effectiveState}
           displayId={displayId}
           onCommand={sendCommand}
           onOpenDirectTo={() => setDirectToOpen(true)}

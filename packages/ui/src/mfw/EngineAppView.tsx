@@ -4,6 +4,7 @@ import type { AxisState, DisplayCommand } from '@axis/protocol';
 export interface EngineAppViewProps {
   state: AxisState;
   onCommand: (cmd: DisplayCommand) => void;
+  initialTab?: 'MAIN' | 'FUEL';
 }
 
 function formatEndurance(sec: number | null): string {
@@ -17,8 +18,8 @@ function formatEndurance(sec: number | null): string {
 /**
  * Pixel-accurate Garmin AXIS Engine App (Main + Fuel tabs matching 04_eis.png & Lean_Assist_Mode).
  */
-export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
-  const [tab, setTab] = useState<'MAIN' | 'FUEL'>('MAIN');
+export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineAppViewProps) {
+  const [tab, setTab] = useState<'MAIN' | 'FUEL'>(initialTab);
 
   const eis = state.eis;
   const eng = state.telemetry.engine;
@@ -240,7 +241,7 @@ export function EngineAppView({ state, onCommand }: EngineAppViewProps) {
               </div>
 
               {/* Paired CHT / EGT Bar Graph + CARB °F Gauge */}
-              <div style={{ display: 'flex', alignItems: 'stretch', gap: '8px', height: '192px' }}>
+              <div style={{ display: 'flex', alignItems: 'stretch', gap: '8px', height: '170px' }}>
                 {/* Left CHT Scale (500..100) */}
                 <div
                   style={{

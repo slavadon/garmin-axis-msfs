@@ -179,7 +179,7 @@ export function MfwPane({
               ? 'WEATHER'
               : auditScreen === 'nearest' || auditScreen === 'nearest_menu'
                 ? 'NEAREST'
-                : auditScreen === 'eis'
+                : auditScreen === 'eis' || auditScreen === 'eis_fuel'
                   ? 'ENGINE'
                   : auditScreen === 'emer'
                     ? 'EMER'
@@ -221,7 +221,11 @@ export function MfwPane({
 
         {/* ENGINE / LEAN ASSIST / FUEL COMPUTER APP (Exact 04_eis.png Match!) */}
         {activeApp === 'ENGINE' && (
-          <EngineAppView state={state} onCommand={onCommand} />
+          <EngineAppView
+            state={state}
+            onCommand={onCommand}
+            initialTab={auditScreen === 'eis_fuel' ? 'FUEL' : 'MAIN'}
+          />
         )}
 
         {/* GFC 500 / GMC 507 AFCS CONTROLLER */}
