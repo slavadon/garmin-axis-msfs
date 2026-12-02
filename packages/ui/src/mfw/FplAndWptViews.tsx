@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   AxisState,
   DisplayCommand,
@@ -9,6 +9,32 @@ import type {
 } from '@axis/protocol';
 import type { WorldSnapshot } from '../world/worldDataStore.js';
 import { MovingMap } from './MovingMap.js';
+import { renderVsdCanvas } from './VsdCanvas.js';
+
+function FplVsdInset({ state, world }: { state: AxisState; world: WorldSnapshot }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(120, Math.round(rect.width || 540));
+    const h = Math.max(120, Math.round(rect.height || 258));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderVsdCanvas(ctx, w, h, state, world, 15);
+  }, [state, world]);
+  return (
+    <div style={{ width: '100%', height: '258px', flexShrink: 0, background: '#05080d', borderBottom: '1px solid #2b3340' }}>
+      <canvas ref={ref} style={{ width: '100%', height: '100%', display: 'block' }} />
+    </div>
+  );
+}
 
 interface SearchResultItem {
   ident: string;
@@ -218,7 +244,13 @@ export function FplAppView({
   const [recentIdents, setRecentIdents] = useState<string[]>([]);
   const [localProcOpen, setLocalProcOpen] = useState(false);
   const [localFplMenuOpen, setLocalFplMenuOpen] = useState(false);
-  const [fplCatalogOpen, setFplCatalogOpen] = useState(false);
+  const [fplMenuSubPage, setFplMenuSubPage] = useState<'MAIN' | 'CATALOG' | 'VNAV_DEFAULTS' | 'PARALLEL'>('MAIN');
+  const [vnavTargetFpa, setVnavTargetFpa] = useState<number>(-3.0);
+  const [vnavDestDescent, setVnavDestDescent] = useState<boolean>(true);
+  const [vnavAfeFt, setVnavAfeFt] = useState<number>(1000);
+  const [parallelDir, setParallelDir] = useState<'L' | 'R'>('R');
+  const [parallelDistNm, setParallelDistNm] = useState<number>(2.0);
+  const [parallelActive, setParallelActive] = useState<boolean>(false);
   const [fplCatalog, setFplCatalog] = useState<
     Array<{ id: string; name: string; waypoints: FplWaypointInput[]; savedAtMs: number }>
   >(() => {
@@ -240,7 +272,7 @@ export function FplAppView({
     }
   };
   const [procSubView, setProcSubView] = useState<'LANDING' | 'PICK'>('LANDING');
-  const [insetType, setInsetType] = useState<'Map' | 'Off'>('Map');
+  const [insetType, setInsetType] = useState<'Map' | 'VSD' | 'None'>('Map');
   const [fplDataField, setFplDataField] = useState<'CUM' | 'ETE' | 'FUEL'>('CUM');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
@@ -262,7 +294,7 @@ export function FplAppView({
   };
   const closeFplMenu = () => {
     setLocalFplMenuOpen(false);
-    setFplCatalogOpen(false);
+    setFplMenuSubPage('MAIN');
     onExternalMenuClose?.();
   };
   const closeAddModal = () => {
@@ -482,7 +514,7 @@ export function FplAppView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', flex: 1, minHeight: 0, background: '#000000' }}>
-      {/* Top Split Moving Map showing live Magenta Active Route (Exact 07_fpl.png height=258px, ZERO extra buttons below!) */}
+      {/* Top Split Inset: Live Moving Map or Live VSD (Exact 076_app_fpl__menu__inset_type.png: None | Map | VSD!) */}
       {insetType === 'Map' && (
         <MovingMap
           state={state}
@@ -493,6 +525,36 @@ export function FplAppView({
           compact
           compactHeight="258px"
         />
+      )}
+      {insetType === 'VSD' && <FplVsdInset state={state} world={world} />}
+
+      {/* Active Parallel Track Offset Banner (Exact 079_app_fpl__menu__scroll_p2.png!) */}
+      {parallelActive && (
+        <div
+          class="axis-card"
+          style={{
+            margin: '6px 10px 0',
+            padding: '5px 10px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            fontSize: '12.5px',
+            fontWeight: 600,
+            borderColor: '#00e5ff',
+          }}
+        >
+          <span style={{ color: '#00ffff' }}>
+            PARALLEL TRACK · {parallelDir === 'L' ? 'LEFT' : 'RIGHT'} {parallelDistNm.toFixed(1)}NM
+          </span>
+          <button
+            type="button"
+            class="axis-pill-btn"
+            style={{ padding: '3px 9px', fontSize: '11.5px' }}
+            onClick={() => setParallelActive(false)}
+          >
+            Cancel
+          </button>
+        </div>
       )}
 
       {/* Exact 07_fpl.png / Procedures__...png Column Header (Responsive, ZERO horizontal overflow!) */}
@@ -1590,17 +1652,101 @@ export function FplAppView({
               <button
                 type="button"
                 class="axis-modal-back-btn"
-                onClick={() => (fplCatalogOpen ? setFplCatalogOpen(false) : closeFplMenu())}
+                onClick={() => (fplMenuSubPage !== 'MAIN' ? setFplMenuSubPage('MAIN') : closeFplMenu())}
               >
                 <svg width="24" height="20" viewBox="0 0 24 20">
                   <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
                 </svg>
               </button>
-              <span class="axis-modal-title">{fplCatalogOpen ? 'Flight Plan Catalog' : 'Flight Plan Menu'}</span>
+              <span class="axis-modal-title">
+                {fplMenuSubPage === 'CATALOG'
+                  ? 'Flight Plan Catalog'
+                  : fplMenuSubPage === 'VNAV_DEFAULTS'
+                    ? 'VNAV Defaults'
+                    : fplMenuSubPage === 'PARALLEL'
+                      ? 'Parallel Track'
+                      : 'Flight Plan Menu'}
+              </span>
               <span style={{ width: '26px' }} />
             </div>
 
-            {fplCatalogOpen ? (
+            {fplMenuSubPage === 'VNAV_DEFAULTS' ? (
+              /* Exact 077_app_fpl__menu__vnav_defaults.png */
+              <div class="axis-menu-stack" style={{ overflowY: 'auto', flex: 1 }}>
+                <div class="axis-menu-group">
+                  <button
+                    type="button"
+                    class="axis-menu-row focused"
+                    onClick={() => setVnavTargetFpa((v) => (v <= -5.0 ? -2.0 : Number((v - 0.5).toFixed(2))))}
+                  >
+                    <span>Target Profile</span>
+                    <span class="axis-menu-row-val">{vnavTargetFpa.toFixed(2)}°</span>
+                  </button>
+                </div>
+                <div class="axis-menu-group">
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => setVnavDestDescent((v) => !v)}
+                  >
+                    <span>Destination Descent</span>
+                    <span class={`axis-toggle-pill ${vnavDestDescent ? 'on' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => setVnavAfeFt((v) => (v >= 3000 ? 500 : v + 500))}
+                  >
+                    <span>Above Field Elevation</span>
+                    <span class="axis-menu-row-val">{vnavAfeFt}FT</span>
+                  </button>
+                </div>
+              </div>
+            ) : fplMenuSubPage === 'PARALLEL' ? (
+              /* Exact 079_app_fpl__menu__scroll_p2.png Parallel Track Sub-Modal */
+              <div class="axis-menu-stack" style={{ overflowY: 'auto', flex: 1 }}>
+                <div class="axis-menu-group">
+                  <button
+                    type="button"
+                    class="axis-menu-row focused"
+                    onClick={() => setParallelDir((d) => (d === 'L' ? 'R' : 'L'))}
+                  >
+                    <span>Direction</span>
+                    <span class="axis-menu-row-val">{parallelDir === 'L' ? 'Left' : 'Right'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => setParallelDistNm((d) => (d >= 10 ? 1.0 : d + 1.0))}
+                  >
+                    <span>Offset Distance</span>
+                    <span class="axis-menu-row-val">{parallelDistNm.toFixed(1)}NM</span>
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    onClick={() => {
+                      setParallelActive(false);
+                      setFplMenuSubPage('MAIN');
+                    }}
+                  >
+                    Cancel Offset
+                  </button>
+                  <button
+                    type="button"
+                    class="axis-pill-btn selected"
+                    onClick={() => {
+                      setParallelActive(true);
+                      closeFplMenu();
+                    }}
+                  >
+                    Activate
+                  </button>
+                </div>
+              </div>
+            ) : fplMenuSubPage === 'CATALOG' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, overflowY: 'auto' }}>
                 {fplCatalog.length === 0 ? (
                   <div class="axis-card" style={{ padding: '14px', fontSize: '14px', color: '#aeb5c0', textAlign: 'center' }}>
@@ -1724,7 +1870,7 @@ export function FplAppView({
                         ...fplCatalog.filter((c) => c.name !== name),
                       ].slice(0, 15);
                       saveCatalogList(next);
-                      setFplCatalogOpen(true);
+                      setFplMenuSubPage('CATALOG');
                     }
                   }}
                 >
@@ -1736,7 +1882,7 @@ export function FplAppView({
                     <span>Store Flight Plan</span>
                   </span>
                 </button>
-                <button type="button" class="axis-menu-row" onClick={() => setFplCatalogOpen(true)}>
+                <button type="button" class="axis-menu-row" onClick={() => setFplMenuSubPage('CATALOG')}>
                   <span class="axis-menu-row-left">
                     <svg width="20" height="20" viewBox="0 0 24 24">
                       <rect x="5" y="3" width="14" height="18" rx="2" fill="#d0d6df" />
@@ -1752,7 +1898,7 @@ export function FplAppView({
                 <button
                   type="button"
                   class="axis-menu-row"
-                  onClick={() => setInsetType((t) => (t === 'Map' ? 'Off' : 'Map'))}
+                  onClick={() => setInsetType((cur) => (cur === 'Map' ? 'VSD' : cur === 'VSD' ? 'None' : 'Map'))}
                 >
                   <span class="axis-menu-row-left">
                     <svg width="22" height="22" viewBox="0 0 24 24">
@@ -1781,11 +1927,7 @@ export function FplAppView({
                 <button
                   type="button"
                   class="axis-menu-row"
-                  onClick={() => {
-                    closeFplMenu();
-                    setProcSubView('LANDING');
-                    setLocalProcOpen(true);
-                  }}
+                  onClick={() => setFplMenuSubPage('VNAV_DEFAULTS')}
                 >
                   <span class="axis-menu-row-left">
                     <svg class="axis-menu-row-icon" width="28" height="28" viewBox="0 0 24 24">
@@ -1795,6 +1937,7 @@ export function FplAppView({
                     </svg>
                     <span>VNAV Defaults</span>
                   </span>
+                  <span class="axis-menu-row-val">{vnavTargetFpa.toFixed(1)}°</span>
                 </button>
                 <button
                   type="button"
@@ -1812,6 +1955,51 @@ export function FplAppView({
                   <span class="axis-menu-row-val">
                     {fplDataField === 'CUM' ? 'DIS (CUM)' : fplDataField === 'ETE' ? 'ETE (CUM)' : 'FUEL REM'}
                   </span>
+                </button>
+              </div>
+
+              {/* Exact 079_app_fpl__menu__scroll_p2.png Hold at Present Position + Parallel Track */}
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    const activeWp = fpl.waypoints[Math.max(0, fpl.activeLegIndex)] ?? fpl.waypoints[0];
+                    if (activeWp) {
+                      onCommand({
+                        type: 'FPL_SET_HOLD',
+                        uid: activeWp.uid,
+                        inboundCourseDeg: Math.round(((t.headingMagDeg % 360) + 360) % 360) || 360,
+                        turnDirection: 'R',
+                        legDistNm: 4.0,
+                      });
+                    } else {
+                      onCommand({
+                        type: 'FPL_APPEND_WAYPOINT',
+                        waypoint: { ident: 'P.POS', name: 'Present Position', kind: 'USER', lat: t.latDeg, lon: t.lonDeg },
+                      });
+                    }
+                    closeFplMenu();
+                  }}
+                >
+                  <span class="axis-menu-row-left">
+                    <svg width="20" height="20" viewBox="0 0 24 24">
+                      <rect x="3" y="7" width="18" height="10" rx="5" fill="none" stroke="#00e5ff" stroke-width="2" />
+                      <polygon points="15,4.5 19,7 15,9.5" fill="#00e5ff" />
+                    </svg>
+                    <span>Hold at Present Position</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => setFplMenuSubPage('PARALLEL')}
+                >
+                  <span class="axis-menu-row-left">
+                    <span style={{ fontWeight: 700, color: '#ffffff', width: '20px', textAlign: 'center' }}>-P</span>
+                    <span>Parallel Track</span>
+                  </span>
+                  <span class="axis-menu-row-val">{parallelActive ? `${parallelDir} ${parallelDistNm.toFixed(0)}NM` : 'Off'}</span>
                 </button>
               </div>
 
@@ -3445,33 +3633,49 @@ export function DirectToModal({
           )}
 
           {courseEditOpen && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '12.5px', color: '#cfd4dc' }}>Course To (°M):</span>
+            /* Exact 046_direct_to__course_to.png Enter Course with Reciprocal Radial + Course | Radial Toggle! */
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
               <input
                 type="text"
                 inputMode="numeric"
                 maxLength={3}
-                placeholder={String(computedBrg).padStart(3, '0')}
+                placeholder={String(displayCourseDeg).padStart(3, '0')}
                 value={courseStr}
                 onInput={(e) => setCourseStr((e.target as HTMLInputElement).value.replace(/[^0-9]/g, ''))}
                 style={{
-                  width: '74px',
+                  width: '68px',
                   background: '#050608',
                   color: '#00f0ff',
                   border: '1.5px solid #00f0ff',
                   borderRadius: '5px',
-                  padding: '4px 8px',
+                  padding: '4px 6px',
                   fontSize: '15px',
+                  fontWeight: 600,
                   textAlign: 'center',
                 }}
               />
+              <span style={{ fontSize: '12.5px', color: '#cfd4dc', fontWeight: 500 }}>
+                Radial <strong style={{ color: '#ffffff' }}>R-{String((displayCourseDeg + 180) % 360 || 360).padStart(3, '0')}</strong>
+              </span>
               <button
                 type="button"
                 class="axis-pill-btn"
-                style={{ padding: '4px 10px', fontSize: '12px' }}
+                style={{ padding: '4px 8px', fontSize: '11.5px' }}
+                onClick={() => {
+                  const rec = ((displayCourseDeg + 180) % 360) || 360;
+                  setCourseStr(String(rec).padStart(3, '0'));
+                }}
+                title="Invert between inbound Course and outbound Radial"
+              >
+                Course / Radial
+              </button>
+              <button
+                type="button"
+                class="axis-pill-btn cyan-outline"
+                style={{ padding: '4px 10px', fontSize: '12px', marginLeft: 'auto' }}
                 onClick={() => setCourseEditOpen(false)}
               >
-                Done
+                Enter
               </button>
             </div>
           )}
