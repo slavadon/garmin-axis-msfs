@@ -1069,12 +1069,12 @@ export function AxisDisplay({
         />
       )}
 
-      {/* Garmin AXIS Display Brightness / Night Dimmer Control Modal */}
+      {/* Exact 143_settings_brightness.png Garmin AXIS Brightness Modal (Slider % + Manual | Auto + Presets) */}
       {brightnessModalOpen && (
         <div class="axis-right-modal-backdrop top-aligned" onClick={() => setBrightnessModalOpen(false)}>
           <div
             class="axis-trainer-modal"
-            style={{ width: '382px', display: 'flex', flexDirection: 'column', gap: '14px', padding: '12px 16px 16px' }}
+            style={{ width: '396px', display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px 16px 16px' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div class="axis-modal-topbar" style={{ marginBottom: '2px' }}>
@@ -1083,13 +1083,14 @@ export function AxisDisplay({
                   <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
                 </svg>
               </button>
-              <span class="axis-modal-title">Display Brightness</span>
+              <span class="axis-modal-title">Brightness</span>
               <span style={{ width: '26px' }} />
             </div>
 
-            <div class="axis-card" style={{ padding: '14px', textAlign: 'center' }}>
-              <div style={{ fontSize: '12px', color: '#9ea5b0', marginBottom: '4px' }}>BACKLIGHT LEVEL</div>
-              <div style={{ fontSize: '34px', fontWeight: 700, color: '#00ffff' }}>{brightnessPct}%</div>
+            <div class="axis-card active" style={{ padding: '12px 14px', textAlign: 'center' }}>
+              <div style={{ fontSize: '15px', color: '#cfd4dc', marginBottom: '6px' }}>
+                Brightness <strong style={{ color: '#00ffff', fontSize: '20px' }}>{brightnessPct}%</strong>
+              </div>
               <input
                 type="range"
                 min={20}
@@ -1097,8 +1098,42 @@ export function AxisDisplay({
                 step={5}
                 value={brightnessPct}
                 onInput={(e) => updateBrightness(Number((e.target as HTMLInputElement).value))}
-                style={{ width: '100%', marginTop: '10px', accentColor: '#00ffff' }}
+                style={{ width: '100%', accentColor: '#00ffff' }}
               />
+            </div>
+
+            {/* Exact 143_settings_brightness.png Manual | Auto Segmented Bar */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', background: '#3a404a', borderRadius: '8px', overflow: 'hidden', border: '1px solid #484f58' }}>
+              <button
+                type="button"
+                style={{
+                  height: '46px',
+                  border: 'none',
+                  fontSize: '16px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  color: '#ffffff',
+                  background: brightnessPct < 100 ? 'linear-gradient(180deg, #2768d8 0%, #154090 100%)' : '#23262c',
+                }}
+                onClick={() => updateBrightness(brightnessPct === 100 ? 70 : brightnessPct)}
+              >
+                Manual
+              </button>
+              <button
+                type="button"
+                style={{
+                  height: '46px',
+                  border: 'none',
+                  fontSize: '16px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  color: '#ffffff',
+                  background: brightnessPct === 100 ? 'linear-gradient(180deg, #2768d8 0%, #154090 100%)' : '#23262c',
+                }}
+                onClick={() => updateBrightness(100)}
+              >
+                Auto
+              </button>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
@@ -1111,7 +1146,7 @@ export function AxisDisplay({
                   key={p.label}
                   type="button"
                   class={`axis-pill-btn ${brightnessPct === p.val ? 'cyan-outline' : ''}`}
-                  style={{ height: '48px', fontSize: '14px', fontWeight: 600 }}
+                  style={{ height: '42px', fontSize: '13.5px', fontWeight: 600 }}
                   onClick={() => updateBrightness(p.val)}
                 >
                   {p.label}
@@ -1122,34 +1157,53 @@ export function AxisDisplay({
         </div>
       )}
 
-      {/* Garmin AXIS Screen Clean Touch-Lock Mode Overlay */}
+      {/* Exact 145_settings_screen_clean.png Screen Cleaning Mode Overlay w/ 15sec Ring */}
       {screenCleanOpen && (
         <div
           style={{
             position: 'absolute',
             inset: 0,
             zIndex: 120,
-            background: '#050608',
+            background: 'rgba(5, 6, 8, 0.94)',
             display: 'flex',
-            flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: '16px',
             color: '#ffffff',
           }}
         >
-          <div style={{ fontSize: '24px', fontWeight: 600, color: '#00ffff' }}>Screen Clean Mode Active</div>
-          <div style={{ fontSize: '15px', color: '#9ea5b0', textAlign: 'center', maxWidth: '380px' }}>
-            Touchscreen controls are temporarily locked so you can wipe the display safely.
-          </div>
-          <button
-            type="button"
-            class="axis-pill-btn cyan-outline"
-            style={{ height: '54px', padding: '0 28px', fontSize: '17px', fontWeight: 600 }}
-            onClick={() => setScreenCleanOpen(false)}
+          <div
+            class="axis-trainer-modal"
+            style={{
+              width: '380px',
+              padding: '22px 24px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '14px',
+              textAlign: 'center',
+            }}
           >
-            Exit Screen Clean
-          </button>
+            <svg width="78" height="78" viewBox="0 0 78 78">
+              <circle cx="39" cy="39" r="32" fill="none" stroke="#1e2a38" stroke-width="6" />
+              <circle cx="39" cy="39" r="32" fill="none" stroke="#2882e8" stroke-width="6" stroke-dasharray="178 24" transform="rotate(-90 39 39)" />
+              <text x="39" y="43" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="600">
+                15sec
+              </text>
+            </svg>
+            <div style={{ fontSize: '17px', fontWeight: 500, lineHeight: 1.35 }}>
+              Screen cleaning mode active.
+              <br />
+              <span style={{ fontSize: '14.5px', color: '#cfd4dc' }}>(Press any button to exit)</span>
+            </div>
+            <button
+              type="button"
+              class="axis-pill-btn cyan-outline"
+              style={{ height: '50px', padding: '0 28px', fontSize: '16px', fontWeight: 500 }}
+              onClick={() => setScreenCleanOpen(false)}
+            >
+              Hold to Exit
+            </button>
+          </div>
         </div>
       )}
 

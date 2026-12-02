@@ -5,6 +5,7 @@ import { AfcsPanelView } from './AfcsPanelView.js';
 import { EngineAppView } from './EngineAppView.js';
 import { FplAppView, WptInfoView } from './FplAndWptViews.js';
 import { MovingMap } from './MovingMap.js';
+import { SettingsToolsModal, type SettingsModalId } from './SettingsToolsModals.js';
 import { EmerSmartGlideView, TrafficAppView, WeatherAppView } from './WeatherTrafficEmerViews.js';
 import { resetGMeterPeaks, type PfwDisplayPrefs } from '../pfw/PfwCanvas.js';
 
@@ -187,6 +188,17 @@ export function MfwPane({
   const [nearestMenuLocalOpen, setNearestMenuLocalOpen] = useState<boolean>(false);
   const [fplProcRequested, setFplProcRequested] = useState<boolean>(false);
   const [selectedAirspaceName, setSelectedAirspaceName] = useState<string | null>(null);
+  const [activeSettingsModal, setActiveSettingsModal] = useState<SettingsModalId | null>(() => {
+    if (auditScreen === 'settings_databases') return 'DATABASES';
+    if (auditScreen === 'settings_lru') return 'LRU';
+    if (auditScreen === 'settings_sensors') return 'SENSORS';
+    if (auditScreen === 'settings_display') return 'DISPLAY';
+    if (auditScreen === 'settings_units') return 'UNITS';
+    if (auditScreen === 'settings_alerts') return 'ALERTS';
+    if (auditScreen === 'settings_connectivity') return 'CONNECTIVITY';
+    if (auditScreen === 'quick_radios') return 'RADIOS_HUB';
+    return null;
+  });
   const [userWptsOpen, setUserWptsOpen] = useState<boolean>(false);
   const [userWptIdent, setUserWptIdent] = useState<string>('');
   const [userWptBrg, setUserWptBrg] = useState<string>('360');
@@ -1661,7 +1673,7 @@ export function MfwPane({
                       ),
                       action: () => {
                         setAppsGridOpen(false);
-                        onOpenAudio?.();
+                        setActiveSettingsModal('RADIOS_HUB');
                       },
                     },
                     {
@@ -1848,39 +1860,31 @@ export function MfwPane({
                       class="axis-dock-btn"
                       style={{ height: '84px', padding: '6px 4px', gap: '5px', background: 'transparent', border: 'none' }}
                       onClick={() => {
+                        setAppsGridOpen(false);
                         if (item.key === 'CLEAN') {
-                          setAppsGridOpen(false);
                           onOpenScreenClean?.();
-                          return;
-                        }
-                        if (item.key === 'BRIGHT') {
-                          setAppsGridOpen(false);
+                        } else if (item.key === 'BRIGHT') {
                           onOpenBrightness?.();
-                          return;
-                        }
-                        if (item.key === 'UNITS') {
-                          setAppsGridOpen(false);
-                          setPfwSubPage('SETTINGS');
-                          if (!disp.menuOpen) onCommand({ type: 'BEZEL_KEY', displayId, key: 'MENU', longPress: false });
-                          return;
-                        }
-                        if (item.key === 'ALERTS') {
-                          setMsgTab('ALERTS');
-                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
-                        } else if (item.key === 'DISPLAY' || item.key === 'LRU' || item.key === 'DB' || item.key === 'SENSORS') {
-                          setMsgTab('MAINT');
-                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
                         } else if (item.key === 'TIMERS') {
                           setMsgTab('TIMERS');
                           onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
                         } else if (item.key === 'CONN') {
-                          setMsgTab('CONNEXT');
-                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
-                        } else {
-                          setMsgTab('SYSTEM');
-                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
+                          setActiveSettingsModal('CONNECTIVITY');
+                        } else if (item.key === 'DB') {
+                          setActiveSettingsModal('DATABASES');
+                        } else if (item.key === 'LRU') {
+                          setActiveSettingsModal('LRU');
+                        } else if (item.key === 'SENSORS') {
+                          setActiveSettingsModal('SENSORS');
+                        } else if (item.key === 'DISPLAY') {
+                          setActiveSettingsModal('DISPLAY');
+                        } else if (item.key === 'UNITS') {
+                          setActiveSettingsModal('UNITS');
+                        } else if (item.key === 'ALERTS') {
+                          setActiveSettingsModal('ALERTS');
+                        } else if (item.key === 'SIM') {
+                          setActiveSettingsModal('SIMULATOR');
                         }
-                        setAppsGridOpen(false);
                       }}
                     >
                       {item.icon}
@@ -2369,6 +2373,21 @@ export function MfwPane({
           </svg>
         </button>
       </nav>
+
+      {/* Dedicated Trainer-Matched Settings & Tools + Radios Hub Modals (107 & 113–142_settings_*.png!) */}
+      {activeSettingsModal && (
+        <SettingsToolsModal
+          modal={activeSettingsModal}
+          state={state}
+          world={world}
+          displayId={displayId}
+          displayPrefs={pfwPrefs}
+          onUpdateDisplayPrefs={onUpdatePfwPrefs}
+          onCommand={onCommand}
+          onClose={() => setActiveSettingsModal(null)}
+          onOpenAudio={onOpenAudio}
+        />
+      )}
     </section>
   );
 }
