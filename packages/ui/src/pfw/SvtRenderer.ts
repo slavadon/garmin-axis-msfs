@@ -11,20 +11,20 @@ interface CamPt {
   z: number;
 }
 
-// Reusable offscreen VoxelSpace raycast buffer (zero per-frame allocations, crisp on Full-Screen PFD!)
-const RAY_W = 360;
-const RAY_H = 224;
+// Reusable offscreen VoxelSpace raycast buffer (zero per-frame allocations, balanced for 60fps Coherent GT!)
+const RAY_W = 288;
+const RAY_H = 192;
 let rayCanvas: HTMLCanvasElement | null = null;
 let rayCtx: CanvasRenderingContext2D | null = null;
 let rayImg: ImageData | null = null;
 
-// Precomputed 88 non-linear depth steps from 35 ft (0.0058 NM) out to 22 NM
+// Precomputed ~104 non-linear depth steps from 35 ft (0.0058 NM) out to 22 NM (with per-span RGB interpolation!)
 const DEPTH_STEPS_FT: number[] = (() => {
   const arr: number[] = [];
   let d = 35;
-  for (let i = 0; i < 88; i++) {
+  for (let i = 0; i < 108; i++) {
     arr.push(d);
-    d *= 1.097;
+    d *= 1.078;
     if (d > 22 * NM_TO_FT) break;
   }
   return arr;
@@ -97,13 +97,13 @@ function computeTerrainRgb(
   onGround: boolean,
   worldGridLine: boolean
 ): [number, number, number] {
-  // Deep azure/cobalt water (Puget Sound / lakes / ocean)
-  if (elevFt <= 2) {
-    const haze = distRatio * distRatio * 0.45;
-    const r = 16 * (1 - haze) + 128 * haze;
-    const g = 62 * (1 - haze) + 162 * haze;
-    const b = 138 * (1 - haze) + 195 * haze;
-    return [r, g, b];
+  // Smooth water-to-shoreline transition (eliminates jagged binary water aliasing!)
+  const hazeWater = distRatio * distRatio * 0.45;
+  const wr = 24 * (1 - hazeWater) + 128 * hazeWater;
+  const wg = 74 * (1 - hazeWater) + 162 * hazeWater;
+  const wb = 142 * (1 - hazeWater) + 195 * hazeWater;
+  if (elevFt <= 1.2) {
+    return [wr, wg, wb];
   }
 
   // Exact Garmin AXIS SVT palette sampled from 01_full_pfd.png / 02_split_pfd.png:
@@ -116,6 +116,12 @@ function computeTerrainRgb(
     r = 64 + t * 22;
     g = 86 + t * 14;
     b = 33 + t * 9;
+    if (elevFt < 12) {
+      const shoreFrac = Math.max(0, Math.min(1, (elevFt - 1.2) / 10.8));
+      r = wr + (r - wr) * shoreFrac;
+      g = wg + (g - wg) * shoreFrac;
+      b = wb + (b - wb) * shoreFrac;
+    }
   } else if (elevFt < 2800) {
     const t = (elevFt - 800) / 2000;
     r = 86 + t * 44;
@@ -264,6 +270,9 @@ export function renderSvtLayer(
 
       let minY = RAY_H; // highest (smallest y) terrain pixel already drawn in this column
       let prevElev = groundUnderAc;
+      let prevR = -1;
+      let prevG = 0;
+      let prevB = 0;
 
       for (let s = 0; s < DEPTH_STEPS_FT.length; s++) {
         const distFt = DEPTH_STEPS_FT[s];
@@ -291,7 +300,7 @@ export function renderSvtLayer(
           const gx = Math.abs((((eFt + acLon * 60 * cosLat * NM_TO_FT) % gridSpacingFt) + gridSpacingFt) % gridSpacingFt);
           const gz = Math.abs((((nFt + acLat * 60 * NM_TO_FT) % gridSpacingFt) + gridSpacingFt) % gridSpacingFt);
           const lineTol = Math.min(120, distFt * 0.012);
-          const isGridLine = distFt < 5.5 * NM_TO_FT && elev > 2 && (gx < lineTol || gz < lineTol);
+          const isGridLine = distFt < 5.5 * NM_TO_FT && elev > 4 && (gx < lineTol || gz < lineTol);
 
           const [r, g, b] = computeTerrainRgb(
             elev,
@@ -303,13 +312,21 @@ export function renderSvtLayer(
           );
 
           const bottomRow = Math.min(RAY_H, minY);
+          const span = Math.max(1, bottomRow - clampedTop);
+          const sr = prevR >= 0 && !isGridLine ? prevR : r;
+          const sg = prevR >= 0 && !isGridLine ? prevG : g;
+          const sb = prevR >= 0 && !isGridLine ? prevB : b;
           for (let row = clampedTop; row < bottomRow; row++) {
+            const frac = (bottomRow - row) / span; // 0 at bottom (prev) -> 1 at top (cur)
             const p = (row * RAY_W + col) * 4;
-            data[p] = r;
-            data[p + 1] = g;
-            data[p + 2] = b;
+            data[p] = sr + (r - sr) * frac;
+            data[p + 1] = sg + (g - sg) * frac;
+            data[p + 2] = sb + (b - sb) * frac;
             data[p + 3] = 255;
           }
+          prevR = r;
+          prevG = g;
+          prevB = b;
           minY = clampedTop;
           if (minY <= 0) break;
         }
