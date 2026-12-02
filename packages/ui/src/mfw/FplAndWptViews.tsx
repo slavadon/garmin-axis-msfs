@@ -2549,7 +2549,10 @@ export function WptInfoView({
   const searchResults = useNavSearch(world.httpBase, query, t.latDeg, t.lonDeg);
 
   const activeApt =
-    selectedApt ?? world.navdata.airports.find((a) => a.type !== 'heliport') ?? null;
+    selectedApt ??
+    world.navdata.airports.find((a) => a.type !== 'heliport' && a.runways.length > 0) ??
+    world.navdata.airports.find((a) => a.type !== 'heliport') ??
+    null;
 
   const aptMetar = activeApt
     ? (world.weather ?? []).find((w) => w.icao === activeApt.ident) ?? (world.weather ?? [])[0] ?? null
@@ -2872,6 +2875,11 @@ export function WptInfoView({
 
           {subTab === 'RWY' && activeApt && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' }}>
+              {activeApt.runways.length === 0 && (
+                <div class="axis-card" style={{ padding: '12px', fontSize: '13.5px', color: '#cfd4dc' }}>
+                  No published runway geometry on file for {activeApt.ident} (Elev {activeApt.elevFt} FT MSL).
+                </div>
+              )}
               {activeApt.runways.map((rwy, i) => {
                 // Exact 064_app_wpt__tab_rwy.png Runway Orientation + Live Wind Vector Diagram + Twin End Cards!
                 const rwyHdg = rwy.leHeadingDeg || (Number(rwy.leIdent.replace(/\D/g, '')) || 36) * 10;

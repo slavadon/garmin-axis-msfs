@@ -67,6 +67,7 @@ export function CnsDataBar({
   );
   const [digits, setDigits] = useState<string>('');
   const [findOpen, setFindOpen] = useState<boolean>(false);
+  const [findTab, setFindTab] = useState<'NEAREST' | 'FPL' | 'PRESETS'>('NEAREST');
   const [flightIdOpen, setFlightIdOpen] = useState<boolean>(false);
   const [radioMenuOpen, setRadioMenuOpen] = useState<boolean>(false);
   const [comSpacing833, setComSpacing833] = useState<boolean>(false);
@@ -864,19 +865,43 @@ export function CnsDataBar({
                 </div>
               </div>
             ) : findOpen ? (
-              /* Live Nearby COM / NAV Frequency Finder (from real world.navdata!) */
-              <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', paddingRight: '2px' }}>
+              /* Exact 005_top_com1_stby__find.png 3-Tab Vertical Frequency Finder (Nearest | Flight Plan | Presets!) */
+              <div class="axis-vtab-wrap" style={{ flex: 1, minHeight: 0 }}>
+                <div class="axis-vtab-body" style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto' }}>
                 {modal.kind === 'COM' ? (
                   <>
                     {(() => {
                       const entries: Array<{ ident: string; role: string; khz: number; dist?: number }> = [];
-                      for (const apt of (world?.navdata?.airports ?? []).slice(0, 14)) {
-                        if (apt.atisMhz) entries.push({ ident: apt.ident, role: 'ATIS', khz: Math.round(apt.atisMhz * 1000), dist: apt.distanceNm });
-                        if (apt.towerMhz) entries.push({ ident: apt.ident, role: 'TWR', khz: Math.round(apt.towerMhz * 1000), dist: apt.distanceNm });
-                        if (apt.ctafMhz) entries.push({ ident: apt.ident, role: 'CTAF', khz: Math.round(apt.ctafMhz * 1000), dist: apt.distanceNm });
+                      if (findTab === 'PRESETS') {
+                        entries.push(
+                          { ident: 'GUARD', role: 'EMER', khz: 121500 },
+                          { ident: 'FLIGHT WATCH', role: 'EFAS', khz: 122000 },
+                          { ident: 'FSS', role: 'RADIO', khz: 122200 },
+                          { ident: 'AIR-TO-AIR', role: 'COM', khz: 122750 },
+                          { ident: 'UNICOM', role: 'CTAF', khz: 122800 },
+                          { ident: 'MULTICOM', role: 'CTAF', khz: 122900 },
+                          { ident: 'UNICOM 2', role: 'CTAF', khz: 123000 }
+                        );
+                      } else if (findTab === 'FPL') {
+                        const fplIdents = new Set(state.flightPlan.waypoints.map((w) => w.ident));
+                        for (const apt of world?.navdata?.airports ?? []) {
+                          if (!fplIdents.has(apt.ident)) continue;
+                          if (apt.atisMhz) entries.push({ ident: apt.ident, role: 'ATIS', khz: Math.round(apt.atisMhz * 1000), dist: apt.distanceNm });
+                          if (apt.towerMhz) entries.push({ ident: apt.ident, role: 'TWR', khz: Math.round(apt.towerMhz * 1000), dist: apt.distanceNm });
+                          if (apt.ctafMhz) entries.push({ ident: apt.ident, role: 'CTAF', khz: Math.round(apt.ctafMhz * 1000), dist: apt.distanceNm });
+                        }
+                        if (entries.length === 0) {
+                          entries.push({ ident: 'GUARD', role: 'EMER', khz: 121500 });
+                        }
+                      } else {
+                        for (const apt of (world?.navdata?.airports ?? []).slice(0, 14)) {
+                          if (apt.atisMhz) entries.push({ ident: apt.ident, role: 'ATIS', khz: Math.round(apt.atisMhz * 1000), dist: apt.distanceNm });
+                          if (apt.towerMhz) entries.push({ ident: apt.ident, role: 'TWR', khz: Math.round(apt.towerMhz * 1000), dist: apt.distanceNm });
+                          if (apt.ctafMhz) entries.push({ ident: apt.ident, role: 'CTAF', khz: Math.round(apt.ctafMhz * 1000), dist: apt.distanceNm });
+                        }
+                        entries.push({ ident: 'GUARD', role: 'EMER', khz: 121500 });
+                        entries.push({ ident: 'UNICOM', role: 'CTAF', khz: 122800 });
                       }
-                      entries.push({ ident: 'GUARD', role: 'EMER', khz: 121500 });
-                      entries.push({ ident: 'UNICOM', role: 'CTAF', khz: 122800 });
                       return entries.slice(0, 18).map((item, idx) => (
                         <div
                           key={`${item.ident}-${item.role}-${idx}`}
@@ -887,23 +912,23 @@ export function CnsDataBar({
                             background: 'linear-gradient(180deg, #27292e 0%, #17191d 100%)',
                             border: '1px solid #353942',
                             borderRadius: '7px',
-                            padding: '8px 12px',
-                            gap: '8px',
+                            padding: '7px 9px',
+                            gap: '6px',
                           }}
                         >
-                          <div>
-                            <div style={{ fontSize: '16px', fontWeight: 600, color: '#ffffff' }}>
-                              {item.ident} <span style={{ color: '#9ea6b2', fontSize: '13px' }}>{item.role}</span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '15px', fontWeight: 600, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {item.ident} <span style={{ color: '#9ea6b2', fontSize: '12px' }}>{item.role}</span>
                             </div>
                             {item.dist !== undefined && (
-                              <div style={{ fontSize: '11.5px', color: '#8e96a2' }}>{item.dist.toFixed(1)} NM</div>
+                              <div style={{ fontSize: '11px', color: '#8e96a2' }}>{item.dist.toFixed(1)} NM</div>
                             )}
                           </div>
-                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                          <div style={{ display: 'flex', gap: '5px', alignItems: 'center', flexShrink: 0 }}>
                             <button
                               type="button"
                               class="axis-pill-btn"
-                              style={{ height: '38px', padding: '0 12px', fontSize: '16px', color: '#00ffff' }}
+                              style={{ height: '36px', padding: '0 9px', fontSize: '15px', color: '#00ffff' }}
                               onClick={() => {
                                 onCommand({ type: 'COM_SET_STANDBY', radio: modal.radio, freqKhz: item.khz });
                                 setFindOpen(false);
@@ -915,7 +940,7 @@ export function CnsDataBar({
                             <button
                               type="button"
                               class="axis-pill-btn cyan-outline"
-                              style={{ height: '38px', padding: '0 10px', fontSize: '13px' }}
+                              style={{ height: '36px', padding: '0 8px', fontSize: '12px' }}
                               onClick={() => {
                                 onCommand({ type: 'COM_SET_STANDBY', radio: modal.radio, freqKhz: item.khz });
                                 onCommand({ type: 'COM_SWAP', radio: modal.radio });
@@ -945,22 +970,22 @@ export function CnsDataBar({
                             background: 'linear-gradient(180deg, #27292e 0%, #17191d 100%)',
                             border: '1px solid #353942',
                             borderRadius: '7px',
-                            padding: '8px 12px',
-                            gap: '8px',
+                            padding: '7px 9px',
+                            gap: '6px',
                           }}
                         >
-                          <div>
-                            <div style={{ fontSize: '16px', fontWeight: 600, color: '#ffffff' }}>
-                              {nav.ident} <span style={{ color: '#9ea6b2', fontSize: '13px' }}>{nav.type}</span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '15px', fontWeight: 600, color: '#ffffff' }}>
+                              {nav.ident} <span style={{ color: '#9ea6b2', fontSize: '12px' }}>{nav.type}</span>
                             </div>
-                            <div style={{ fontSize: '11.5px', color: '#8e96a2' }}>
+                            <div style={{ fontSize: '11px', color: '#8e96a2', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {nav.name}{nav.distanceNm !== undefined ? ` · ${nav.distanceNm.toFixed(1)} NM` : ''}
                             </div>
                           </div>
                           <button
                             type="button"
                             class="axis-pill-btn cyan-outline"
-                            style={{ height: '38px', padding: '0 12px', fontSize: '16px', color: '#00ffff' }}
+                            style={{ height: '36px', padding: '0 10px', fontSize: '15px', color: '#00ffff', flexShrink: 0 }}
                             onClick={() => {
                               onCommand({ type: 'NAV_SET_STANDBY', radio: modal.radio, freqKhz: nav.freqKhz });
                               setFindOpen(false);
@@ -972,6 +997,28 @@ export function CnsDataBar({
                         </div>
                       ))}
                   </>
+                )}
+                </div>
+                {modal.kind === 'COM' && (
+                  <div class="axis-vtab-rail" style={{ width: '84px' }}>
+                    {(
+                      [
+                        ['NEAREST', 'Nearest'],
+                        ['FPL', 'Flight Plan'],
+                        ['PRESETS', 'Presets'],
+                      ] as const
+                    ).map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        class={`axis-vtab ${findTab === k ? 'active' : ''}`}
+                        style={{ height: '66px', fontSize: '13px' }}
+                        onClick={() => setFindTab(k)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             ) : (

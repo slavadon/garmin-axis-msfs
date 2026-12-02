@@ -412,13 +412,27 @@ export function PfwTouchModal({
                     <button
                       type="button"
                       class="axis-pill-btn"
-                      style={{ height: '50px', fontSize: '16px' }}
+                      style={{ height: '46px', fontSize: '14.5px' }}
                       onClick={() => {
                         onCommand({ type: 'BUG_SET_ALT', altitudeFt: Math.round(t.indicatedAltFt / 100) * 100 });
                         onClose();
                       }}
                     >
-                      Sync Alt
+                      Set To Current
+                    </button>
+                    <button
+                      type="button"
+                      class="axis-pill-btn"
+                      disabled={bugs.minimumsFt === null}
+                      style={{ height: '42px', fontSize: '13.5px', opacity: bugs.minimumsFt === null ? 0.45 : 1 }}
+                      onClick={() => {
+                        if (bugs.minimumsFt !== null) {
+                          onCommand({ type: 'BUG_SET_ALT', altitudeFt: Math.round(bugs.minimumsFt / 100) * 100 });
+                          onClose();
+                        }
+                      }}
+                    >
+                      Set To Minimums
                     </button>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                       <button
@@ -462,13 +476,13 @@ export function PfwTouchModal({
                     <button
                       type="button"
                       class="axis-pill-btn"
-                      style={{ height: '50px', fontSize: '16px' }}
+                      style={{ height: '50px', fontSize: '15px' }}
                       onClick={() => {
                         onCommand({ type: 'BUG_SYNC_HDG' });
                         onClose();
                       }}
                     >
-                      Sync HDG
+                      Set To Current
                     </button>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                       <button

@@ -45,6 +45,9 @@ export function WeatherAppView({
   const [showPireps, setShowPireps] = useState<boolean>(false);
   const [showLightning, setShowLightning] = useState<boolean>(true);
   const [showWinds, setShowWinds] = useState<boolean>(false);
+  const [showSigmets, setShowSigmets] = useState<boolean>(false);
+  const [showCwas, setShowCwas] = useState<boolean>(false);
+  const [showTfrs, setShowTfrs] = useState<boolean>(true);
   const [selectedIcao, setSelectedIcao] = useState<string | null>(null);
   const [metarDrawerOpen, setMetarDrawerOpen] = useState<boolean>(false);
   const [localMenuOpen, setLocalMenuOpen] = useState<boolean>(false);
@@ -611,7 +614,7 @@ export function WeatherAppView({
               <span style={{ width: '26px' }} />
             </div>
 
-            <div class="axis-menu-stack">
+            <div class="axis-menu-stack" style={{ flex: 1, overflowY: 'auto' }}>
               <div class="axis-menu-group">
                 <button
                   type="button"
@@ -699,6 +702,22 @@ export function WeatherAppView({
                   <span class={`axis-toggle-pill ${showWinds ? 'on' : ''}`} />
                 </button>
               </div>
+
+              {/* Exact 091–092_app_weather__menu__scroll_p2/p3.png Scrolled FIS-B Weather Overlays */}
+              <div class="axis-menu-group">
+                <button type="button" class="axis-menu-row" onClick={() => setShowSigmets((v) => !v)}>
+                  <span>SIGMETs</span>
+                  <span class={`axis-toggle-pill ${showSigmets ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowCwas((v) => !v)}>
+                  <span>CWAs</span>
+                  <span class={`axis-toggle-pill ${showCwas ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowTfrs((v) => !v)}>
+                  <span>NOTAM – TFRs</span>
+                  <span class={`axis-toggle-pill ${showTfrs ? 'on' : ''}`} />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -729,6 +748,8 @@ export function TrafficAppView({
   const [showFlightIds, setShowFlightIds] = useState<boolean>(false);
   const [groupSimilar, setGroupSimilar] = useState<boolean>(false);
   const [showActiveFpl, setShowActiveFpl] = useState<boolean>(true);
+  const [adsbInEnabled, setAdsbInEnabled] = useState<boolean>(true);
+  const [trafficTestActive, setTrafficTestActive] = useState<boolean>(false);
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
   const [localMenuOpen, setLocalMenuOpen] = useState<boolean>(false);
 
@@ -1243,7 +1264,7 @@ export function TrafficAppView({
               <span style={{ width: '26px' }} />
             </div>
 
-            <div class="axis-menu-stack" style={{ gap: '8px' }}>
+            <div class="axis-menu-stack" style={{ gap: '8px', flex: 1, overflowY: 'auto' }}>
               <div style={{ fontSize: '12.5px', color: '#cfd4dc', paddingLeft: '6px', marginBottom: '-4px' }}>Targets</div>
               <div class="axis-menu-group">
                 <button
@@ -1304,6 +1325,29 @@ export function TrafficAppView({
                   <span class={`axis-toggle-pill ${showActiveFpl ? 'on' : ''}`} />
                 </button>
               </div>
+
+              {/* Exact 086_app_traffic__menu__scroll_p2.png System Group (ADS-B In | ADS-B Status | Test) */}
+              <div style={{ fontSize: '12.5px', color: '#cfd4dc', paddingLeft: '6px', marginBottom: '-4px' }}>System</div>
+              <div class="axis-menu-group">
+                <button type="button" class="axis-menu-row" onClick={() => setAdsbInEnabled((v) => !v)}>
+                  <span>ADS-B In</span>
+                  <span class={`axis-toggle-pill ${adsbInEnabled ? 'on' : ''}`} />
+                </button>
+                <div class="axis-menu-row" style={{ cursor: 'default' }}>
+                  <span>ADS-B Status</span>
+                  <span class="axis-menu-row-val" style={{ color: adsbInEnabled ? '#3fe64a' : '#ffd000' }}>
+                    {adsbInEnabled ? `OK (${targets.length} TFC)` : 'OFF'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => setTrafficTestActive((v) => !v)}
+                >
+                  <span>Test</span>
+                  <span class="axis-menu-row-val">{trafficTestActive ? 'RUNNING' : 'READY'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1327,6 +1371,10 @@ export function EmerSmartGlideView({
   onClose?: () => void;
 }) {
   const [candIdx, setCandIdx] = useState<number>(0);
+  const [emerMenuOpen, setEmerMenuOpen] = useState<boolean>(false);
+  const [smartGlideEnabled, setSmartGlideEnabled] = useState<boolean>(true);
+  const [showApFuncs, setShowApFuncs] = useState<boolean>(true);
+  const [circlingDir, setCirclingDir] = useState<'Left' | 'Right'>('Left');
   const t = state.telemetry;
   const vg = state.airframe.vSpeeds.vg;
   const sg = state.smartGlide;
@@ -1383,7 +1431,7 @@ export function EmerSmartGlideView({
     <div class="axis-right-modal-backdrop top-aligned" onClick={() => onClose?.()}>
       <div
         class="axis-trainer-modal"
-        style={{ width: '499px', height: '581px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
+        style={{ position: 'relative', width: '499px', height: '581px', display: 'flex', flexDirection: 'column', padding: '12px 14px 14px' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div class="axis-modal-topbar" style={{ marginBottom: '10px' }}>
@@ -1393,12 +1441,81 @@ export function EmerSmartGlideView({
             </svg>
           </button>
           <span class="axis-modal-title">Emergency</span>
-          <svg width="26" height="20" viewBox="0 0 24 18" style={{ color: '#dfe4ec' }}>
-            <line x1="2" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <line x1="2" y1="9" x2="22" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <line x1="2" y1="15" x2="22" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-          </svg>
+          <button
+            type="button"
+            class="axis-modal-back-btn"
+            style={{ padding: '0 2px', color: emerMenuOpen ? '#00ffff' : '#dfe4ec' }}
+            onClick={() => setEmerMenuOpen((v) => !v)}
+            title="Emergency Menu"
+          >
+            <svg width="26" height="20" viewBox="0 0 24 18" style={{ color: 'currentColor' }}>
+              <line x1="2" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <line x1="2" y1="9" x2="22" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <line x1="2" y1="15" x2="22" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
         </div>
+
+        {/* Exact 021_top_emer__menu.png Emergency Menu Overlay */}
+        {emerMenuOpen && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: '54px 14px 14px 14px',
+              zIndex: 20,
+              background: '#16191f',
+              border: '1.5px solid #48505c',
+              borderRadius: '12px',
+              padding: '12px 14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={() => setEmerMenuOpen(false)}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Emergency Menu</span>
+              <span style={{ width: '26px' }} />
+            </div>
+            <div class="axis-menu-stack">
+              <div class="axis-menu-group">
+                <button type="button" class="axis-menu-row focused" onClick={() => setSmartGlideEnabled((v) => !v)}>
+                  <span>Smart Glide Enabled</span>
+                  <span class={`axis-toggle-pill ${smartGlideEnabled ? 'on' : ''}`} />
+                </button>
+                <button type="button" class="axis-menu-row" onClick={() => setShowApFuncs((v) => !v)}>
+                  <span>Show Autopilot Functions</span>
+                  <span class={`axis-toggle-pill ${showApFuncs ? 'on' : ''}`} />
+                </button>
+              </div>
+              <div style={{ fontSize: '12.5px', color: '#cfd4dc', marginTop: '4px' }}>Smart Glide Circling Direction</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', background: '#3a404a', borderRadius: '8px', overflow: 'hidden', border: '1px solid #484f58' }}>
+                {(['Left', 'Right'] as const).map((dir) => (
+                  <button
+                    key={dir}
+                    type="button"
+                    style={{
+                      height: '46px',
+                      border: 'none',
+                      fontSize: '16px',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      color: '#ffffff',
+                      background: circlingDir === dir ? 'linear-gradient(180deg, #2768d8 0%, #154090 100%)' : '#23262c',
+                    }}
+                    onClick={() => setCirclingDir(dir)}
+                  >
+                    {dir}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Main 2-Column Body: Left 3 Action Keys | Right Nearest Airport + Glide Map + Position/AGL */}
         <div style={{ display: 'grid', gridTemplateColumns: '132px 1fr', gap: '12px', flex: 1, minHeight: 0 }}>
