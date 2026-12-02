@@ -296,9 +296,9 @@ export function renderPfwCanvas(
   const hdgBoxTop = hsiCy - hsiR - 36;
   const latDevY = hdgBoxTop - 16;
 
-  // Clip pitch ladder strictly inside the clear ADI window (below slip/skid bar, above NO DTK bar)
+  // Clip pitch ladder strictly inside the clear ADI window (below slip/skid bar, well above LatDev/HDG pills)
   const pitchClipTop = adiCy - rollRadius + 36;
-  const pitchClipBot = Math.max(adiCy + 42, latDevY - 10);
+  const pitchClipBot = Math.max(adiCy + 40, latDevY - 18);
   ctx.save();
   ctx.beginPath();
   ctx.rect(cx - pfdClusterW * 0.22, pitchClipTop, pfdClusterW * 0.44, pitchClipBot - pitchClipTop);

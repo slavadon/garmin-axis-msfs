@@ -316,6 +316,111 @@ export function AfcsPanelView({ state, onCommand }: AfcsPanelViewProps) {
           </button>
         </div>
       </div>
+
+      {/* Garmin GFC 500 Envelope Protection (ESP / USP) & Quick Bug Sync */}
+      {(() => {
+        const t = state.telemetry;
+        const absBank = Math.abs(t.bankDeg);
+        const bankPct = Math.min(100, Math.round((absBank / 45) * 100));
+        const pitchMarginPct = Math.min(100, Math.round((Math.max(0, t.pitchDeg > 0 ? t.pitchDeg / 20 : -t.pitchDeg / 15)) * 100));
+        const stallMarginKt = Math.round(t.iasKt - state.airframe.vSpeeds.vs1);
+        const roundedAlt = Math.max(0, Math.round(t.indicatedAltFt / 100) * 100);
+        return (
+          <div class="axis-card" style={{ padding: '10px', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '11px', color: 'var(--axis-muted)', fontWeight: 700 }}>
+                ENVELOPE PROTECTION (ESP™ / USP)
+              </span>
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: '4px',
+                    background: afcs.espActive ? '#3a2d00' : '#14261a',
+                    border: `1px solid ${afcs.espActive ? '#ffd000' : '#2e6e3e'}`,
+                    color: afcs.espActive ? '#ffd000' : '#3fe64a',
+                  }}
+                >
+                  ESP {afcs.espActive ? 'ACTIVE' : t.onGround ? 'GND STBY' : 'ARMED'}
+                </span>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: '4px',
+                    background: afcs.uspActive ? '#3a1414' : '#14261a',
+                    border: `1px solid ${afcs.uspActive ? '#ff4d4d' : '#2e6e3e'}`,
+                    color: afcs.uspActive ? '#ff6b6b' : '#3fe64a',
+                  }}
+                >
+                  USP {afcs.uspActive ? 'ACTIVE' : 'ARMED'}
+                </span>
+              </div>
+            </div>
+
+            {/* Live Roll & Pitch Envelope Meters */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div style={{ background: '#14171c', border: '1px solid #2b303a', borderRadius: '6px', padding: '7px 9px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', marginBottom: '4px' }}>
+                  <span style={{ color: '#9ea5b0' }}>Roll Limit (±45°)</span>
+                  <span style={{ color: absBank >= 35 ? '#ffd000' : '#ffffff', fontWeight: 700 }}>
+                    {t.bankDeg >= 0 ? 'R ' : 'L '}
+                    {absBank.toFixed(1)}°
+                  </span>
+                </div>
+                <div style={{ height: '6px', background: '#222730', borderRadius: '3px', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${bankPct}%`,
+                      height: '100%',
+                      background: absBank >= 40 ? '#ff3b30' : absBank >= 30 ? '#ffd000' : '#00e5ff',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ background: '#14171c', border: '1px solid #2b303a', borderRadius: '6px', padding: '7px 9px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', marginBottom: '4px' }}>
+                  <span style={{ color: '#9ea5b0' }}>Pitch (+20°/−15°)</span>
+                  <span style={{ color: pitchMarginPct >= 75 ? '#ffd000' : '#ffffff', fontWeight: 700 }}>
+                    {t.pitchDeg >= 0 ? '+' : ''}
+                    {t.pitchDeg.toFixed(1)}°
+                  </span>
+                </div>
+                <div style={{ height: '6px', background: '#222730', borderRadius: '3px', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${pitchMarginPct}%`,
+                      height: '100%',
+                      background: pitchMarginPct >= 90 ? '#ff3b30' : pitchMarginPct >= 70 ? '#ffd000' : '#00e5ff',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Flight Director Reference & Sync Row */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', fontSize: '12px' }}>
+              <span style={{ color: '#cfd4dc' }}>
+                CDI <strong style={{ color: state.cdiSource === 'GPS' ? '#f265ff' : '#3fe64a' }}>{state.cdiSource}</strong> ·{' '}
+                Stall Margin <strong style={{ color: stallMarginKt < 12 ? '#ffd000' : '#ffffff' }}>{stallMarginKt >= 0 ? `+${stallMarginKt}` : stallMarginKt} KT</strong>
+              </span>
+              <button
+                type="button"
+                class="axis-pill-btn cyan-outline"
+                style={{ padding: '4px 10px', fontSize: '11.5px' }}
+                onClick={() => onCommand({ type: 'BUG_SET_ALT', altitudeFt: roundedAlt })}
+                title="Sync Selected Altitude to Current Altitude"
+              >
+                SYNC ALT ({roundedAlt} FT)
+              </button>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

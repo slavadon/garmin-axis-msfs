@@ -194,6 +194,7 @@ function applyAuditOverrides(
         selectedAltitudeFt: 2000,
         selectedCourseDeg: 345,
         selectedIasKt: 105,
+        selectedVsFpm: -400,
       },
       afcs: {
         ...next.afcs,

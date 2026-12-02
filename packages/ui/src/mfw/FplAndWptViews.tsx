@@ -525,7 +525,7 @@ export function FplAppView({
           }}
         >
           <span style={{ color: '#ff8cff' }}>
-            HOLD {fpl.hold.ident} · {fpl.hold.turnDirection}{' '}
+            {fpl.hold.ident.toUpperCase() === 'HOLD' ? 'HOLD' : `HOLD ${fpl.hold.ident}`} · {fpl.hold.turnDirection}{' '}
             {String(Math.round(fpl.hold.inboundCourseDeg)).padStart(3, '0')}° ({fpl.hold.entryType})
           </span>
           <button
