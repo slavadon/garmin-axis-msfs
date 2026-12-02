@@ -186,6 +186,8 @@ export interface PfwDisplayPrefs {
   baroUnits: 'IN' | 'HPA';
   fdStyle: 'SINGLE' | 'DUAL';
   hdgRef?: 'MAG' | 'TRUE';
+  svtPathways?: boolean;
+  aoaGauge?: boolean;
 }
 
 export function renderPfwCanvas(
@@ -254,11 +256,22 @@ export function renderPfwCanvas(
   ctx.fillRect(-diag, -1.3, diag * 2, 2.6);
   ctx.restore();
 
-  // 1B. TRUE PER-PIXEL VOXELSPACE 2.5D SYNTHETIC VISION
+  // 1B. TRUE PER-PIXEL VOXELSPACE 2.5D SYNTHETIC VISION (+ 3D Magenta Pathways HITS Boxes!)
   // Declutter SVT runway/airport markers during Unusual Attitude recovery (>+30° / <-20° pitch or >65° bank!)
   const isUnusualAttitude = t.pitchDeg > 30 || t.pitchDeg < -20 || Math.abs(t.bankDeg) > 65;
   if (svtEnabled && world && !isUnusualAttitude) {
-    renderSvtLayer(ctx, width, height, cx, adiCy, pxPerDegPitch, t, world);
+    const activeWpt =
+      state.flightPlan.activeLegIndex >= 0 ? state.flightPlan.waypoints[state.flightPlan.activeLegIndex] : null;
+    const pathwayTarget =
+      displayPrefs?.svtPathways !== false && activeWpt && state.flightPlan.nav.dtkDeg !== null
+        ? {
+            targetLat: activeWpt.lat,
+            targetLon: activeWpt.lon,
+            targetAltFt: activeWpt.altitudeConstraintFt ?? bugs.selectedAltitudeFt,
+            courseTrueDeg: state.flightPlan.nav.dtkDeg + (t.headingTrueDeg - t.headingMagDeg),
+          }
+        : null;
+    renderSvtLayer(ctx, width, height, cx, adiCy, pxPerDegPitch, t, world, pathwayTarget);
   }
 
   // Exact 1:1 Trainer calibration measured from 11_map.png (566px Split PFD) & 01_full_pfd.png (650px Full PFD spread!):
@@ -443,6 +456,60 @@ export function renderPfwCanvas(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(terrainWarn.message.slice(0, 8).toUpperCase(), twX + 39, twY + 11.5);
+    ctx.restore();
+  }
+
+  // Authentic Garmin AXIS Curved Angle of Attack (AOA) Indicator (Pilot's Guide: Angle of Attack!)
+  if (displayPrefs?.aoaGauge && !isNarrowPfd) {
+    const aoaCx = pfdLeft + 162;
+    const aoaCy = 70;
+    const aoaR = 22;
+    // Aerodynamic AoA estimate from pitch - flight path angle (fallback to IAS margin near Vs0)
+    const gsFpm = Math.max(100, t.groundSpeedKt * (6076.115 / 60));
+    const fpaDeg = t.groundSpeedKt > 20 ? (Math.atan2(t.verticalSpeedFpm, gsFpm) * 180) / Math.PI : 0;
+    const rawAoaDeg = t.onGround ? 0 : Math.max(-2, Math.min(18, t.pitchDeg - fpaDeg + 2.5));
+    const aoaNorm = t.onGround ? 0.08 : Math.max(0.05, Math.min(1.0, (rawAoaDeg + 1) / 16));
+
+    ctx.save();
+    // Dark translucent circular AOA housing
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.beginPath();
+    ctx.arc(aoaCx, aoaCy, aoaR + 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Colored curved arc segments: green (bottom) -> yellow (upper) -> red (top stall limit)
+    const startAng = 140 * DEG2RAD;
+    const endAng = -40 * DEG2RAD;
+    const span = endAng - startAng; // -180 deg clockwise-up
+    const drawSeg = (f0: number, f1: number, col: string, lw: number) => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(aoaCx, aoaCy, aoaR - 2, startAng + span * f0, startAng + span * f1, true);
+      ctx.stroke();
+    };
+    drawSeg(0.0, 0.62, '#18dc18', 4.5);
+    drawSeg(0.62, 0.84, '#ffd000', 4.5);
+    drawSeg(0.84, 1.0, '#ff2424', 5.2);
+
+    // Moving white/amber/red pointer needle
+    const ptrAng = startAng + span * aoaNorm;
+    const ptrCol = aoaNorm >= 0.84 ? '#ff2424' : aoaNorm >= 0.62 ? '#ffd000' : '#ffffff';
+    ctx.strokeStyle = ptrCol;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(aoaCx, aoaCy);
+    ctx.lineTo(aoaCx + Math.cos(ptrAng) * (aoaR - 4), aoaCy + Math.sin(ptrAng) * (aoaR - 4));
+    ctx.stroke();
+
+    ctx.fillStyle = '#cfd4dc';
+    ctx.font = `700 9.5px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('AOA', aoaCx + 4, aoaCy + 14);
     ctx.restore();
   }
 

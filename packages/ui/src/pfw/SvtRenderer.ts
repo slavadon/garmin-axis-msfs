@@ -172,11 +172,18 @@ function computeTerrainRgb(
   ];
 }
 
+export interface SvtPathwayTarget {
+  targetLat: number;
+  targetLon: number;
+  targetAltFt: number;
+  courseTrueDeg: number;
+}
+
 /**
  * Pure HTML5 Canvas 2D Per-Pixel VoxelSpace Synthetic Vision (SVT) renderer (zero WebGL, 60fps!).
  * Renders smooth, continuous, horizon-occluded dual-resolution DEM terrain (from 35 ft ahead
  * on the runway all the way to 22 NM mountain peaks), true 3D world-space runways with 3D dashed
- * centerlines, Garmin Airport Flag Signs, horizon heading ticks, and Flight Path Marker (FPM).
+ * centerlines, Garmin Airport Flag Signs, 3D Pathways (HITS) boxes, horizon heading ticks, and FPM.
  */
 export function renderSvtLayer(
   ctx: CanvasRenderingContext2D,
@@ -186,7 +193,8 @@ export function renderSvtLayer(
   adiCy: number,
   pxPerDegPitch: number,
   telemetry: SimTelemetry,
-  world: WorldSnapshot
+  world: WorldSnapshot,
+  pathway?: SvtPathwayTarget | null
 ): void {
   const hasTerrain =
     (world.terrain && world.terrain.source === 'terrarium') ||
@@ -739,6 +747,61 @@ export function renderSvtLayer(
     }
   }
   ctx.restore();
+
+  // =========================================================================
+  // 4B. 3D GARMIN SVT PATHWAYS (HIGHWAY-IN-THE-SKY MAGENTA BOXES WHEN AIRBORNE!)
+  // =========================================================================
+  if (pathway && !telemetry.onGround && telemetry.groundSpeedKt >= 35) {
+    const crsRad = pathway.courseTrueDeg * DEG2RAD;
+    const fwdE = Math.sin(crsRad);
+    const fwdN = Math.cos(crsRad);
+    const rgtE = Math.cos(crsRad);
+    const rgtN = -Math.sin(crsRad);
+    // Offset from aircraft to target waypoint in world ft
+    const tgtE = (pathway.targetLon - acLon) * 60 * cosLat * NM_TO_FT;
+    const tgtN = (pathway.targetLat - acLat) * 60 * NM_TO_FT;
+    // Cross-track offset of the course line through the target waypoint
+    const xtkFt = tgtE * rgtE + tgtN * rgtN;
+    const alongTgtFt = tgtE * fwdE + tgtN * fwdN;
+    const boxHalfW = 240; // 480 ft wide Garmin HITS gate
+    const boxHalfH = 130; // 260 ft tall Garmin HITS gate
+
+    // Draw 5 boxes from farthest to nearest for clean painter's layering
+    for (let bi = 4; bi >= 0; bi--) {
+      const distFt = (0.35 + bi * 0.45) * NM_TO_FT;
+      if (alongTgtFt > 1000 && distFt > alongTgtFt) continue;
+      // Gently transition vertical gate center toward targetAltFt
+      const altFrac = Math.min(1, distFt / Math.max(NM_TO_FT * 2, Math.abs(alongTgtFt)));
+      const gateAltFt = eyeAltFt + (pathway.targetAltFt - eyeAltFt) * altFrac;
+      const upFt = gateAltFt - eyeAltFt;
+      const centerE = fwdE * distFt + rgtE * Math.max(-1800, Math.min(1800, xtkFt));
+      const centerN = fwdN * distFt + rgtN * Math.max(-1800, Math.min(1800, xtkFt));
+
+      const corners = [
+        toCameraSpace(centerE - rgtE * boxHalfW, upFt + boxHalfH, centerN - rgtN * boxHalfW, cosH, sinH, cosP, sinP, cosB, sinB),
+        toCameraSpace(centerE + rgtE * boxHalfW, upFt + boxHalfH, centerN + rgtN * boxHalfW, cosH, sinH, cosP, sinP, cosB, sinB),
+        toCameraSpace(centerE + rgtE * boxHalfW, upFt - boxHalfH, centerN + rgtN * boxHalfW, cosH, sinH, cosP, sinP, cosB, sinB),
+        toCameraSpace(centerE - rgtE * boxHalfW, upFt - boxHalfH, centerN - rgtN * boxHalfW, cosH, sinH, cosP, sinP, cosB, sinB),
+      ];
+      if (corners.some((c) => c.z < 120)) continue;
+      const pts = corners.map((c) => ({
+        x: cx + (c.x * focalPx) / c.z,
+        y: adiCy - (c.y * focalPx) / c.z,
+      }));
+      const alpha = 0.72 - bi * 0.11;
+      ctx.save();
+      ctx.strokeStyle = `rgba(242, 101, 255, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = bi === 0 ? 2.1 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.lineTo(pts[1].x, pts[1].y);
+      ctx.lineTo(pts[2].x, pts[2].y);
+      ctx.lineTo(pts[3].x, pts[3].y);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   // =========================================================================
   // 5. GREEN FLIGHT PATH MARKER (FPM) WHEN AIRBORNE

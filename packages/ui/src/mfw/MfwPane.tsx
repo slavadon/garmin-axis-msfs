@@ -1850,6 +1850,32 @@ export function MfwPane({
                       {pfwPrefs?.hdgRef === 'TRUE' ? 'True (°T)' : 'Magnetic'}
                     </span>
                   </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() =>
+                      onUpdatePfwPrefs?.({ svtPathways: pfwPrefs?.svtPathways === false ? true : false })
+                    }
+                  >
+                    <span>SVT Pathways (3D)</span>
+                    <span class="axis-menu-row-val">
+                      {pfwPrefs?.svtPathways === false ? 'Off' : 'On'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() =>
+                      onUpdatePfwPrefs?.({ aoaGauge: !pfwPrefs?.aoaGauge })
+                    }
+                  >
+                    <span>AOA Indicator</span>
+                    <span class="axis-menu-row-val">
+                      {pfwPrefs?.aoaGauge ? 'On' : 'Off'}
+                    </span>
+                  </button>
                 </div>
               </div>
             )}

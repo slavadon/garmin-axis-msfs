@@ -291,6 +291,27 @@ export function renderVsdCanvas(
   ctx.stroke();
   ctx.restore();
 
+  // Baro Minimums Reference Line on VSD (Pilot's Guide: VSD Barometric Minimums!)
+  if (bugs.minimumsFt !== null && bugs.minimumsFt >= minAltFt && bugs.minimumsFt <= maxAltFt) {
+    const minY = yOfAlt(bugs.minimumsFt);
+    const belowMin = !t.onGround && t.indicatedAltFt <= bugs.minimumsFt;
+    ctx.save();
+    ctx.strokeStyle = belowMin ? '#ffd000' : '#00ffff';
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(padL, minY);
+    ctx.lineTo(padL + plotW, minY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = belowMin ? '#ffd000' : '#00ffff';
+    ctx.font = `700 8.5px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`MIN ${bugs.minimumsFt}`, padL + plotW - 3, minY - 2);
+    ctx.restore();
+  }
+
   // Active Flight Plan Waypoint Vertical Stems, Constraints & VNAV Path
   if (fpl && fpl.waypoints.length > 0 && fpl.activeLegIndex >= 0) {
     let prevPt: { x: number; y: number } | null = null;
@@ -310,6 +331,17 @@ export function renderVsdCanvas(
       ctx.lineTo(wx, padT + plotH);
       ctx.stroke();
       ctx.restore();
+
+      // VSD Runway Symbol on Terrain Baseline for Airport Waypoints (Pilot's Guide: VSD Runway Symbols!)
+      if (wp.kind === 'AIRPORT' && wp.elevFt !== undefined) {
+        const ry = yOfAlt(wp.elevFt);
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(wx - 9, ry - 2, 18, 3.5);
+        ctx.fillStyle = '#00e5ff';
+        ctx.fillRect(wx - 9, ry - 2, 3, 3.5);
+        ctx.restore();
+      }
 
       // Constraint marker + VNAV descent line
       if (wp.altitudeConstraintFt !== null) {
