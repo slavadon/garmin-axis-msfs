@@ -370,6 +370,82 @@ export function renderPfwCanvas(
   }
   ctx.restore();
 
+  // Exact Garmin AXIS Unusual-Attitude Aids (SVT_Unusual_Attitudes__GUID-17AA6E04!):
+  // 1) Dashed white artificial horizon cue pinned to edge when real horizon leaves ADI
+  // 2) Classic sliding inclinometer ball (| o |) above Lateral Deviation Bar
+  // 3) High-visibility red TERRAIN TAWS banner below AFCS FMA when warning active
+  if (isUnusualAttitude) {
+    if (t.pitchDeg < -20 || t.pitchDeg > 30) {
+      const refY = t.pitchDeg < -20 ? adiCy - rollRadius + 2 : pitchClipBot - 4;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cx - pfdClusterW * 0.36, 36, pfdClusterW * 0.72, height - 36);
+      ctx.clip();
+      ctx.translate(cx, refY);
+      ctx.rotate(bankRad * 0.35);
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 5.4;
+      ctx.setLineDash([28, 16]);
+      ctx.beginPath();
+      ctx.moveTo(-220, 0);
+      ctx.lineTo(220, 0);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-220, 0);
+      ctx.lineTo(220, 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Classic Inclinometer Ball pill above NO DTK / LatDev bar
+    const incW = 108;
+    const incH = 22;
+    const incY = latDevY - 26;
+    ctx.save();
+    drawRoundedRect(ctx, cx - incW * 0.5, incY - incH * 0.5, incW, incH, 4);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, incY - 8);
+    ctx.lineTo(cx - 10, incY + 8);
+    ctx.moveTo(cx + 10, incY - 8);
+    ctx.lineTo(cx + 10, incY + 8);
+    ctx.stroke();
+    const ballX = cx + Math.max(-36, Math.min(36, t.slipSkidBall * 36));
+    const ballGrad = ctx.createRadialGradient(ballX - 2, incY - 2, 1, ballX, incY, 8);
+    ballGrad.addColorStop(0, '#ffffff');
+    ballGrad.addColorStop(1, '#b8c0cc');
+    ctx.fillStyle = ballGrad;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(ballX, incY, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const terrainWarn = state.alerts.find((a) => a.severity === 'WARNING' && /TERRAIN|PULL UP/i.test(a.message));
+  if (terrainWarn) {
+    ctx.save();
+    const twX = cx - pfdClusterW * 0.252;
+    const twY = 42;
+    drawRoundedRect(ctx, twX, twY, 78, 22, 3);
+    ctx.fillStyle = '#ff1a1a';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 13.5px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(terrainWarn.message.slice(0, 8).toUpperCase(), twX + 39, twY + 11.5);
+    ctx.restore();
+  }
+
   // =========================================================================
   // 2. ROLL SCALE ARC + BANK POINTER + TRAPEZOIDAL SLIP/SKID
   // =========================================================================

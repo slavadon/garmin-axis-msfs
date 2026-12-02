@@ -772,6 +772,39 @@ export function AxisDisplay({
     setPfwHovering(hit !== null);
   };
 
+  // Tactile mouse-wheel tuning directly on PFD ALT / HDG / CRS / BARO / IAS boxes (MSFS cockpit ergonomics!)
+  const handlePfwWheel = (ev: WheelEvent) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const hit = hitTestPfw(ev.clientX - rect.left, ev.clientY - rect.top, rect.width, rect.height);
+    if (!hit || hit === 'HSI_CENTER' || hit === 'AFCS_FMA') return;
+    ev.preventDefault();
+    const dir = ev.deltaY < 0 ? 1 : -1;
+    const bugs = effectiveState.bugs;
+    if (hit === 'ALT_BUG') {
+      const step = ev.shiftKey ? 1000 : 100;
+      sendCommand({
+        type: 'BUG_SET_ALT',
+        altitudeFt: Math.max(-1000, Math.min(30000, Math.round(bugs.selectedAltitudeFt + dir * step))),
+      });
+    } else if (hit === 'HDG_PILL') {
+      const step = ev.shiftKey ? 5 : 1;
+      const next = (((Math.round(bugs.selectedHeadingDeg + dir * step) % 360) + 360) % 360) || 360;
+      sendCommand({ type: 'BUG_SET_HDG', headingDeg: next });
+    } else if (hit === 'DTK_PILL') {
+      const step = ev.shiftKey ? 5 : 1;
+      const next = (((Math.round(bugs.selectedCourseDeg + dir * step) % 360) + 360) % 360) || 360;
+      sendCommand({ type: 'BUG_SET_CRS', courseDeg: next });
+    } else if (hit === 'BARO') {
+      const stepInHg = effectivePfwPrefs.baroUnits === 'HPA' ? 1 / 33.8639 : 0.01;
+      const next = Math.max(27.5, Math.min(31.5, Number((bugs.baroInHg + dir * stepInHg).toFixed(2))));
+      sendCommand({ type: 'BUG_SET_BARO', baroInHg: next });
+    } else if (hit === 'IAS_BUG') {
+      sendCommand({ type: 'AFCS_WHEEL_STEP', delta: dir });
+    }
+  };
+
   const disp = effectiveState.displays[displayId];
   const showPfw = disp.role === 'PFD1' || disp.role === 'PFD2' || disp.reversionary;
   const showMfw = disp.role === 'MFD1' || disp.splitScreen || disp.reversionary;
@@ -815,6 +848,7 @@ export function AxisDisplay({
               style={{ cursor: pfwHovering ? 'pointer' : 'default' }}
               onClick={handlePfwClick}
               onMouseMove={handlePfwMove}
+              onWheel={handlePfwWheel}
               onMouseLeave={() => setPfwHovering(false)}
             />
             {/* Exact 01_full_pfd.png CAS System Alert Window (SAW): [ Close | ALERT | Inhibit ] */}
