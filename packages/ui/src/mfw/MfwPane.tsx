@@ -179,7 +179,7 @@ export function MfwPane({
   const [pfwSubPage, setPfwSubPage] = useState<'MAIN' | 'SETTINGS' | 'MINIMUMS'>('MAIN');
   const [showGlideRange, setShowGlideRange] = useState<boolean>(false);
   const [selectedNearestIdent, setSelectedNearestIdent] = useState<string | null>(null);
-  const [nearestType, setNearestType] = useState<'Airport' | 'VOR' | 'Intersection' | 'Airspace'>('Airport');
+  const [nearestType, setNearestType] = useState<'Airport' | 'VOR' | 'Intersection' | 'Airspace' | 'User WPT'>('Airport');
   const [nearestSurface, setNearestSurface] = useState<'Hard/Soft' | 'Hard Only' | 'Soft Only'>('Hard/Soft');
   const [nearestMinRwyFt, setNearestMinRwyFt] = useState<number>(2000);
   const [nearestMenuLocalOpen, setNearestMenuLocalOpen] = useState<boolean>(false);
@@ -388,15 +388,16 @@ export function MfwPane({
                   border: nearestType === 'Airspace' ? '2px solid #00ffff' : '1px solid #353940',
                 }}
                 onClick={() => {
-                  const order: Array<'Airport' | 'VOR' | 'Intersection' | 'Airspace'> = [
+                  const order: Array<'Airport' | 'VOR' | 'Intersection' | 'Airspace' | 'User WPT'> = [
                     'Airport',
                     'VOR',
                     'Intersection',
                     'Airspace',
+                    'User WPT',
                   ];
                   setNearestType(order[(order.indexOf(nearestType) + 1) % order.length]);
                 }}
-                title="Tap to cycle Nearest Type (Airport / VOR / Intersection / Airspace)"
+                title="Tap to cycle Nearest Type (Airport / VOR / Intersection / Airspace / User WPT)"
               >
                 <div style={{ fontSize: '13px', color: '#cfd4dc', fontWeight: 500 }}>Type</div>
                 <div style={{ fontSize: '21px', fontWeight: 500, color: 'var(--axis-cyan)' }}>{nearestType}</div>
@@ -714,6 +715,52 @@ export function MfwPane({
                     </div>
                   );
                 })}
+              {nearestType === 'User WPT' &&
+                (userWpts.length === 0 ? (
+                  <div class="axis-card" style={{ padding: '14px', fontSize: '14px', color: '#9ea5b0', textAlign: 'center' }}>
+                    No User Waypoints saved. Open Apps → Quick Actions → User WPTs to create one.
+                  </div>
+                ) : (
+                  userWpts
+                    .map((uw) => {
+                      const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+                      const dN = (uw.lat - t.latDeg) * 60;
+                      const dE = (uw.lon - t.lonDeg) * 60 * cosLat;
+                      const distNm = Math.hypot(dN, dE);
+                      const brg = ((Math.round((Math.atan2(dE, dN) * 180) / Math.PI) % 360) + 360) % 360 || 360;
+                      return { ...uw, distNm, brg };
+                    })
+                    .sort((a, b) => a.distNm - b.distNm)
+                    .map((uw, idx) => (
+                      <div key={uw.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 86px 96px', alignItems: 'stretch', gap: '8px' }}>
+                        <div class={`axis-card ${idx === 0 ? 'active' : ''}`} style={{ minHeight: '66px', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                          <span style={{ color: '#00b4ff', fontSize: '16px' }}>■</span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '20px', fontWeight: 500, color: '#00ffff' }}>{uw.ident}</div>
+                            <div style={{ fontSize: '13px', color: '#aeb5c0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{uw.name}</div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', textAlign: 'center', lineHeight: 1.15 }}>
+                          <div style={{ fontSize: '17px', color: '#ffffff' }}>↗ {String(uw.brg).padStart(3, '0')}°</div>
+                          <div style={{ fontSize: '15px', color: '#e2e6ed' }}>{uw.distNm.toFixed(1)}<span style={{ fontSize: '11px' }}>NM</span></div>
+                        </div>
+                        <button
+                          type="button"
+                          class="axis-pill-btn"
+                          style={{ minHeight: '66px', fontSize: '15px', color: '#f265ff' }}
+                          onClick={() =>
+                            onCommand({
+                              type: 'FPL_DIRECT_TO',
+                              waypoint: { ident: uw.ident, name: uw.name, kind: 'USER', lat: uw.lat, lon: uw.lon, elevFt: uw.elevFt },
+                            })
+                          }
+                        >
+                          D→
+                        </button>
+                      </div>
+                    ))
+                ))}
+
               {!world.navdata.ready && (
                 <div class="axis-card" style={{ fontSize: '13px', color: 'var(--axis-cyan)', textAlign: 'center' }}>
                   Loading worldwide airports &amp; runways database…

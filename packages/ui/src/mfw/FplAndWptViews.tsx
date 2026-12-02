@@ -13,7 +13,7 @@ import { MovingMap } from './MovingMap.js';
 interface SearchResultItem {
   ident: string;
   name: string;
-  kind: 'AIRPORT' | 'NAVAID';
+  kind: 'AIRPORT' | 'NAVAID' | 'USER';
   lat: number;
   lon: number;
   elevFt?: number;
@@ -325,12 +325,43 @@ export function FplAppView({
       navaid: n,
     }));
 
+  const localUserMatches: SearchResultItem[] = (() => {
+    try {
+      const raw = window.localStorage?.getItem('axis_user_wpts_v1');
+      if (!raw) return [];
+      const arr = JSON.parse(raw) as Array<{ ident: string; name: string; lat: number; lon: number; elevFt?: number }>;
+      const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+      return arr
+        .filter(
+          (u) =>
+            searchQuery.length === 0 ||
+            u.ident.toUpperCase().includes(searchQuery) ||
+            u.name.toUpperCase().includes(searchQuery)
+        )
+        .slice(0, 8)
+        .map((u) => {
+          const dN = (u.lat - t.latDeg) * 60;
+          const dE = (u.lon - t.lonDeg) * 60 * cosLat;
+          return {
+            ident: u.ident,
+            name: u.name,
+            kind: 'USER' as const,
+            lat: u.lat,
+            lon: u.lon,
+            elevFt: u.elevFt,
+            distanceNm: Math.hypot(dN, dE),
+            bearingDeg: ((Math.round((Math.atan2(dE, dN) * 180) / Math.PI) % 360) + 360) % 360 || 360,
+          };
+        });
+    } catch {
+      return [];
+    }
+  })();
+
   const activeCandidates: SearchResultItem[] =
     searchQuery.length > 0
-      ? searchResults.length > 0
-        ? searchResults
-        : [...localAirportMatches, ...localVorMatches]
-      : localAirportMatches;
+      ? [...localUserMatches, ...(searchResults.length > 0 ? searchResults : [...localAirportMatches, ...localVorMatches])]
+      : [...localUserMatches, ...localAirportMatches];
 
   const fastFindMatch: SearchResultItem | null =
     searchQuery.length > 0 ? activeCandidates[0] ?? null : null;

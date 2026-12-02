@@ -132,8 +132,15 @@ export function CnsDataBar({
     }
 
     const padded = digits.padEnd(6, '0');
-    const khz = parseInt(padded, 10);
-    if (modal.kind === 'COM' && khz >= 118000 && khz <= 136975) {
+    const rawKhz = parseInt(padded, 10);
+    const maxComKhz = comSpacing833 ? 136990 : 136975;
+    const khz =
+      modal.kind === 'COM'
+        ? comSpacing833
+          ? Math.round(rawKhz / 5) * 5
+          : Math.round(rawKhz / 25) * 25
+        : rawKhz;
+    if (modal.kind === 'COM' && khz >= 118000 && khz <= maxComKhz) {
       onCommand({ type: 'COM_SET_STANDBY', radio: modal.radio, freqKhz: khz });
       if (andSwap) onCommand({ type: 'COM_SWAP', radio: modal.radio });
     } else if (modal.kind === 'NAV' && khz >= 108000 && khz <= 117950) {
@@ -540,7 +547,7 @@ export function CnsDataBar({
                     ? `Find ${modal.kind} ${modal.radio} Frequency`
                     : modal.kind === 'XPDR'
                       ? 'Transponder Control'
-                      : `${modal.kind} ${modal.radio} Standby`}
+                      : `${modal.kind} ${modal.radio} Standby${modal.kind === 'COM' && comSpacing833 ? ' (8.33)' : ''}`}
               </span>
               <button
                 type="button"

@@ -533,7 +533,7 @@ export function renderPfwCanvas(
     (gMode === 'ON' || (gMode === 'AUTO' && !t.onGround && (liveG >= 1.35 || liveG <= 0.70)));
   if (showGMeter) {
     const gCx = width > 720 ? pfdRight - 166 : pfdLeft + 153;
-    const gCy = width > 720 ? 70 : displayPrefs?.aoaGauge ? 158 : 70;
+    const gCy = width > 720 ? 70 : displayPrefs?.aoaGauge ? 176 : 70;
     const gR = 19;
     const gMinScale = -1.5;
     const gMaxScale = 4.0;
