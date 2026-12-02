@@ -532,8 +532,8 @@ export function renderPfwCanvas(
     !isNarrowPfd &&
     (gMode === 'ON' || (gMode === 'AUTO' && !t.onGround && (liveG >= 1.35 || liveG <= 0.70)));
   if (showGMeter) {
-    const gCx = width > 720 ? pfdRight - 166 : pfdLeft + 155;
-    const gCy = width > 720 ? 70 : displayPrefs?.aoaGauge ? 125 : 70;
+    const gCx = width > 720 ? pfdRight - 166 : pfdLeft + 153;
+    const gCy = width > 720 ? 70 : displayPrefs?.aoaGauge ? 158 : 70;
     const gR = 19;
     const gMinScale = -1.5;
     const gMaxScale = 4.0;
@@ -1655,13 +1655,21 @@ export function renderPfwCanvas(
     ctx.restore();
   }
 
-  // Borderless Satin Dark-Gray Baro Touch Button below Altimeter (Exact 02_split_pfd.png — IN or HPA!)
+  // Borderless Satin Dark-Gray Baro Touch Button below Altimeter (with 18,000 FT Baro Transition Amber Alert!)
   const baroY = altBodyY + tapeH + 2;
+  const baroTransitionAlert =
+    !t.onGround && ((t.indicatedAltFt >= 18000 && !bugs.baroStd) || (t.indicatedAltFt <= 17850 && bugs.baroStd));
   drawRoundedRect(ctx, altX, baroY, altW, 32, 6);
-  ctx.fillStyle = 'rgba(30, 32, 36, 0.85)';
+  ctx.fillStyle = baroTransitionAlert ? 'rgba(56, 38, 0, 0.92)' : 'rgba(30, 32, 36, 0.85)';
   ctx.fill();
+  if (baroTransitionAlert) {
+    ctx.strokeStyle = '#ffbe00';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
 
-  ctx.fillStyle = '#00ffff';
+  const baroTextColor = baroTransitionAlert ? '#ffbe00' : '#00ffff';
+  ctx.fillStyle = baroTextColor;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const useHpa = displayPrefs?.baroUnits === 'HPA';
@@ -1671,7 +1679,7 @@ export function renderPfwCanvas(
       const presetStr = useHpa ? String(Math.round(bugs.baroInHg * 33.8639)) : bugs.baroInHg.toFixed(2);
       ctx.font = `600 16px ${FONT}`;
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#00ffff';
+      ctx.fillStyle = baroTextColor;
       ctx.fillText('STD', altX + 7, baroY + 16);
       ctx.font = `500 13px ${FONT}`;
       ctx.textAlign = 'right';

@@ -185,6 +185,32 @@ export function MfwPane({
   const [nearestMenuLocalOpen, setNearestMenuLocalOpen] = useState<boolean>(false);
   const [fplProcRequested, setFplProcRequested] = useState<boolean>(false);
   const [selectedAirspaceName, setSelectedAirspaceName] = useState<string | null>(null);
+  const [userWptsOpen, setUserWptsOpen] = useState<boolean>(false);
+  const [userWptIdent, setUserWptIdent] = useState<string>('');
+  const [userWptBrg, setUserWptBrg] = useState<string>('360');
+  const [userWptDist, setUserWptDist] = useState<string>('5.0');
+  const [userWpts, setUserWpts] = useState<
+    Array<{ id: string; ident: string; name: string; lat: number; lon: number; elevFt: number }>
+  >(() => {
+    try {
+      const raw = window.localStorage?.getItem('axis_user_wpts_v1');
+      return raw
+        ? (JSON.parse(raw) as Array<{ id: string; ident: string; name: string; lat: number; lon: number; elevFt: number }>)
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const saveUserWpts = (
+    next: Array<{ id: string; ident: string; name: string; lat: number; lon: number; elevFt: number }>
+  ) => {
+    setUserWpts(next);
+    try {
+      window.localStorage?.setItem('axis_user_wpts_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const disp = state.displays[displayId];
   const t = state.telemetry;
@@ -1147,6 +1173,202 @@ export function MfwPane({
         )}
       </div>
 
+      {/* Garmin AXIS User Waypoints Create & Manage Modal (Pilot's Guide: User Waypoint, Create and Edit!) */}
+      {userWptsOpen && (
+        <div class="axis-right-modal-backdrop top-aligned" onClick={() => setUserWptsOpen(false)}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '430px', height: '550px', display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px 14px 14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar" style={{ marginBottom: '2px' }}>
+              <button type="button" class="axis-modal-back-btn" onClick={() => setUserWptsOpen(false)}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">User Waypoints ({userWpts.length})</span>
+              <span style={{ width: '26px' }} />
+            </div>
+
+            {/* Create at Present Position or Radial/Distance from Aircraft */}
+            <div class="axis-card" style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 72px 72px', gap: '6px' }}>
+                <input
+                  type="text"
+                  maxLength={6}
+                  placeholder={`USR${String(userWpts.length + 1).padStart(2, '0')}`}
+                  value={userWptIdent}
+                  onInput={(e) => setUserWptIdent((e.target as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  style={{
+                    height: '38px',
+                    background: '#050608',
+                    border: '1.5px solid #00ffff',
+                    borderRadius: '6px',
+                    color: '#00ffff',
+                    fontSize: '15px',
+                    fontWeight: 600,
+                    padding: '0 8px',
+                  }}
+                />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={3}
+                  value={userWptBrg}
+                  onInput={(e) => setUserWptBrg((e.target as HTMLInputElement).value.replace(/[^0-9]/g, ''))}
+                  placeholder="BRG°"
+                  title="Bearing from aircraft (°T)"
+                  style={{
+                    height: '38px',
+                    background: '#050608',
+                    border: '1px solid #3c4452',
+                    borderRadius: '6px',
+                    color: '#ffffff',
+                    fontSize: '14px',
+                    textAlign: 'center',
+                  }}
+                />
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={5}
+                  value={userWptDist}
+                  onInput={(e) => setUserWptDist((e.target as HTMLInputElement).value.replace(/[^0-9.]/g, ''))}
+                  placeholder="NM"
+                  title="Distance from aircraft (NM)"
+                  style={{
+                    height: '38px',
+                    background: '#050608',
+                    border: '1px solid #3c4452',
+                    borderRadius: '6px',
+                    color: '#ffffff',
+                    fontSize: '14px',
+                    textAlign: 'center',
+                  }}
+                />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <button
+                  type="button"
+                  class="axis-pill-btn cyan-outline"
+                  style={{ height: '42px', fontSize: '13.5px', fontWeight: 600 }}
+                  onClick={() => {
+                    const ident = userWptIdent.trim() || `USR${String(userWpts.length + 1).padStart(2, '0')}`;
+                    const next = [
+                      {
+                        id: `${Date.now()}`,
+                        ident,
+                        name: `Present Pos (${t.latDeg.toFixed(2)}, ${t.lonDeg.toFixed(2)})`,
+                        lat: t.latDeg,
+                        lon: t.lonDeg,
+                        elevFt: Math.round(t.indicatedAltFt),
+                      },
+                      ...userWpts.filter((u) => u.ident !== ident),
+                    ].slice(0, 20);
+                    saveUserWpts(next);
+                    setUserWptIdent('');
+                  }}
+                >
+                  + Save Present Pos
+                </button>
+                <button
+                  type="button"
+                  class="axis-pill-btn"
+                  style={{ height: '42px', fontSize: '13.5px', fontWeight: 600 }}
+                  onClick={() => {
+                    const ident = userWptIdent.trim() || `RAD${String(userWpts.length + 1).padStart(2, '0')}`;
+                    const brgDeg = ((Number(userWptBrg) || 360) % 360) * (Math.PI / 180);
+                    const distNm = Math.max(0.1, Math.min(250, Number(userWptDist) || 5.0));
+                    const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+                    const lat = t.latDeg + (distNm * Math.cos(brgDeg)) / 60;
+                    const lon = t.lonDeg + (distNm * Math.sin(brgDeg)) / (60 * cosLat);
+                    const next = [
+                      {
+                        id: `${Date.now()}`,
+                        ident,
+                        name: `${String(Math.round(Number(userWptBrg) || 360)).padStart(3, '0')}° / ${distNm.toFixed(1)}NM`,
+                        lat,
+                        lon,
+                        elevFt: Math.round(t.indicatedAltFt),
+                      },
+                      ...userWpts.filter((u) => u.ident !== ident),
+                    ].slice(0, 20);
+                    saveUserWpts(next);
+                    setUserWptIdent('');
+                  }}
+                >
+                  + Save BRG/DIS
+                </button>
+              </div>
+            </div>
+
+            {/* Saved User Waypoint List */}
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {userWpts.length === 0 ? (
+                <div class="axis-card" style={{ padding: '14px', fontSize: '13.5px', color: '#9ea5b0', textAlign: 'center' }}>
+                  No user waypoints saved yet. Tap &ldquo;+ Save Present Pos&rdquo; or enter BRG/DIS to create one — it will appear on the Moving Map.
+                </div>
+              ) : (
+                userWpts.map((uw) => (
+                  <div
+                    key={uw.id}
+                    class="axis-card"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 10px' }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '17px', fontWeight: 600, color: '#00ffff' }}>{uw.ident}</div>
+                      <div style={{ fontSize: '12px', color: '#cfd4dc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {uw.name}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '5px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        class="axis-pill-btn selected"
+                        style={{ height: '34px', padding: '0 9px', fontSize: '12px' }}
+                        onClick={() => {
+                          onCommand({
+                            type: 'FPL_DIRECT_TO',
+                            waypoint: { ident: uw.ident, name: uw.name, kind: 'USER', lat: uw.lat, lon: uw.lon, elevFt: uw.elevFt },
+                          });
+                          setUserWptsOpen(false);
+                        }}
+                      >
+                        D→
+                      </button>
+                      <button
+                        type="button"
+                        class="axis-pill-btn"
+                        style={{ height: '34px', padding: '0 9px', fontSize: '12px' }}
+                        onClick={() => {
+                          onCommand({
+                            type: 'FPL_APPEND_WAYPOINT',
+                            waypoint: { ident: uw.ident, name: uw.name, kind: 'USER', lat: uw.lat, lon: uw.lon, elevFt: uw.elevFt },
+                          });
+                          setUserWptsOpen(false);
+                        }}
+                      >
+                        +FPL
+                      </button>
+                      <button
+                        type="button"
+                        class="axis-pill-btn"
+                        style={{ height: '34px', width: '34px', padding: 0, fontSize: '12px', color: '#ff6b6b' }}
+                        onClick={() => saveUserWpts(userWpts.filter((x) => x.id !== uw.id))}
+                        title="Delete User Waypoint"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Authentic Garmin AXIS Tabbed Apps Window Modal (Exact 03_apps.png W=462 H=535 top=109 right=0!) */}
       {appsGridOpen && (
         <div class="axis-right-modal-backdrop apps-aligned" onClick={() => setAppsGridOpen(false)}>
@@ -1299,8 +1521,8 @@ export function MfwPane({
                         </svg>
                       ),
                       action: () => {
-                        onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'WPT' });
                         setAppsGridOpen(false);
+                        setUserWptsOpen(true);
                       },
                     },
                     {

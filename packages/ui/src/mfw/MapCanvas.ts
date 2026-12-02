@@ -26,7 +26,7 @@ export interface MapViewParams {
 }
 
 export interface RenderedMapFeature {
-  kind: 'AIRPORT' | 'NAVAID';
+  kind: 'AIRPORT' | 'NAVAID' | 'POINT';
   x: number;
   y: number;
   lat: number;
@@ -751,6 +751,39 @@ export function renderMovingMapCanvas(
       ctx.fillText(fix.ident, 0, -6);
       ctx.restore();
     }
+  }
+
+  // =========================================================================
+  // 6A. PILOT-CREATED USER WAYPOINTS (axis_user_wpts_v1 — cyan square/pin!)
+  // =========================================================================
+  try {
+    const rawUsr = typeof window !== 'undefined' ? window.localStorage?.getItem('axis_user_wpts_v1') : null;
+    if (rawUsr) {
+      const usrList = JSON.parse(rawUsr) as Array<{ ident: string; lat: number; lon: number; elevFt?: number }>;
+      for (const uw of usrList.slice(0, 20)) {
+        const p = mapLatLonToScreen(uw.lat, uw.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
+        if (p.x < 12 || p.x > width - 12 || p.y < 12 || p.y > height - 12) continue;
+        features.push({ kind: 'POINT', x: p.x, y: p.y, lat: uw.lat, lon: uw.lon, label: uw.ident });
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.fillStyle = '#00b4ff';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(-4.5, -4.5, 9, 9);
+        ctx.strokeRect(-4.5, -4.5, 9, 9);
+        ctx.font = `700 10.5px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(uw.ident, 0, -7);
+        ctx.fillStyle = '#7de6ff';
+        ctx.fillText(uw.ident, 0, -7);
+        ctx.restore();
+      }
+    }
+  } catch {
+    // ignore storage errors
   }
 
   // =========================================================================
