@@ -2050,18 +2050,18 @@ export function renderPfwCanvas(
 
     ctx.restore();
 
-    // Cyan "2.5NM" range label sitting cleanly on upper-left of inner ring (exact 02_split_pfd.png!)
+    // Cyan "2.5NM" range label with crisp dark backing pill on upper-left of inner ring (100% legible over rotating CDI!)
     ctx.save();
-    ctx.font = `500 16px ${FONT}`;
+    ctx.font = `600 14.5px ${FONT}`;
     const bx = -innerR * 0.72;
     const by = -innerR * 0.72;
+    drawRoundedRect(ctx, bx - 25, by - 9.5, 50, 19, 4);
+    ctx.fillStyle = 'rgba(0, 6, 16, 0.78)';
+    ctx.fill();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.strokeText('2.5NM', bx, by);
     ctx.fillStyle = '#00ffff';
-    ctx.fillText('2.5NM', bx, by);
+    ctx.fillText('2.5NM', bx, by + 0.5);
     ctx.restore();
   }
 

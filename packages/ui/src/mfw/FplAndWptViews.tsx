@@ -465,7 +465,18 @@ export function FplAppView({
   }, [procModalOpen, wtActive, procTargetIdent, world.httpBase]);
 
   const originIdent = fpl.waypoints.length > 1 ? fpl.waypoints[0].ident : '----';
-  const destIdent = fpl.waypoints.length > 0 ? fpl.waypoints[fpl.waypoints.length - 1].ident : '----';
+  // Resolve actual destination airport even when a missed-approach HOLD or MANSEQ sits at the tail of the plan!
+  const destIdent = (() => {
+    for (let i = fpl.waypoints.length - 1; i >= 0; i--) {
+      const w = fpl.waypoints[i];
+      if (w.kind === 'AIRPORT' && !/^(HOLD|DISCON|MANSEQ)$/i.test(w.ident)) return w.ident;
+    }
+    for (let i = fpl.waypoints.length - 1; i >= 0; i--) {
+      const w = fpl.waypoints[i];
+      if (!/^(HOLD|DISCON|MANSEQ|INTRCPT)$/i.test(w.ident)) return w.ident;
+    }
+    return fpl.waypoints.length > 0 ? fpl.waypoints[fpl.waypoints.length - 1].ident : '----';
+  })();
   const hasVnavConstraints =
     fpl.nav.nextConstraintAltFt !== null || fpl.waypoints.some((w) => w.altitudeConstraintFt !== null);
 

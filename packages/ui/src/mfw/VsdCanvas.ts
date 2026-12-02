@@ -6,6 +6,20 @@ const RAD2DEG = 180 / Math.PI;
 const EARTH_RADIUS_NM = 3440.065;
 const FONT = 'Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
 
+/** Pure ray-casting point-in-polygon check for GeoJSON [lon, lat] airspace rings. */
+export function pointInAirspacePolygon(lon: number, lat: number, ring: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersects = yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
 function offsetLatLon(lat: number, lon: number, distNm: number, brgDeg: number): { lat: number; lon: number } {
   const delta = distNm / EARTH_RADIUS_NM;
   const theta = brgDeg * DEG2RAD;
@@ -168,14 +182,14 @@ export function renderVsdCanvas(
   // Sample terrain profile across 72 slices along active route/track
   const segs = buildTrackSegments(state, totalDistNm);
   const slices = 72;
-  const samples: Array<{ distNm: number; elevFt: number }> = [];
+  const samples: Array<{ distNm: number; lat: number; lon: number; elevFt: number }> = [];
   let maxTerrainFt = 0;
   for (let i = 0; i <= slices; i++) {
     const d = (i / slices) * totalDistNm;
     const pt = samplePointAlongSegs(segs, d);
     const elevFt = sampleTerrainCorridorFt(world.nearTerrain, world.terrain, pt.lat, pt.lon, pt.trackDeg);
     if (elevFt > maxTerrainFt) maxTerrainFt = elevFt;
-    samples.push({ distNm: d, elevFt });
+    samples.push({ distNm: d, lat: pt.lat, lon: pt.lon, elevFt });
   }
 
   // Compute dynamic altitude bounds (include aircraft alt, sel alt, constraints, and peak terrain)
@@ -242,6 +256,72 @@ export function renderVsdCanvas(
   ctx.beginPath();
   ctx.rect(padL, padT, plotW, plotH);
   ctx.clip();
+
+  // Authentic Garmin VSD Airspace Vertical Shelves (Class B / C / D / SUA intersected along corridor!)
+  const airspaces = world.navdata?.airspaces ?? [];
+  if (airspaces.length > 0) {
+    const cosAcLat = Math.max(0.2, Math.cos(t.latDeg * DEG2RAD));
+    for (const asp of airspaces) {
+      if (asp.airspaceClass === 'E') continue;
+      if (asp.lowerFt >= maxAltFt || asp.upperFt <= minAltFt) continue;
+      const approxNm = Math.hypot((asp.centerLat - t.latDeg) * 60, (asp.centerLon - t.lonDeg) * 60 * cosAcLat);
+      if (approxNm > totalDistNm + 35) continue;
+
+      let runStart = -1;
+      const drawRun = (startIdx: number, endIdx: number) => {
+        const x0 = xOfDist(samples[startIdx].distNm);
+        const x1 = xOfDist(samples[endIdx].distNm);
+        if (x1 - x0 < 3) return;
+        const yTop = yOfAlt(Math.min(maxAltFt, asp.upperFt));
+        const yBot = yOfAlt(Math.max(minAltFt, asp.lowerFt));
+        const boxH = Math.max(2, yBot - yTop);
+        const isB = asp.airspaceClass === 'B';
+        const isC = asp.airspaceClass === 'C';
+        const isD = asp.airspaceClass === 'D';
+        ctx.save();
+        ctx.fillStyle = isB
+          ? 'rgba(40, 130, 255, 0.16)'
+          : isC
+            ? 'rgba(215, 70, 200, 0.16)'
+            : isD
+              ? 'rgba(56, 165, 255, 0.14)'
+              : 'rgba(255, 165, 30, 0.14)';
+        ctx.strokeStyle = isB ? '#3d9aff' : isC ? '#e052d4' : isD ? '#58b8ff' : '#ffaa33';
+        ctx.lineWidth = 1.25;
+        if (isD) ctx.setLineDash([4, 3]);
+        ctx.fillRect(x0, yTop, x1 - x0, boxH);
+        ctx.strokeRect(x0, yTop, x1 - x0, boxH);
+        ctx.setLineDash([]);
+        if (x1 - x0 >= 26 && boxH >= 13) {
+          ctx.fillStyle = isB ? '#8cc4ff' : isC ? '#f298eb' : isD ? '#8cd4ff' : '#ffd27d';
+          ctx.font = `700 8.5px ${FONT}`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          const ceilTag = Math.round(asp.upperFt / 100);
+          const flrTag = asp.lowerFt <= 50 ? 'SFC' : String(Math.round(asp.lowerFt / 100));
+          ctx.fillText(`${asp.airspaceClass} ${flrTag}-${ceilTag}`, x0 + 3, yTop + 2);
+        }
+        ctx.restore();
+      };
+
+      for (let i = 0; i < samples.length; i++) {
+        const pt = samples[i];
+        let inAsp = false;
+        for (const ring of asp.rings) {
+          if (pointInAirspacePolygon(pt.lon, pt.lat, ring)) {
+            inAsp = true;
+            break;
+          }
+        }
+        if (inAsp && runStart < 0) runStart = i;
+        else if (!inAsp && runStart >= 0) {
+          drawRun(runStart, i - 1);
+          runStart = -1;
+        }
+      }
+      if (runStart >= 0) drawRun(runStart, samples.length - 1);
+    }
+  }
 
   // Draw DEM Terrain Polygon
   const baseGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);

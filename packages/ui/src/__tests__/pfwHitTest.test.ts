@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hitTestPfw, projectHeadingUpNm } from '../pfw/PfwCanvas.js';
+import { pointInAirspacePolygon } from '../mfw/VsdCanvas.js';
 
 describe('PfwCanvas direct-touch hitTestPfw', () => {
   it('maps Split PFD (566x640) interactive boxes accurately', () => {
@@ -55,5 +56,18 @@ describe('PfwCanvas direct-touch hitTestPfw', () => {
     const southAhead = projectHeadingUpNm(-1 / 60, 0, 0, 0, 180, 10);
     expect(southAhead.x).toBeCloseTo(0, 3);
     expect(southAhead.y).toBeCloseTo(-10, 3);
+  });
+
+  it('accurately detects points inside and outside airspace polygons for VSD shelves', () => {
+    // Simple Class D square around KPAE (~47.9N, -122.28W)
+    const kpaeSquare: Array<[number, number]> = [
+      [-122.35, 47.85],
+      [-122.20, 47.85],
+      [-122.20, 47.95],
+      [-122.35, 47.95],
+    ];
+    expect(pointInAirspacePolygon(-122.28, 47.90, kpaeSquare)).toBe(true);
+    expect(pointInAirspacePolygon(-122.10, 47.90, kpaeSquare)).toBe(false);
+    expect(pointInAirspacePolygon(-122.28, 48.05, kpaeSquare)).toBe(false);
   });
 });
