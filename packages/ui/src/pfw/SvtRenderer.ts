@@ -94,8 +94,7 @@ function computeTerrainRgb(
   slopeShade: number,
   distRatio: number,
   eyeAltFt: number,
-  onGround: boolean,
-  worldGridLine: boolean
+  onGround: boolean
 ): [number, number, number] {
   // Smooth water-to-shoreline transition (eliminates jagged binary water aliasing!)
   const hazeWater = distRatio * distRatio * 0.45;
@@ -157,13 +156,6 @@ function computeTerrainRgb(
   r *= lit;
   g *= lit;
   b *= lit;
-
-  // Subtle Garmin SVT world-space ground grid (gives crisp motion & perspective cues on ground!)
-  if (worldGridLine) {
-    r *= 0.84;
-    g *= 0.84;
-    b *= 0.84;
-  }
 
   // Soft atmospheric horizon haze blending seamlessly into horizon line (exact 01_full_pfd.png look!)
   const haze = Math.pow(distRatio, 1.85) * 0.56;
@@ -295,33 +287,33 @@ export function renderSvtLayer(
           const nwSlope = (elev - latSample) / 520;
           const slopeShade = radialSlope * 2.2 + nwSlope * 2.6;
 
-          // Subtle Garmin world-space grid lines every 0.5 NM (visible cleanly in near/mid field!)
+          // Subtle 1-pixel Garmin world-space grid cue every 0.5 NM in near field (no vertical speck streaks!)
           const gridSpacingFt = 3038; // 0.5 NM
           const gx = Math.abs((((eFt + acLon * 60 * cosLat * NM_TO_FT) % gridSpacingFt) + gridSpacingFt) % gridSpacingFt);
           const gz = Math.abs((((nFt + acLat * 60 * NM_TO_FT) % gridSpacingFt) + gridSpacingFt) % gridSpacingFt);
-          const lineTol = Math.min(120, distFt * 0.012);
-          const isGridLine = distFt < 5.5 * NM_TO_FT && elev > 4 && (gx < lineTol || gz < lineTol);
+          const lineTol = Math.min(65, distFt * 0.0085);
+          const isGridLine = distFt < 2.4 * NM_TO_FT && elev > 8 && (gx < lineTol || gz < lineTol);
 
           const [r, g, b] = computeTerrainRgb(
             elev,
             slopeShade,
             distRatio,
             eyeAltFt,
-            telemetry.onGround,
-            isGridLine
+            telemetry.onGround
           );
 
           const bottomRow = Math.min(RAY_H, minY);
           const span = Math.max(1, bottomRow - clampedTop);
-          const sr = prevR >= 0 && !isGridLine ? prevR : r;
-          const sg = prevR >= 0 && !isGridLine ? prevG : g;
-          const sb = prevR >= 0 && !isGridLine ? prevB : b;
+          const sr = prevR >= 0 ? prevR : r;
+          const sg = prevR >= 0 ? prevG : g;
+          const sb = prevR >= 0 ? prevB : b;
           for (let row = clampedTop; row < bottomRow; row++) {
             const frac = (bottomRow - row) / span; // 0 at bottom (prev) -> 1 at top (cur)
             const p = (row * RAY_W + col) * 4;
-            data[p] = sr + (r - sr) * frac;
-            data[p + 1] = sg + (g - sg) * frac;
-            data[p + 2] = sb + (b - sb) * frac;
+            const gridTint = isGridLine && row === clampedTop ? 0.92 : 1.0;
+            data[p] = (sr + (r - sr) * frac) * gridTint;
+            data[p + 1] = (sg + (g - sg) * frac) * gridTint;
+            data[p + 2] = (sb + (b - sb) * frac) * gridTint;
             data[p + 3] = 255;
           }
           prevR = r;
@@ -338,7 +330,7 @@ export function renderSvtLayer(
         // already covered down to RAY_H because minY starts at RAY_H
       } else if (minY === RAY_H) {
         const startRow = Math.max(0, Math.min(RAY_H, Math.floor(horizonRow)));
-        const [r, g, b] = computeTerrainRgb(groundUnderAc, 0, 0.08, eyeAltFt, telemetry.onGround, false);
+        const [r, g, b] = computeTerrainRgb(groundUnderAc, 0, 0.08, eyeAltFt, telemetry.onGround);
         for (let row = startRow; row < RAY_H; row++) {
           const p = (row * RAY_W + col) * 4;
           data[p] = r;

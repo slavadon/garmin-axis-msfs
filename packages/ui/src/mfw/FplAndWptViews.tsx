@@ -3004,6 +3004,38 @@ export function DirectToModal({
     }
   }, [t.latDeg, t.lonDeg]);
 
+  // Merge user-defined waypoints into Direct-To search results so saved pins are 1-tap navigable
+  const matchingUserWpts = useMemo(() => {
+    const q = query.trim().toUpperCase();
+    if (!q) return [];
+    try {
+      const raw = window.localStorage?.getItem('axis_user_wpts_v1');
+      if (!raw) return [];
+      const arr = JSON.parse(raw) as Array<{ ident: string; name: string; lat: number; lon: number; elevFt?: number }>;
+      if (!Array.isArray(arr)) return [];
+      const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+      return arr
+        .filter((u) => u.ident.toUpperCase().includes(q) || u.name.toUpperCase().includes(q))
+        .map((u) => {
+          const dLat = (u.lat - t.latDeg) * 60;
+          const dLon = (u.lon - t.lonDeg) * 60 * cosLat;
+          return {
+            ident: u.ident,
+            name: u.name,
+            kind: 'USER' as const,
+            lat: u.lat,
+            lon: u.lon,
+            elevFt: u.elevFt,
+            distNm: Number(Math.hypot(dLat, dLon).toFixed(1)),
+            brgDeg: Math.round(((Math.atan2(dLon, dLat) * 180) / Math.PI + 360) % 360),
+            city: 'User Waypoint',
+          };
+        });
+    } catch {
+      return [];
+    }
+  }, [query, t.latDeg, t.lonDeg]);
+
   const candidates: Array<{
     ident: string;
     name: string;
@@ -3045,18 +3077,21 @@ export function DirectToModal({
               towered: a.towered,
               city: `Elev ${a.elevFt} FT`,
             }))
-        : searchResults.map((r) => ({
-            ident: r.ident,
-            name: r.name,
-            kind: r.kind,
-            lat: r.lat,
-            lon: r.lon,
-            elevFt: r.elevFt,
-            distNm: r.distanceNm,
-            brgDeg: r.bearingDeg,
-            towered: r.airport?.towered,
-            city: r.airport ? `Elev ${r.airport.elevFt} FT` : '',
-          }));
+        : [
+            ...matchingUserWpts,
+            ...searchResults.map((r) => ({
+              ident: r.ident,
+              name: r.name,
+              kind: r.kind,
+              lat: r.lat,
+              lon: r.lon,
+              elevFt: r.elevFt,
+              distNm: r.distanceNm,
+              brgDeg: r.bearingDeg,
+              towered: r.airport?.towered,
+              city: r.airport ? `Elev ${r.airport.elevFt} FT` : '',
+            })),
+          ];
 
   const target = selected ?? candidates[0] ?? null;
   const computedBrg = target?.brgDeg !== undefined ? Math.round(target.brgDeg) : 0;

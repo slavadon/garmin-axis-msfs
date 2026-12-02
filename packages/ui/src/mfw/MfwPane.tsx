@@ -174,7 +174,9 @@ export function MfwPane({
         ? 'SETTINGS'
         : 'PRIMARY'
   );
-  const [msgTab, setMsgTab] = useState<'ALERTS' | 'SYSTEM' | 'MAINT' | 'CONNEXT' | 'TIMERS'>('SYSTEM');
+  const [msgTab, setMsgTab] = useState<'ALERTS' | 'SYSTEM' | 'MAINT' | 'CONNEXT' | 'TIMERS'>(
+    auditScreen === 'maint' ? 'MAINT' : 'SYSTEM'
+  );
   const [dockPage, setDockPage] = useState<0 | 1>(0);
   const [pfwSubPage, setPfwSubPage] = useState<'MAIN' | 'SETTINGS' | 'MINIMUMS'>('MAIN');
   const [showGlideRange, setShowGlideRange] = useState<boolean>(false);
@@ -237,9 +239,11 @@ export function MfwPane({
                   ? 'ENGINE'
                   : auditScreen === 'emer'
                     ? 'EMER'
-                    : auditScreen === 'system'
-                      ? 'SYSTEM'
-                      : disp.activeMfwApp;
+                    : auditScreen === 'afcs'
+                      ? 'AFCS'
+                      : auditScreen === 'system' || auditScreen === 'maint'
+                        ? 'SYSTEM'
+                        : disp.activeMfwApp;
 
   const pfwMenuVisible = disp.menuOpen || auditScreen === 'pfw_menu';
 
@@ -998,44 +1002,158 @@ export function MfwPane({
                     )}
 
                     {msgTab === 'MAINT' && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' }}>
                         <div>
-                          <div style={{ fontSize: '14px', color: '#9ea5b0', marginBottom: '6px' }}>Airframe Profile</div>
-                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                          <div style={{ fontSize: '12.5px', color: '#9ea5b0', marginBottom: '5px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                            Airframe &amp; Display Topology
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               class={`axis-pill-btn ${state.config.airframeId === 'c172_g1000' ? 'selected' : ''}`}
+                              style={{ height: '32px', padding: '0 10px', fontSize: '12.5px' }}
                               onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', airframeId: 'c172_g1000' })}
                             >
-                              C172 G1000 (4-Cyl)
+                              C172 (4-Cyl)
                             </button>
                             <button
                               type="button"
                               class={`axis-pill-btn ${state.config.airframeId === 'c182t_g1000' ? 'selected' : ''}`}
+                              style={{ height: '32px', padding: '0 10px', fontSize: '12.5px' }}
                               onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', airframeId: 'c182t_g1000' })}
                             >
-                              CT182T (6-Cyl + MAP)
+                              CT182T (6-Cyl)
+                            </button>
+                            <button
+                              type="button"
+                              class={`axis-pill-btn ${state.config.topology === 'single_116nc' ? 'selected' : ''}`}
+                              style={{ height: '32px', padding: '0 10px', fontSize: '12.5px' }}
+                              onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', topology: 'single_116nc' })}
+                            >
+                              11.6&quot; Split
+                            </button>
+                            <button
+                              type="button"
+                              class={`axis-pill-btn ${state.config.topology === 'dual_pfd_mfd' ? 'selected' : ''}`}
+                              style={{ height: '32px', padding: '0 10px', fontSize: '12.5px' }}
+                              onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', topology: 'dual_pfd_mfd' })}
+                            >
+                              Dual PFD+MFD
                             </button>
                           </div>
                         </div>
 
                         <div>
-                          <div style={{ fontSize: '14px', color: '#9ea5b0', marginBottom: '6px' }}>Display Topology</div>
-                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                            <button
-                              type="button"
-                              class={`axis-pill-btn ${state.config.topology === 'single_116nc' ? 'selected' : ''}`}
-                              onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', topology: 'single_116nc' })}
-                            >
-                              Single 11.6&quot; Split
-                            </button>
-                            <button
-                              type="button"
-                              class={`axis-pill-btn ${state.config.topology === 'dual_pfd_mfd' ? 'selected' : ''}`}
-                              onClick={() => onCommand({ type: 'SYSTEM_SET_CONFIG', topology: 'dual_pfd_mfd' })}
-                            >
-                              Dual PFD1 + MFD1
-                            </button>
+                          <div style={{ fontSize: '12.5px', color: '#9ea5b0', marginBottom: '5px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                            LRU &amp; Live Sensor Status
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
+                            {[
+                              {
+                                name: 'AHRS 1',
+                                ok: true,
+                                val: `HDG ${String(Math.round(((t.headingMagDeg % 360) + 360) % 360)).padStart(3, '0')}° · ${t.gLoad.toFixed(1)}G`,
+                              },
+                              {
+                                name: 'ADC 1',
+                                ok: true,
+                                val: `OAT ${Math.round(t.oatC)}°C · ${t.baroInHg.toFixed(2)}"`,
+                              },
+                              {
+                                name: 'GPS 1',
+                                ok: true,
+                                val: `${Math.abs(t.latDeg).toFixed(2)}${t.latDeg >= 0 ? 'N' : 'S'} ${Math.abs(t.lonDeg).toFixed(2)}${t.lonDeg >= 0 ? 'E' : 'W'}`,
+                              },
+                              {
+                                name: 'GFC 500',
+                                ok: true,
+                                val: state.afcs.apEngaged
+                                  ? `AP ${state.afcs.lateralActive}/${state.afcs.verticalActive}`
+                                  : 'STBY · FD ' + (state.afcs.fdActive ? 'ON' : 'OFF'),
+                              },
+                              {
+                                name: 'EIS 1',
+                                ok: t.engine.busVolts > 22,
+                                val: `${t.engine.busVolts.toFixed(1)}V · ${Math.round(t.engine.rpm)} RPM`,
+                              },
+                              {
+                                name: 'XPDR 1',
+                                ok: t.radios.xpdrMode !== 'STBY',
+                                val: `${t.radios.xpdrCode} · ${t.radios.xpdrMode}`,
+                              },
+                            ].map((lru) => (
+                              <div
+                                key={lru.name}
+                                style={{
+                                  background: '#14171c',
+                                  border: '1px solid #2b303a',
+                                  borderRadius: '5px',
+                                  padding: '5px 8px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '1px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                  <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#ffffff' }}>{lru.name}</span>
+                                  <span
+                                    style={{
+                                      fontSize: '10.5px',
+                                      fontWeight: 700,
+                                      color: lru.ok ? '#3fe64a' : '#ffe600',
+                                    }}
+                                  >
+                                    {lru.ok ? '● OK' : '● STBY'}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: '#cfd4dc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {lru.val}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: '12.5px', color: '#9ea5b0', marginBottom: '5px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                            Active Databases
+                          </div>
+                          <div
+                            style={{
+                              background: '#14171c',
+                              border: '1px solid #2b303a',
+                              borderRadius: '5px',
+                              padding: '6px 9px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '4px',
+                              fontSize: '12.5px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                              <span style={{ color: '#9ea5b0' }}>Worldwide Navdata</span>
+                              <span style={{ color: world.navdata.ready ? '#3fe64a' : '#ffe600', fontWeight: 600 }}>
+                                {world.navdata.ready ? '71,366 Apts Active' : 'Loading...'}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                              <span style={{ color: '#9ea5b0' }}>SVT / VSD Terrain</span>
+                              <span style={{ color: world.terrain?.source === 'terrarium' ? '#3fe64a' : '#00ffff', fontWeight: 600 }}>
+                                {world.terrain?.source === 'terrarium' ? 'Terrarium Dual-Res DEM' : 'Synthetic Fallback'}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                              <span style={{ color: '#9ea5b0' }}>Weather &amp; Traffic</span>
+                              <span style={{ color: '#ffffff' }}>
+                                {world.weather.length} METAR · {world.traffic.length} TFC
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                              <span style={{ color: '#9ea5b0' }}>WT G1000 NXi Bridge</span>
+                              <span style={{ color: state.wtSync?.connected ? '#3fe64a' : '#cfd4dc', fontWeight: 600 }}>
+                                {state.wtSync?.connected ? `Live v${state.wtSync.enhancementsVer ?? 'NXi'}` : 'Standby'}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -1746,7 +1864,7 @@ export function MfwPane({
                         if (item.key === 'ALERTS') {
                           setMsgTab('ALERTS');
                           onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
-                        } else if (item.key === 'DISPLAY' || item.key === 'LRU' || item.key === 'DB') {
+                        } else if (item.key === 'DISPLAY' || item.key === 'LRU' || item.key === 'DB' || item.key === 'SENSORS') {
                           setMsgTab('MAINT');
                           onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
                         } else if (item.key === 'TIMERS') {
