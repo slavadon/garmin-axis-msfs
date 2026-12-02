@@ -120,4 +120,40 @@ describe('FlightPlanEngine & Great-Circle Nav Math', () => {
     expect(fpl.getState().hold).toBeNull();
     expect(fpl.getState().suspended).toBe(false);
   });
+
+  it('appends 3+ waypoints cleanly, inserts mid-route, and inverts order', () => {
+    const fpl = new FlightPlanEngine();
+    fpl.appendWaypoint({ ident: 'KAWO', name: 'Arlington', kind: 'AIRPORT', lat: 48.1608, lon: -122.159 }, 48.16, -122.16);
+    fpl.appendWaypoint({ ident: 'KPAE', name: 'Paine Field', kind: 'AIRPORT', lat: 47.9063, lon: -122.2815 }, 48.16, -122.16);
+    fpl.appendWaypoint({ ident: 'KSEA', name: 'Seattle-Tacoma', kind: 'AIRPORT', lat: 47.449, lon: -122.3093 }, 48.16, -122.16);
+    expect(fpl.getState().waypoints.map((w) => w.ident)).toEqual(['KAWO', 'KPAE', 'KSEA']);
+
+    fpl.insertWaypoint(1, { ident: 'S43', name: 'Harvey Field', kind: 'AIRPORT', lat: 47.907, lon: -122.104 }, 48.16, -122.16);
+    expect(fpl.getState().waypoints.map((w) => w.ident)).toEqual(['KAWO', 'S43', 'KPAE', 'KSEA']);
+
+    fpl.invert();
+    expect(fpl.getState().waypoints.map((w) => w.ident)).toEqual(['KSEA', 'KPAE', 'S43', 'KAWO']);
+  });
+
+  it('computes VNAV TOD and required vertical speed (VSR) for constrained descent waypoint', () => {
+    const fpl = new FlightPlanEngine();
+    fpl.appendWaypoint({ ident: 'KAWO', name: 'Arlington', kind: 'AIRPORT', lat: 48.1608, lon: -122.159 }, 48.16, -122.16);
+    fpl.appendWaypoint({ ident: 'KPAE', name: 'Paine Field', kind: 'AIRPORT', lat: 47.9063, lon: -122.2815 }, 48.16, -122.16);
+    const kpaeUid = fpl.getState().waypoints[1].uid;
+    fpl.setAltitudeConstraint(kpaeUid, 2000);
+    fpl.activateLeg(1, 48.16, -122.16);
+
+    const telem = createInitialTelemetry('c172_g1000');
+    telem.onGround = false;
+    telem.latDeg = 48.10;
+    telem.lonDeg = -122.18;
+    telem.indicatedAltFt = 5000;
+    telem.groundSpeedKt = 110;
+    const st = fpl.update(telem, 2000000);
+    expect(st.nav.nextConstraintIdent).toBe('KPAE');
+    expect(st.nav.nextConstraintAltFt).toBe(2000);
+    expect(st.nav.todDistNm).not.toBeNull();
+    expect(st.nav.vsrFpm).not.toBeNull();
+    expect(st.nav.vsrFpm!).toBeLessThan(-100);
+  });
 });

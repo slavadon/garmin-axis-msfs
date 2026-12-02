@@ -11,9 +11,9 @@ interface CamPt {
   z: number;
 }
 
-// Reusable offscreen VoxelSpace raycast buffer (zero per-frame allocations!)
-const RAY_W = 280;
-const RAY_H = 184;
+// Reusable offscreen VoxelSpace raycast buffer (zero per-frame allocations, crisp on Full-Screen PFD!)
+const RAY_W = 360;
+const RAY_H = 224;
 let rayCanvas: HTMLCanvasElement | null = null;
 let rayCtx: CanvasRenderingContext2D | null = null;
 let rayImg: ImageData | null = null;
@@ -339,6 +339,7 @@ export function renderSvtLayer(
     ctx.translate(cx, adiCy);
     ctx.rotate(-bankRad);
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(rCanvas, -coverW * 0.5, -coverH * 0.5, coverW, coverH);
     ctx.restore();
   }
