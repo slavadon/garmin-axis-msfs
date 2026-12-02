@@ -454,30 +454,45 @@ export function renderMovingMapCanvas(
     }
     ctx.setLineDash([]);
 
-    // Draw aviation altitude fraction (e.g. 100 / 30 or [25]) inside Class B/C/D shelves
+    // Draw aviation altitude fraction (e.g. 100 / 30 for Class B/C, or [25] dashed box for Class D SFC!)
     if (drewAny && (asp.airspaceClass === 'B' || asp.airspaceClass === 'C' || asp.airspaceClass === 'D')) {
       const cp = mapLatLonToScreen(asp.centerLat, asp.centerLon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
       if (cp.x > 20 && cp.x < width - 20 && cp.y > 20 && cp.y < height - 20) {
         const upStr = String(Math.round(asp.upperFt / 100));
         const loStr = asp.lowerFt <= 0 ? 'SFC' : String(Math.round(asp.lowerFt / 100));
-        ctx.font = `700 10px ${FONT}`;
+        const col = asp.airspaceClass === 'C' ? '#ff7ce0' : '#70c4ff';
+        ctx.font = `700 11px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-        ctx.lineWidth = 3;
-        ctx.strokeText(upStr, cp.x, cp.y - 6);
-        ctx.fillStyle = asp.airspaceClass === 'C' ? '#ff7ce0' : '#70c4ff';
-        ctx.fillText(upStr, cp.x, cp.y - 6);
-        ctx.beginPath();
-        ctx.moveTo(cp.x - 10, cp.y);
-        ctx.lineTo(cp.x + 10, cp.y);
-        ctx.strokeStyle = asp.airspaceClass === 'C' ? '#ff7ce0' : '#70c4ff';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-        ctx.lineWidth = 3;
-        ctx.strokeText(loStr, cp.x, cp.y + 7);
-        ctx.fillText(loStr, cp.x, cp.y + 7);
+        if (asp.airspaceClass === 'D' && asp.lowerFt <= 0) {
+          // Authentic FAA/Garmin Class D dashed-bracket ceiling tag (e.g. [25])
+          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+          ctx.lineWidth = 3;
+          ctx.strokeText(upStr, cp.x, cp.y);
+          ctx.fillStyle = col;
+          ctx.fillText(upStr, cp.x, cp.y);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(cp.x - 12, cp.y - 9, 24, 18);
+          ctx.setLineDash([]);
+        } else {
+          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+          ctx.lineWidth = 3;
+          ctx.strokeText(upStr, cp.x, cp.y - 6.5);
+          ctx.fillStyle = col;
+          ctx.fillText(upStr, cp.x, cp.y - 6.5);
+          ctx.beginPath();
+          ctx.moveTo(cp.x - 10, cp.y);
+          ctx.lineTo(cp.x + 10, cp.y);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+          ctx.lineWidth = 3;
+          ctx.strokeText(loStr, cp.x, cp.y + 7);
+          ctx.fillText(loStr, cp.x, cp.y + 7);
+        }
       }
     }
     ctx.restore();
@@ -1016,20 +1031,21 @@ export function renderMovingMapCanvas(
   ctx.arc(own.x, own.y, ringRadiusPx, 0, Math.PI * 2);
   ctx.stroke();
 
-  const rngLabel = view.rangeNm >= 10 ? `${Math.round(view.rangeNm)}NM` : `${view.rangeNm.toFixed(1)}NM`;
+  const rngNum = view.rangeNm >= 10 ? `${Math.round(view.rangeNm)}` : `${view.rangeNm.toFixed(1)}`;
   const pillX = own.x - ringRadiusPx * 0.72;
   const pillY = own.y + ringRadiusPx * 0.72;
-  ctx.font = `700 11px ${FONT}`;
-  const rw = ctx.measureText(rngLabel).width + 10;
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-  ctx.fillRect(pillX - rw * 0.5, pillY - 9, rw, 18);
-  ctx.strokeStyle = '#555c66';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(pillX - rw * 0.5, pillY - 9, rw, 18);
-  ctx.fillStyle = '#00ffff';
-  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(rngLabel, pillX, pillY + 0.5);
+  ctx.textAlign = 'right';
+  ctx.font = `600 15px ${FONT}`;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
+  ctx.lineWidth = 4;
+  ctx.strokeText(rngNum, pillX + 2, pillY);
+  ctx.fillStyle = '#00f5ff';
+  ctx.fillText(rngNum, pillX + 2, pillY);
+  ctx.textAlign = 'left';
+  ctx.font = `600 10px ${FONT}`;
+  ctx.strokeText('NM', pillX + 3, pillY + 2);
+  ctx.fillText('NM', pillX + 3, pillY + 2);
 
   // Draw cyan Track Vector only when moving (GS >= 3 KT); suppresses MSFS stale sideways track when parked!
   if (t.groundSpeedKt >= 3) {

@@ -2569,7 +2569,9 @@ export function WptInfoView({
                   <div style={{ fontSize: '11.5px', color: '#9ea5b0' }}>Current Position</div>
                   <div style={{ fontSize: '15px', color: '#ffffff', fontWeight: 500 }}>
                     {dist.toFixed(1)}
-                    <span style={{ fontSize: '11px', color: '#cfd4dc' }}>NM</span> from {activeApt.ident}
+                    <span style={{ fontSize: '11px', color: '#cfd4dc' }}>NM</span>{' '}
+                    {['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((brg + 180) % 360) / 45) % 8]} of{' '}
+                    {activeApt.ident}
                   </div>
                 </div>
                 <div style={{ textAlign: 'right', fontSize: '14px', color: '#ffffff', fontWeight: 500 }}>
@@ -3075,7 +3077,7 @@ export function DirectToModal({
     <div class="axis-right-modal-backdrop top-aligned" style={{ paddingTop: '108px' }} onClick={onClose}>
       <div
         class="axis-trainer-modal"
-        style={{ width: '468px', height: '546px', display: 'flex', flexDirection: 'column', padding: '10px 14px 12px' }}
+        style={{ width: '484px', height: '546px', display: 'flex', flexDirection: 'column', padding: '10px 14px 12px' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div class="axis-modal-topbar" style={{ marginBottom: '6px' }}>
@@ -3270,6 +3272,16 @@ export function DirectToModal({
                   onCommand={onCommand}
                   onRangeChange={onMapRangeChange ?? (() => {})}
                   initialRangeNm={4.0}
+                  highlightTarget={
+                    target
+                      ? {
+                          kind: target.kind === 'AIRPORT' ? 'AIRPORT' : target.kind === 'NAVAID' ? 'NAVAID' : 'POINT',
+                          lat: target.lat,
+                          lon: target.lon,
+                          label: target.ident,
+                        }
+                      : null
+                  }
                   compact
                   compactHeight="100%"
                 />
