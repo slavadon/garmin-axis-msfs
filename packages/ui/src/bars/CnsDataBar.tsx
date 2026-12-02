@@ -68,6 +68,8 @@ export function CnsDataBar({
   const [digits, setDigits] = useState<string>('');
   const [findOpen, setFindOpen] = useState<boolean>(false);
   const [flightIdOpen, setFlightIdOpen] = useState<boolean>(false);
+  const [radioMenuOpen, setRadioMenuOpen] = useState<boolean>(false);
+  const [comSpacing833, setComSpacing833] = useState<boolean>(false);
   const [flightId, setFlightId] = useState<string>(() => {
     try {
       return window.localStorage.getItem('axis_flight_id') ?? '';
@@ -92,6 +94,7 @@ export function CnsDataBar({
     setDigits('');
     setFindOpen(false);
     setFlightIdOpen(false);
+    setRadioMenuOpen(false);
     setModal(next);
   };
 
@@ -512,7 +515,8 @@ export function CnsDataBar({
                 type="button"
                 class="axis-modal-back-btn"
                 onClick={() => {
-                  if (findOpen) setFindOpen(false);
+                  if (radioMenuOpen) setRadioMenuOpen(false);
+                  else if (findOpen) setFindOpen(false);
                   else if (flightIdOpen) setFlightIdOpen(false);
                   else setModal(null);
                 }}
@@ -526,7 +530,11 @@ export function CnsDataBar({
                 </svg>
               </button>
               <span class="axis-modal-title">
-                {flightIdOpen
+                {radioMenuOpen
+                  ? modal.kind === 'XPDR'
+                    ? 'Transponder Options'
+                    : `${modal.kind} ${modal.radio} Options`
+                  : flightIdOpen
                   ? 'Flight ID'
                   : findOpen && modal.kind !== 'XPDR'
                     ? `Find ${modal.kind} ${modal.radio} Frequency`
@@ -534,14 +542,150 @@ export function CnsDataBar({
                       ? 'Transponder Control'
                       : `${modal.kind} ${modal.radio} Standby`}
               </span>
-              <svg width="22" height="18" viewBox="0 0 24 18" style={{ color: '#dfe4ec' }}>
-                <line x1="2" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                <line x1="2" y1="9" x2="22" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                <line x1="2" y1="15" x2="22" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-              </svg>
+              <button
+                type="button"
+                class="axis-modal-back-btn"
+                style={{ padding: '0 2px', color: radioMenuOpen ? '#00ffff' : '#dfe4ec' }}
+                onClick={() => {
+                  setFindOpen(false);
+                  setFlightIdOpen(false);
+                  setRadioMenuOpen((v) => !v);
+                }}
+                title="Radio / Transponder Options"
+              >
+                <svg width="22" height="18" viewBox="0 0 24 18" style={{ width: '22px', height: '18px' }}>
+                  <line x1="2" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                  <line x1="2" y1="9" x2="22" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                  <line x1="2" y1="15" x2="22" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </button>
             </div>
 
-            {modal.kind === 'XPDR' && flightIdOpen ? (
+            {radioMenuOpen ? (
+              <div class="axis-menu-stack" style={{ flex: 1, overflowY: 'auto' }}>
+                {modal.kind === 'COM' && (
+                  <div class="axis-menu-group">
+                    <button
+                      type="button"
+                      class="axis-menu-row focused"
+                      onClick={() => setComSpacing833((v) => !v)}
+                    >
+                      <span>Channel Spacing</span>
+                      <span class="axis-menu-row-val">{comSpacing833 ? '8.33 kHz' : '25 kHz'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="axis-menu-row"
+                      onClick={() => {
+                        onCommand({ type: 'COM_SET_STANDBY', radio: modal.radio, freqKhz: 121500 });
+                        setRadioMenuOpen(false);
+                      }}
+                    >
+                      <span>Load Emergency Guard</span>
+                      <span class="axis-menu-row-val">121.500</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="axis-menu-row"
+                      onClick={() => {
+                        onCommand({ type: 'COM_SWAP', radio: modal.radio });
+                        setRadioMenuOpen(false);
+                      }}
+                    >
+                      <span>Swap Active / Standby</span>
+                      <span class="axis-menu-row-val">XFER</span>
+                    </button>
+                  </div>
+                )}
+                {modal.kind === 'NAV' && (
+                  <div class="axis-menu-group">
+                    <button
+                      type="button"
+                      class="axis-menu-row focused"
+                      onClick={() => {
+                        onCommand({
+                          type: 'AUDIO_SET',
+                          patch:
+                            modal.radio === 1
+                              ? { nav1Mon: !state.audio.nav1Mon }
+                              : { nav2Mon: !state.audio.nav2Mon },
+                        });
+                      }}
+                    >
+                      <span>Morse Audio ID</span>
+                      <span
+                        class={`axis-toggle-pill ${
+                          (modal.radio === 1 ? state.audio.nav1Mon : state.audio.nav2Mon) ? 'on' : ''
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      class="axis-menu-row"
+                      onClick={() => {
+                        setRadioMenuOpen(false);
+                        setFindOpen(true);
+                      }}
+                    >
+                      <span>Find Nearest VOR / ILS</span>
+                      <span class="axis-menu-row-val">FIND</span>
+                    </button>
+                  </div>
+                )}
+                {modal.kind === 'XPDR' && (
+                  <div class="axis-menu-group">
+                    <button
+                      type="button"
+                      class="axis-menu-row focused"
+                      onClick={() => {
+                        onCommand({ type: 'XPDR_SET_CODE', code: 1200 });
+                        setRadioMenuOpen(false);
+                        setModal(null);
+                      }}
+                    >
+                      <span>VFR (North America)</span>
+                      <span class="axis-menu-row-val">1200</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="axis-menu-row"
+                      onClick={() => {
+                        onCommand({ type: 'XPDR_SET_CODE', code: 7000 });
+                        setRadioMenuOpen(false);
+                        setModal(null);
+                      }}
+                    >
+                      <span>VFR (Europe / ICAO)</span>
+                      <span class="axis-menu-row-val">7000</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="axis-menu-row"
+                      onClick={() => {
+                        onCommand({ type: 'XPDR_SET_CODE', code: 7600 });
+                        setRadioMenuOpen(false);
+                        setModal(null);
+                      }}
+                    >
+                      <span>Lost Communications</span>
+                      <span class="axis-menu-row-val" style={{ color: '#ffd400' }}>7600</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="axis-menu-row"
+                      onClick={() => {
+                        onCommand({ type: 'XPDR_SET_CODE', code: 7700 });
+                        setRadioMenuOpen(false);
+                        setModal(null);
+                      }}
+                    >
+                      <span>Emergency Squawk</span>
+                      <span class="axis-menu-row-val" style={{ color: '#ff5252' }}>7700</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : modal.kind === 'XPDR' && flightIdOpen ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1 }}>
                 <div class="axis-cyan-readout" style={{ marginTop: '4px', fontSize: '28px', letterSpacing: '0.08em' }}>
                   {flightIdDraft || '--------'}
