@@ -6,7 +6,7 @@ import { EngineAppView } from './EngineAppView.js';
 import { FplAppView, WptInfoView } from './FplAndWptViews.js';
 import { MovingMap } from './MovingMap.js';
 import { EmerSmartGlideView, TrafficAppView, WeatherAppView } from './WeatherTrafficEmerViews.js';
-import type { PfwDisplayPrefs } from '../pfw/PfwCanvas.js';
+import { resetGMeterPeaks, type PfwDisplayPrefs } from '../pfw/PfwCanvas.js';
 
 export interface MfwPaneProps {
   state: AxisState;
@@ -1875,6 +1875,30 @@ export function MfwPane({
                     <span class="axis-menu-row-val">
                       {pfwPrefs?.aoaGauge ? 'On' : 'Off'}
                     </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => {
+                      const cur = pfwPrefs?.gMeter ?? 'AUTO';
+                      const next = cur === 'AUTO' ? 'ON' : cur === 'ON' ? 'OFF' : 'AUTO';
+                      onUpdatePfwPrefs?.({ gMeter: next });
+                    }}
+                  >
+                    <span>G-Meter</span>
+                    <span class="axis-menu-row-val">
+                      {pfwPrefs?.gMeter === 'ON' ? 'On' : pfwPrefs?.gMeter === 'OFF' ? 'Off' : 'Auto'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="axis-menu-row"
+                    onClick={() => resetGMeterPeaks()}
+                  >
+                    <span>Reset G-Meter Peaks</span>
+                    <span class="axis-menu-row-val">RESET</span>
                   </button>
                 </div>
               </div>

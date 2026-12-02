@@ -8,6 +8,12 @@ const FONT = '"Bahnschrift SemiCondensed", "Arial Narrow", "Roboto Condensed", A
 // Smoothed per-display airspeed acceleration (kt/s) for 6-second Garmin magenta trend vector
 const iasTrendState = new Map<string, { lastIas: number; lastMs: number; rateKtPerSec: number }>();
 const altCaptureState = new Map<DisplayId, { targetFt: number; captured: boolean }>();
+const gMeterPeaks = { minG: 1.0, maxG: 1.0 };
+
+export function resetGMeterPeaks(): void {
+  gMeterPeaks.minG = 1.0;
+  gMeterPeaks.maxG = 1.0;
+}
 
 function sampleIasRateKtPerSec(displayId: string, iasKt: number, nowMs: number): number {
   const prev = iasTrendState.get(displayId);
@@ -188,6 +194,7 @@ export interface PfwDisplayPrefs {
   hdgRef?: 'MAG' | 'TRUE';
   svtPathways?: boolean;
   aoaGauge?: boolean;
+  gMeter?: 'AUTO' | 'ON' | 'OFF';
 }
 
 export function renderPfwCanvas(
@@ -464,11 +471,12 @@ export function renderPfwCanvas(
     const aoaCx = pfdLeft + 162;
     const aoaCy = 70;
     const aoaR = 22;
-    // Aerodynamic AoA estimate from pitch - flight path angle (fallback to IAS margin near Vs0)
+    // Live SimConnect aoaNormalized (0..1) with aerodynamic pitch-FPA fallback when sim value is 0
     const gsFpm = Math.max(100, t.groundSpeedKt * (6076.115 / 60));
     const fpaDeg = t.groundSpeedKt > 20 ? (Math.atan2(t.verticalSpeedFpm, gsFpm) * 180) / Math.PI : 0;
     const rawAoaDeg = t.onGround ? 0 : Math.max(-2, Math.min(18, t.pitchDeg - fpaDeg + 2.5));
-    const aoaNorm = t.onGround ? 0.08 : Math.max(0.05, Math.min(1.0, (rawAoaDeg + 1) / 16));
+    const estNorm = t.onGround ? 0.08 : Math.max(0.05, Math.min(1.0, (rawAoaDeg + 1) / 16));
+    const aoaNorm = t.aoaNormalized > 0.01 ? Math.max(0.05, Math.min(1.0, t.aoaNormalized)) : estNorm;
 
     ctx.save();
     // Dark translucent circular AOA housing
@@ -510,6 +518,78 @@ export function renderPfwCanvas(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('AOA', aoaCx + 4, aoaCy + 14);
+    ctx.restore();
+  }
+
+  // Authentic Garmin AXIS G-Meter Arc (-1.5G to +4.0G) with Session Peak Min/Max Markers!
+  const liveG = Number.isFinite(t.gLoad) && Math.abs(t.gLoad) > 0.01 ? t.gLoad : 1.0;
+  if (!t.onGround) {
+    if (liveG > gMeterPeaks.maxG) gMeterPeaks.maxG = Math.min(6, liveG);
+    if (liveG < gMeterPeaks.minG) gMeterPeaks.minG = Math.max(-3, liveG);
+  }
+  const gMode = displayPrefs?.gMeter ?? 'AUTO';
+  const showGMeter =
+    !isNarrowPfd &&
+    (gMode === 'ON' || (gMode === 'AUTO' && !t.onGround && (liveG >= 1.35 || liveG <= 0.70)));
+  if (showGMeter) {
+    const gCx = width > 720 ? pfdRight - 166 : pfdLeft + 155;
+    const gCy = width > 720 ? 70 : displayPrefs?.aoaGauge ? 125 : 70;
+    const gR = 19;
+    const gMinScale = -1.5;
+    const gMaxScale = 4.0;
+    const gToAng = (g: number) => {
+      const f = Math.max(0, Math.min(1, (g - gMinScale) / (gMaxScale - gMinScale)));
+      return (140 - f * 220) * DEG2RAD;
+    };
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.74)';
+    ctx.beginPath();
+    ctx.arc(gCx, gCy, gR + 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Base arc (white normal, red beyond +3.8G and below -1.0G)
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(gCx, gCy, gR - 2, gToAng(-1.0), gToAng(3.8), true);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ff2424';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(gCx, gCy, gR - 2, gToAng(3.8), gToAng(4.0), true);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(gCx, gCy, gR - 2, gToAng(-1.5), gToAng(-1.0), true);
+    ctx.stroke();
+
+    // Cyan Peak Max & Min G caret markers
+    for (const pk of [gMeterPeaks.minG, gMeterPeaks.maxG]) {
+      const pa = gToAng(pk);
+      ctx.fillStyle = '#00ffff';
+      ctx.beginPath();
+      ctx.arc(gCx + Math.cos(pa) * (gR - 2), gCy + Math.sin(pa) * (gR - 2), 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Live G needle
+    const na = gToAng(liveG);
+    ctx.strokeStyle = liveG >= 3.8 || liveG <= -1.0 ? '#ff2424' : '#ffffff';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(gCx, gCy);
+    ctx.lineTo(gCx + Math.cos(na) * (gR - 4), gCy + Math.sin(na) * (gR - 4));
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 10px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${liveG.toFixed(1)}G`, gCx, gCy + 14);
     ctx.restore();
   }
 

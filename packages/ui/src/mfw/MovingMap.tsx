@@ -639,8 +639,16 @@ export function MovingMap({
             <div>
               <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>{selected.label}</div>
               <div style={{ fontSize: '11px', color: '#00ffff', fontWeight: 600 }}>
-                BRG {String(selected.brgDeg).padStart(3, '0')}° · DIS {selected.distNm.toFixed(1)} NM · ELEV{' '}
-                {selected.elevFt} FT
+                BRG {String(selected.brgDeg).padStart(3, '0')}° · DIS {selected.distNm.toFixed(1)} NM
+                {state.telemetry.groundSpeedKt >= 25
+                  ? (() => {
+                      const sec = Math.round((selected.distNm / state.telemetry.groundSpeedKt) * 3600);
+                      const mm = Math.floor(sec / 60);
+                      const ss = sec % 60;
+                      return ` · ETE ${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+                    })()
+                  : ''}{' '}
+                · ELEV {selected.elevFt} FT
                 {selected.airport && selected.airport.longestRunwayFt > 0
                   ? ` · RWY ${selected.airport.longestRunwayFt}FT`
                   : ''}
@@ -712,19 +720,34 @@ export function MovingMap({
             </button>
 
             {selected.airport && (selected.airport.towerMhz || selected.airport.ctafMhz) && (
-              <button
-                type="button"
-                class="axis-pill-btn cyan-outline"
-                style={{ padding: '5px 10px', fontSize: '11px' }}
-                onClick={() => {
-                  const mhz = selected.airport!.towerMhz ?? selected.airport!.ctafMhz!;
-                  onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(mhz * 1000) });
-                  setSelected(null);
-                }}
-              >
-                {selected.airport.towerMhz ? 'TWR' : 'CTAF'}{' '}
-                {(selected.airport.towerMhz ?? selected.airport.ctafMhz!).toFixed(3)} → COM1 STBY
-              </button>
+              <>
+                <button
+                  type="button"
+                  class="axis-pill-btn cyan-outline"
+                  style={{ padding: '5px 10px', fontSize: '11px' }}
+                  onClick={() => {
+                    const mhz = selected.airport!.towerMhz ?? selected.airport!.ctafMhz!;
+                    onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(mhz * 1000) });
+                    setSelected(null);
+                  }}
+                >
+                  {selected.airport.towerMhz ? 'TWR' : 'CTAF'}{' '}
+                  {(selected.airport.towerMhz ?? selected.airport.ctafMhz!).toFixed(3)} → COM1
+                </button>
+                <button
+                  type="button"
+                  class="axis-pill-btn"
+                  style={{ padding: '5px 10px', fontSize: '11px', color: '#00ffff' }}
+                  onClick={() => {
+                    const mhz = selected.airport!.atisMhz ?? selected.airport!.towerMhz ?? selected.airport!.ctafMhz!;
+                    onCommand({ type: 'COM_SET_STANDBY', radio: 2, freqKhz: Math.round(mhz * 1000) });
+                    setSelected(null);
+                  }}
+                >
+                  {selected.airport.atisMhz ? 'ATIS' : selected.airport.towerMhz ? 'TWR' : 'CTAF'}{' '}
+                  {(selected.airport.atisMhz ?? selected.airport.towerMhz ?? selected.airport.ctafMhz!).toFixed(3)} → COM2
+                </button>
+              </>
             )}
 
             {selected.navaid && selected.navaid.freqKhz >= 108000 && selected.navaid.freqKhz <= 117950 && (
