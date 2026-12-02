@@ -22,6 +22,24 @@ export interface MfwPaneProps {
   mfwMenuOpen?: boolean;
   onMfwMenuClose?: () => void;
   onOpenDirectTo?: () => void;
+  onOpenAudio?: () => void;
+  onOpenScreenClean?: () => void;
+  onOpenBrightness?: () => void;
+}
+
+/** Exact even-odd ray-casting point-in-polygon check for airspace rings ([lon, lat][]). */
+function pointInAirspaceRing(lat: number, lon: number, ring: Array<[number, number]>): boolean {
+  if (ring.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersect = yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
 }
 
 function DockIcon({ app, size = 26 }: { app: MfwAppId; size?: number }) {
@@ -142,6 +160,9 @@ export function MfwPane({
   mfwMenuOpen = false,
   onMfwMenuClose,
   onOpenDirectTo,
+  onOpenAudio,
+  onOpenScreenClean,
+  onOpenBrightness,
 }: MfwPaneProps) {
   const [appsGridOpen, setAppsGridOpen] = useState<boolean>(
     auditScreen === 'apps_primary' || auditScreen === 'apps_quick' || auditScreen === 'apps_settings'
@@ -162,6 +183,8 @@ export function MfwPane({
   const [nearestSurface, setNearestSurface] = useState<'Hard/Soft' | 'Hard Only' | 'Soft Only'>('Hard/Soft');
   const [nearestMinRwyFt, setNearestMinRwyFt] = useState<number>(2000);
   const [nearestMenuLocalOpen, setNearestMenuLocalOpen] = useState<boolean>(false);
+  const [fplProcRequested, setFplProcRequested] = useState<boolean>(false);
+  const [selectedAirspaceName, setSelectedAirspaceName] = useState<string | null>(null);
 
   const disp = state.displays[displayId];
   const t = state.telemetry;
@@ -259,7 +282,8 @@ export function MfwPane({
             onOpenWptInfo={() => onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'WPT' })}
             externalMenuOpen={mfwMenuOpen || auditScreen === 'fpl_menu'}
             onExternalMenuClose={onMfwMenuClose}
-            externalProcOpen={auditScreen === 'procedures'}
+            externalProcOpen={auditScreen === 'procedures' || fplProcRequested}
+            onExternalProcClose={() => setFplProcRequested(false)}
             externalAddOpen={auditScreen === 'fpl_add'}
             externalWptOptsOpen={auditScreen === 'fpl_wpt_opts'}
           />
@@ -283,6 +307,12 @@ export function MfwPane({
             nearestType === 'Airport'
               ? filteredNearestApts.find((a) => a.ident === selectedNearestIdent) ?? filteredNearestApts[0] ?? null
               : null;
+          const highlightedNearestAsp =
+            nearestType === 'Airspace'
+              ? (world.navdata.airspaces ?? []).find((a) => a.name === selectedAirspaceName) ??
+                (world.navdata.airspaces ?? [])[0] ??
+                null
+              : null;
           const highlightedNearestTarget = highlightedNearestApt
             ? {
                 kind: 'AIRPORT' as const,
@@ -291,7 +321,14 @@ export function MfwPane({
                 label: highlightedNearestApt.ident,
                 airport: highlightedNearestApt,
               }
-            : null;
+            : highlightedNearestAsp
+              ? {
+                  kind: 'POINT' as const,
+                  lat: highlightedNearestAsp.centerLat,
+                  lon: highlightedNearestAsp.centerLon,
+                  label: highlightedNearestAsp.name,
+                }
+              : null;
           return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0, overflowX: 'hidden' }}>
             <MovingMap
@@ -577,29 +614,42 @@ export function MfwPane({
               {nearestType === 'Airspace' &&
                 (world.navdata.airspaces ?? []).slice(0, 12).map((as, idx) => {
                   const pts = as.rings?.[0] ?? [];
-                  let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
-                  for (const [lo, la] of pts) {
-                    if (la < minLat) minLat = la;
-                    if (la > maxLat) maxLat = la;
-                    if (lo < minLon) minLon = lo;
-                    if (lo > maxLon) maxLon = lo;
-                  }
-                  const inside =
-                    pts.length >= 3 &&
-                    t.latDeg >= minLat &&
-                    t.latDeg <= maxLat &&
-                    t.lonDeg >= minLon &&
-                    t.lonDeg <= maxLon;
-                  const cLat = as.centerLat ?? (minLat + maxLat) * 0.5;
-                  const cLon = as.centerLon ?? (minLon + maxLon) * 0.5;
+                  const inside = (as.rings ?? []).some((ring) => pointInAirspaceRing(t.latDeg, t.lonDeg, ring));
+                  const cLat = as.centerLat;
+                  const cLon = as.centerLon;
                   const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
-                  const distNm = Math.hypot((cLat - t.latDeg) * 60, (cLon - t.lonDeg) * 60 * cosLat);
+                  // Approximate edge distance by checking nearest ring vertex
+                  let edgeDistNm = Math.hypot((cLat - t.latDeg) * 60, (cLon - t.lonDeg) * 60 * cosLat);
+                  for (let k = 0; k < pts.length; k++) {
+                    const d = Math.hypot((pts[k][1] - t.latDeg) * 60, (pts[k][0] - t.lonDeg) * 60 * cosLat);
+                    if (d < edgeDistNm) edgeDistNm = d;
+                  }
+                  const eteSec = t.groundSpeedKt >= 25 ? Math.round((edgeDistNm / t.groundSpeedKt) * 3600) : null;
+                  const eteStr =
+                    eteSec !== null && eteSec < 3600
+                      ? `${String(Math.floor(eteSec / 60)).padStart(2, '0')}:${String(eteSec % 60).padStart(2, '0')}`
+                      : null;
+                  const isSelAsp = selectedAirspaceName ? selectedAirspaceName === as.name : idx === 0;
                   return (
                     <div
                       key={`${as.name}_${idx}`}
                       style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 108px 104px', alignItems: 'center', gap: '8px' }}
                     >
-                      <div class="axis-card" style={{ minHeight: '72px', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <button
+                        type="button"
+                        class={`axis-card ${isSelAsp ? 'active' : ''}`}
+                        style={{
+                          minHeight: '72px',
+                          padding: '8px 12px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                          minWidth: 0,
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                        }}
+                        onClick={() => setSelectedAirspaceName(as.name)}
+                      >
                         <svg width="24" height="24" viewBox="0 0 24 24" style={{ flexShrink: 0 }}>
                           <rect x="4" y="4" width="16" height="4" rx="1.5" fill="#cfd4dc" />
                           <rect x="6" y="10" width="12" height="4" rx="1.5" fill="#9ea5b0" />
@@ -613,8 +663,8 @@ export function MfwPane({
                             CLASS {as.airspaceClass}
                           </div>
                         </div>
-                      </div>
-                      <div style={{ textAlign: 'center', fontSize: '15.5px', fontWeight: 500, color: '#ffffff', lineHeight: 1.2 }}>
+                      </button>
+                      <div style={{ textAlign: 'center', fontSize: '15.5px', fontWeight: 500, color: inside ? '#ffd400' : '#ffffff', lineHeight: 1.2 }}>
                         {inside ? (
                           <>
                             <div>Inside</div>
@@ -622,7 +672,8 @@ export function MfwPane({
                           </>
                         ) : (
                           <>
-                            <div>Ahead {distNm < 2 ? '< 2NM' : `${distNm.toFixed(0)}NM`}</div>
+                            <div>{edgeDistNm < 2 ? 'Ahead < 2NM' : `Ahead ${edgeDistNm.toFixed(0)}NM`}</div>
+                            {eteStr && <div style={{ fontSize: '14px', color: '#cfd4dc' }}>{eteStr}</div>}
                           </>
                         )}
                       </div>
@@ -1189,6 +1240,7 @@ export function MfwPane({
                         </svg>
                       ),
                       action: () => {
+                        setFplProcRequested(true);
                         onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'FPL' });
                         setAppsGridOpen(false);
                       },
@@ -1217,7 +1269,10 @@ export function MfwPane({
                           <path d="M12 13.5 V21 M7.5 15 A6 6 0 0 1 7.5 7 M16.5 15 A6 6 0 0 0 16.5 7 M4.5 17.5 A10 10 0 0 1 4.5 4.5 M19.5 17.5 A10 10 0 0 0 19.5 4.5" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
                         </svg>
                       ),
-                      action: () => setAppsGridOpen(false),
+                      action: () => {
+                        setAppsGridOpen(false);
+                        onOpenAudio?.();
+                      },
                     },
                     {
                       key: 'AUTOPILOT',
@@ -1403,7 +1458,26 @@ export function MfwPane({
                       class="axis-dock-btn"
                       style={{ height: '84px', padding: '6px 4px', gap: '5px', background: 'transparent', border: 'none' }}
                       onClick={() => {
-                        if (item.key === 'DISPLAY' || item.key === 'LRU' || item.key === 'DB') {
+                        if (item.key === 'CLEAN') {
+                          setAppsGridOpen(false);
+                          onOpenScreenClean?.();
+                          return;
+                        }
+                        if (item.key === 'BRIGHT') {
+                          setAppsGridOpen(false);
+                          onOpenBrightness?.();
+                          return;
+                        }
+                        if (item.key === 'UNITS') {
+                          setAppsGridOpen(false);
+                          setPfwSubPage('SETTINGS');
+                          if (!disp.menuOpen) onCommand({ type: 'BEZEL_KEY', displayId, key: 'MENU', longPress: false });
+                          return;
+                        }
+                        if (item.key === 'ALERTS') {
+                          setMsgTab('ALERTS');
+                          onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
+                        } else if (item.key === 'DISPLAY' || item.key === 'LRU' || item.key === 'DB') {
                           setMsgTab('MAINT');
                           onCommand({ type: 'DISPLAY_SET_APP', displayId, app: 'SYSTEM' });
                         } else if (item.key === 'TIMERS') {

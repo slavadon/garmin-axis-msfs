@@ -2205,9 +2205,13 @@ export function renderPfwCanvas(
   ctx.fillStyle = '#000000';
   ctx.fillRect(navPillX - 10, navBarY, navPillW + 20, navBarH);
   if (hasActiveNav) {
-    // Line 1: Bold magenta Active Leg / Direct-To / Hold
+    // Line 1: Bold magenta Active Leg / Direct-To / Hold (with live Hold countdown per PFW_Navigation_Status!)
+    const holdCountdown =
+      state.flightPlan.hold && nav.eteSec !== null
+        ? `${String(Math.floor(nav.eteSec / 60)).padStart(2, '0')}:${String(nav.eteSec % 60).padStart(2, '0')} `
+        : '';
     const legStr = state.flightPlan.hold
-      ? `↺ ${state.flightPlan.hold.ident}`
+      ? `${holdCountdown}↺ ${state.flightPlan.hold.ident}`
       : state.flightPlan.isDirectTo
         ? `D→ ${nav.activeIdent}`
         : `${nav.fromIdent ?? '----'} → ${nav.activeIdent}`;

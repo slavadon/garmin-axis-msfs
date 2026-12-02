@@ -496,6 +496,25 @@ export function AxisDisplay({
   const [directToOpen, setDirectToOpen] = useState<boolean>(auditScreen === 'direct_to');
   const [mfwMenuOpen, setMfwMenuOpen] = useState<boolean>(false);
   const [audioOpen, setAudioOpen] = useState<boolean>(auditScreen === 'audio');
+  const [screenCleanOpen, setScreenCleanOpen] = useState<boolean>(false);
+  const [brightnessModalOpen, setBrightnessModalOpen] = useState<boolean>(false);
+  const [brightnessPct, setBrightnessPct] = useState<number>(() => {
+    try {
+      const v = Number(window.localStorage?.getItem('axis_brightness_v1'));
+      return Number.isFinite(v) && v >= 20 && v <= 100 ? v : 100;
+    } catch {
+      return 100;
+    }
+  });
+  const updateBrightness = (pct: number) => {
+    const clamped = Math.max(20, Math.min(100, Math.round(pct)));
+    setBrightnessPct(clamped);
+    try {
+      window.localStorage?.setItem('axis_brightness_v1', String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [pfwPrefs, setPfwPrefs] = useState<PfwDisplayPrefs>(() => {
     try {
       const raw = window.localStorage?.getItem('axis_pfw_prefs_v1');
@@ -703,14 +722,16 @@ export function AxisDisplay({
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
-      if (pfwTouchTarget) setPfwTouchTarget(null);
+      if (screenCleanOpen) setScreenCleanOpen(false);
+      else if (brightnessModalOpen) setBrightnessModalOpen(false);
+      else if (pfwTouchTarget) setPfwTouchTarget(null);
       else if (audioOpen) setAudioOpen(false);
       else if (directToOpen) setDirectToOpen(false);
       else if (mfwMenuOpen) setMfwMenuOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pfwTouchTarget, audioOpen, directToOpen, mfwMenuOpen]);
+  }, [screenCleanOpen, brightnessModalOpen, pfwTouchTarget, audioOpen, directToOpen, mfwMenuOpen]);
 
   const sendCommand = (cmd: DisplayCommand) => {
     if (cmd.type === 'BEZEL_KEY' && cmd.key === 'BACK' && !cmd.longPress) {
@@ -886,6 +907,9 @@ export function AxisDisplay({
             mfwMenuOpen={mfwMenuOpen}
             onMfwMenuClose={() => setMfwMenuOpen(false)}
             onOpenDirectTo={() => setDirectToOpen(true)}
+            onOpenAudio={() => setAudioOpen(true)}
+            onOpenScreenClean={() => setScreenCleanOpen(true)}
+            onOpenBrightness={() => setBrightnessModalOpen(true)}
           />
         )}
       </main>
@@ -996,6 +1020,103 @@ export function AxisDisplay({
           state={effectiveState}
           onClose={() => setAudioOpen(false)}
           onCommand={sendCommand}
+        />
+      )}
+
+      {/* Garmin AXIS Display Brightness / Night Dimmer Control Modal */}
+      {brightnessModalOpen && (
+        <div class="axis-right-modal-backdrop top-aligned" onClick={() => setBrightnessModalOpen(false)}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '382px', display: 'flex', flexDirection: 'column', gap: '14px', padding: '12px 16px 16px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar" style={{ marginBottom: '2px' }}>
+              <button type="button" class="axis-modal-back-btn" onClick={() => setBrightnessModalOpen(false)}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Display Brightness</span>
+              <span style={{ width: '26px' }} />
+            </div>
+
+            <div class="axis-card" style={{ padding: '14px', textAlign: 'center' }}>
+              <div style={{ fontSize: '12px', color: '#9ea5b0', marginBottom: '4px' }}>BACKLIGHT LEVEL</div>
+              <div style={{ fontSize: '34px', fontWeight: 700, color: '#00ffff' }}>{brightnessPct}%</div>
+              <input
+                type="range"
+                min={20}
+                max={100}
+                step={5}
+                value={brightnessPct}
+                onInput={(e) => updateBrightness(Number((e.target as HTMLInputElement).value))}
+                style={{ width: '100%', marginTop: '10px', accentColor: '#00ffff' }}
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+              {[
+                { label: 'Night (35%)', val: 35 },
+                { label: 'Dusk (70%)', val: 70 },
+                { label: 'Day (100%)', val: 100 },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  class={`axis-pill-btn ${brightnessPct === p.val ? 'cyan-outline' : ''}`}
+                  style={{ height: '48px', fontSize: '14px', fontWeight: 600 }}
+                  onClick={() => updateBrightness(p.val)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Garmin AXIS Screen Clean Touch-Lock Mode Overlay */}
+      {screenCleanOpen && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 120,
+            background: '#050608',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '16px',
+            color: '#ffffff',
+          }}
+        >
+          <div style={{ fontSize: '24px', fontWeight: 600, color: '#00ffff' }}>Screen Clean Mode Active</div>
+          <div style={{ fontSize: '15px', color: '#9ea5b0', textAlign: 'center', maxWidth: '380px' }}>
+            Touchscreen controls are temporarily locked so you can wipe the display safely.
+          </div>
+          <button
+            type="button"
+            class="axis-pill-btn cyan-outline"
+            style={{ height: '54px', padding: '0 28px', fontSize: '17px', fontWeight: 600 }}
+            onClick={() => setScreenCleanOpen(false)}
+          >
+            Exit Screen Clean
+          </button>
+        </div>
+      )}
+
+      {/* Non-blocking Display Backlight Dimmer Veil (active when brightness < 100%) */}
+      {brightnessPct < 100 && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 110,
+            background: `rgba(0, 0, 0, ${(((100 - brightnessPct) / 100) * 0.72).toFixed(3)})`,
+            pointerEvents: 'none',
+          }}
         />
       )}
       </div>
