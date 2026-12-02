@@ -235,7 +235,7 @@ export function MfwPane({
               ? 'WEATHER'
               : auditScreen === 'nearest' || auditScreen === 'nearest_menu'
                 ? 'NEAREST'
-                : auditScreen === 'eis' || auditScreen === 'eis_fuel'
+                : auditScreen === 'eis' || auditScreen === 'eis_fuel' || auditScreen === 'eis_menu'
                   ? 'ENGINE'
                   : auditScreen === 'emer'
                     ? 'EMER'
@@ -277,12 +277,15 @@ export function MfwPane({
           />
         )}
 
-        {/* ENGINE / LEAN ASSIST / FUEL COMPUTER APP (Exact 04_eis.png Match!) */}
+        {/* ENGINE / LEAN ASSIST / FUEL COMPUTER APP (Exact 04_eis.png & 100_app_engine__fuel_tab.png Match!) */}
         {activeApp === 'ENGINE' && (
           <EngineAppView
             state={state}
+            world={world}
             onCommand={onCommand}
             initialTab={auditScreen === 'eis_fuel' ? 'FUEL' : 'MAIN'}
+            externalMenuOpen={mfwMenuOpen || auditScreen === 'eis_menu'}
+            onExternalMenuClose={onMfwMenuClose}
           />
         )}
 

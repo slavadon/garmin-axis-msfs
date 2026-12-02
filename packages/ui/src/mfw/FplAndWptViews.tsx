@@ -2347,7 +2347,8 @@ export function WptInfoView({
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectedApt, setSelectedApt] = useState<WorldAirport | null>(null);
-  const [subTab, setSubTab] = useState<'INFO' | 'FREQ' | 'RWY' | 'WX' | 'NOTAM' | 'DIR'>('INFO');
+  const [subTab, setSubTab] = useState<'INFO' | 'FREQ' | 'RWY' | 'WX' | 'NOTAM' | 'DIR' | 'CHARTS'>('INFO');
+  const [showRawMetar, setShowRawMetar] = useState(false);
   const [localMenuOpen, setLocalMenuOpen] = useState(false);
 
   const menuOpen = localMenuOpen || externalMenuOpen;
@@ -2682,53 +2683,91 @@ export function WptInfoView({
           )}
 
           {subTab === 'RWY' && activeApt && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', overflowY: 'auto' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: '#9ea5b0' }}>
-                <span>
-                  Runways ({activeApt.runways.length}) · Elev {activeApt.elevFt} FT
-                </span>
-                <span style={{ color: '#00ffff' }}>
-                  Wind {t.windSpeedKt >= 2 ? `${String(Math.round(t.windDirTrueDeg)).padStart(3, '0')}°/${Math.round(t.windSpeedKt)}KT` : 'Calm'}
-                </span>
-              </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto' }}>
               {activeApt.runways.map((rwy, i) => {
-                // Live Garmin AXIS Headwind / Crosswind Component Calculator for both runway ends!
+                // Exact 064_app_wpt__tab_rwy.png Runway Orientation + Live Wind Vector Diagram + Twin End Cards!
                 const rwyHdg = rwy.leHeadingDeg || (Number(rwy.leIdent.replace(/\D/g, '')) || 36) * 10;
-                const diffRad = ((t.windDirTrueDeg - rwyHdg) * Math.PI) / 180;
-                const hwLe = Math.round(t.windSpeedKt * Math.cos(diffRad));
-                const xwLe = Math.round(t.windSpeedKt * Math.sin(diffRad));
-                const bestIdent = hwLe >= 0 ? rwy.leIdent : rwy.heIdent;
-                const bestHw = Math.abs(hwLe);
-                const bestXw = Math.abs(xwLe);
-                const xwSide = (hwLe >= 0 ? xwLe : -xwLe) >= 0 ? 'R' : 'L';
+                const windDir = aptMetar?.windDirDeg ?? t.windDirTrueDeg;
+                const windSpd = aptMetar?.windSpdKt ?? t.windSpeedKt;
+                const windGust = aptMetar?.windGustKt ?? null;
+                const diffRad = ((windDir - rwyHdg) * Math.PI) / 180;
+                const hwLe = Math.round(windSpd * Math.cos(diffRad));
+                const xwLe = Math.round(windSpd * Math.sin(diffRad));
+                const hwHe = -hwLe;
+                const xwHe = -xwLe;
+                const rwyRad = ((rwyHdg - 90) * Math.PI) / 180;
+                const rx1 = 44 - Math.cos(rwyRad) * 24;
+                const ry1 = 28 - Math.sin(rwyRad) * 24;
+                const rx2 = 44 + Math.cos(rwyRad) * 24;
+                const ry2 = 28 + Math.sin(rwyRad) * 24;
+                const windFlowRad = (((windDir + 180) - 90) * Math.PI) / 180;
+                const wx1 = 44 - Math.cos(windFlowRad) * 14;
+                const wy1 = 28 - Math.sin(windFlowRad) * 14;
+                const wx2 = 44 + Math.cos(windFlowRad) * 14;
+                const wy2 = 28 + Math.sin(windFlowRad) * 14;
                 return (
                   <div
                     key={i}
-                    class="axis-card"
-                    style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '9px 12px' }}
+                    style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingBottom: '8px', borderBottom: '1px solid #262c36' }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '17px', fontWeight: 600, color: 'var(--axis-cyan)' }}>
-                        {rwy.leIdent} / {rwy.heIdent}
-                      </span>
-                      <span style={{ fontSize: '15px', color: '#ffffff' }}>
-                        {rwy.lengthFt} × {rwy.widthFt} FT
-                      </span>
-                      <span style={{ fontSize: '13px', color: '#9ea5b0' }}>{rwy.surface}</span>
-                    </div>
-                    {t.windSpeedKt >= 2 && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#cfd4dc' }}>
-                        <span>
-                          Favored: <strong style={{ color: '#24e05a' }}>RWY {bestIdent}</strong>
-                        </span>
-                        <span>
-                          HW <strong style={{ color: '#ffffff' }}>{bestHw}KT</strong> · XW{' '}
-                          <strong style={{ color: bestXw >= 12 ? '#ffd000' : '#ffffff' }}>
-                            {bestXw}KT {xwSide}
-                          </strong>
-                        </span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <div style={{ fontSize: '15px', color: '#cfd4dc', fontWeight: 500 }}>
+                          Runway {rwy.leIdent}/{rwy.heIdent}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#9ea5b0' }}>Dimensions</div>
+                        <div style={{ fontSize: '16px', color: '#ffffff', fontWeight: 600 }}>
+                          {rwy.lengthFt} × {rwy.widthFt}<span style={{ fontSize: '11px' }}>FT</span>
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#9ea5b0', marginTop: '2px' }}>Surface</div>
+                        <div style={{ fontSize: '14.5px', color: '#ffffff' }}>{rwy.surface}</div>
                       </div>
-                    )}
+                      {/* Live Runway + Wind Arrow Mini Diagram */}
+                      <svg width="88" height="56" viewBox="0 0 88 56" style={{ flexShrink: 0 }}>
+                        <line x1={rx1} y1={ry1} x2={rx2} y2={ry2} stroke="#8f98a6" stroke-width="5" stroke-linecap="butt" />
+                        <line x1={rx1} y1={ry1} x2={rx2} y2={ry2} stroke="#ffffff" stroke-width="1" stroke-dasharray="3 3" />
+                        {windSpd >= 2 && (
+                          <>
+                            <line x1={wx1} y1={wy1} x2={wx2} y2={wy2} stroke="#ffffff" stroke-width="2" />
+                            <circle cx={wx2} cy={wy2} r="2.6" fill="#00ffff" />
+                          </>
+                        )}
+                        <text x={rx1} y={ry1 < 28 ? ry1 - 4 : ry1 + 10} fill="#ffffff" font-size="9.5" font-weight="600" text-anchor="middle">
+                          {rwy.leIdent}
+                        </text>
+                        <text x={rx2} y={ry2 < 28 ? ry2 - 4 : ry2 + 10} fill="#ffffff" font-size="9.5" font-weight="600" text-anchor="middle">
+                          {rwy.heIdent}
+                        </text>
+                      </svg>
+                    </div>
+                    {/* Twin Runway End Headwind/Tailwind + Crosswind Cards (Exact 064_app_wpt__tab_rwy.png!) */}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      {[
+                        { ident: rwy.leIdent, hw: hwLe, xw: xwLe },
+                        { ident: rwy.heIdent, hw: hwHe, xw: xwHe },
+                      ].map((end) => (
+                        <div
+                          key={end.ident}
+                          class="axis-card"
+                          style={{ padding: '7px 8px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '2px' }}
+                        >
+                          <div style={{ fontSize: '15.5px', fontWeight: 500, color: '#ffffff' }}>Runway {end.ident}</div>
+                          {windSpd >= 2 ? (
+                            <div style={{ fontSize: '12px', fontWeight: 600 }}>
+                              <span style={{ color: end.hw >= 0 ? '#27db27' : '#ffd000' }}>
+                                {end.hw >= 0 ? '↓' : '↑'} {Math.abs(end.hw)}
+                                {windGust ? `G${Math.round(Math.abs(windGust * Math.cos(diffRad)))}` : ''}KT
+                              </span>{' '}
+                              <span style={{ color: Math.abs(end.xw) >= 12 ? '#ffd000' : '#cfd4dc' }}>
+                                {end.xw >= 0 ? '←' : '→'} {Math.abs(end.xw)}KT
+                              </span>
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '12px', color: '#9ea5b0' }}>Calm Wind</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 );
               })}
@@ -2737,29 +2776,100 @@ export function WptInfoView({
 
           {subTab === 'WX' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto' }}>
-              <div style={{ fontSize: '13px', color: '#9ea5b0' }}>
-                METAR / TAF ({aptMetar?.icao ?? activeApt?.ident ?? '----'})
-              </div>
               {aptMetar ? (
                 <>
-                  <div
-                    class="axis-card"
-                    style={{ fontFamily: 'monospace', fontSize: '12.5px', color: '#d8e4f2', lineHeight: 1.45 }}
-                  >
-                    {aptMetar.rawOb}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontSize: '11.5px', color: '#9ea5b0' }}>METAR</div>
+                      <div style={{ fontSize: '16px', fontWeight: 600, color: '#ffffff' }}>
+                        {aptMetar.icao} {activeApt && aptMetar.icao !== activeApt.ident ? `(${dist.toFixed(1)}NM)` : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
+                      <span
+                        style={{
+                          width: '9px',
+                          height: '9px',
+                          borderRadius: '50%',
+                          background:
+                            aptMetar.flightCategory === 'VFR'
+                              ? '#27db27'
+                              : aptMetar.flightCategory === 'MVFR'
+                                ? '#2986ff'
+                                : aptMetar.flightCategory === 'IFR'
+                                  ? '#ff3b30'
+                                  : '#f265ff',
+                        }}
+                      />
+                      <span style={{ color: '#ffffff' }}>{aptMetar.flightCategory}</span>
+                    </div>
                   </div>
+
+                  {!showRawMetar ? (
+                    /* Exact 065_app_wpt__tab_wx.png Decoded METAR Key-Value Table! */
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '13.5px', padding: '2px 0' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#9ea5b0' }}>Winds</span>
+                        <span style={{ color: '#ffffff', fontWeight: 500 }}>
+                          {aptMetar.windSpdKt !== null
+                            ? `${String(aptMetar.windDirDeg ?? 0).padStart(3, '0')}° @ ${aptMetar.windSpdKt}${aptMetar.windGustKt ? `G${aptMetar.windGustKt}` : ''}KT`
+                            : 'Calm'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#9ea5b0' }}>Visibility</span>
+                        <span style={{ color: '#ffffff', fontWeight: 500 }}>{aptMetar.visibSm ? `${aptMetar.visibSm}SM` : '10SM'}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#9ea5b0' }}>Temperature</span>
+                        <span style={{ color: '#ffffff', fontWeight: 500 }}>
+                          {aptMetar.tempC !== null ? `${aptMetar.tempC}°C (${Math.round(aptMetar.tempC * 1.8 + 32)}°F)` : '--'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#9ea5b0' }}>Dew Point</span>
+                        <span style={{ color: '#ffffff', fontWeight: 500 }}>
+                          {aptMetar.dewpC !== null ? `${aptMetar.dewpC}°C (${Math.round(aptMetar.dewpC * 1.8 + 32)}°F)` : '--'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: '#9ea5b0' }}>Altimeter</span>
+                        <span style={{ color: '#ffffff', fontWeight: 500 }}>
+                          {aptMetar.altimInHg !== null ? `${aptMetar.altimInHg.toFixed(2)}IN` : '--'}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div class="axis-card" style={{ fontFamily: 'monospace', fontSize: '12.5px', color: '#d8e4f2', lineHeight: 1.45 }}>
+                      {aptMetar.rawOb}
+                    </div>
+                  )}
+
+                  {/* Exact 065_app_wpt__tab_wx.png View Raw / View Decoded Toggle Button */}
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ height: '42px', fontSize: '15.5px', fontWeight: 500 }}
+                    onClick={() => setShowRawMetar((v) => !v)}
+                  >
+                    {showRawMetar ? 'View Decoded' : 'View Raw'}
+                  </button>
+
                   {aptMetar.tafRaw && (
-                    <div
-                      class="axis-card"
-                      style={{
-                        fontFamily: 'monospace',
-                        fontSize: '11.5px',
-                        color: '#b8cce0',
-                        lineHeight: 1.4,
-                        whiteSpace: 'pre-wrap',
-                      }}
-                    >
-                      {aptMetar.tafRaw}
+                    <div style={{ marginTop: '4px' }}>
+                      <div style={{ fontSize: '12px', color: '#9ea5b0', marginBottom: '4px' }}>TAF</div>
+                      <div
+                        class="axis-card"
+                        style={{
+                          fontFamily: 'monospace',
+                          fontSize: '11.5px',
+                          color: '#b8cce0',
+                          lineHeight: 1.4,
+                          whiteSpace: 'pre-wrap',
+                        }}
+                      >
+                        {aptMetar.tafRaw}
+                      </div>
                     </div>
                   )}
                 </>
@@ -2771,22 +2881,53 @@ export function WptInfoView({
             </div>
           )}
 
-          {(subTab === 'NOTAM' || subTab === 'DIR') && activeApt && (
+          {(subTab === 'NOTAM' || subTab === 'DIR' || subTab === 'CHARTS') && activeApt && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <div style={{ fontSize: '15px', color: '#ffffff', fontWeight: 500 }}>
-                {subTab === 'NOTAM' ? `NOTAMs — ${activeApt.ident}` : `Airport Directory — ${activeApt.ident}`}
-              </div>
-              <div class="axis-card" style={{ fontSize: '13.5px', color: '#cfd4dc', lineHeight: 1.45 }}>
                 {subTab === 'NOTAM'
-                  ? 'No active TFR or runway closure NOTAMs on file for this airport.'
-                  : `${activeApt.name} · ${activeApt.towered ? 'Towered' : 'Non-Towered'} · Longest Runway ${activeApt.longestRunwayFt} FT · Elevation ${activeApt.elevFt} FT MSL.`}
+                  ? `NOTAMs — ${activeApt.ident}`
+                  : subTab === 'DIR'
+                    ? `Airport Directory — ${activeApt.ident}`
+                    : `Airport Diagram — ${activeApt.ident}`}
               </div>
+              {subTab === 'CHARTS' ? (
+                <div class="axis-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', padding: '12px' }}>
+                  <svg width="210" height="160" viewBox="0 0 210 160">
+                    <rect x="0" y="0" width="210" height="160" fill="#090c12" rx="6" />
+                    {(activeApt.runways.length > 0 ? activeApt.runways : [{ leIdent: '36', heIdent: '18', leHeadingDeg: 360, lengthFt: 4500, widthFt: 75 }]).map((rwy, idx) => {
+                      const rad = (((rwy.leHeadingDeg || 360) - 90) * Math.PI) / 180;
+                      const half = Math.min(62, Math.max(30, (rwy.lengthFt || 4000) / 110));
+                      const x1 = 105 - Math.cos(rad) * half;
+                      const y1 = 80 - Math.sin(rad) * half;
+                      const x2 = 105 + Math.cos(rad) * half;
+                      const y2 = 80 + Math.sin(rad) * half;
+                      return (
+                        <g key={idx}>
+                          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#8f98a6" stroke-width="9" />
+                          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#ffffff" stroke-width="1.2" stroke-dasharray="4 4" />
+                          <text x={x1} y={y1 - 6} fill="#00ffff" font-size="11" font-weight="700" text-anchor="middle">{rwy.leIdent}</text>
+                          <text x={x2} y={y2 + 12} fill="#00ffff" font-size="11" font-weight="700" text-anchor="middle">{rwy.heIdent}</text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                  <div style={{ fontSize: '12px', color: '#9ea5b0' }}>
+                    Elev {activeApt.elevFt} FT · Longest RWY {activeApt.longestRunwayFt} FT · {activeApt.towered ? 'Towered' : 'Non-Towered'}
+                  </div>
+                </div>
+              ) : (
+                <div class="axis-card" style={{ fontSize: '13.5px', color: '#cfd4dc', lineHeight: 1.45 }}>
+                  {subTab === 'NOTAM'
+                    ? 'No active TFR or runway closure NOTAMs on file for this airport (Sources: FIS-B).'
+                    : `${activeApt.name} · ${activeApt.towered ? 'Towered' : 'Non-Towered'} · Longest Runway ${activeApt.longestRunwayFt} FT · Elevation ${activeApt.elevFt} FT MSL.`}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Right-Side Vertical Icon Tabs (Exact 13_waypoint.png: Info, Frequency, Runway, Weather, NOTAMs, Directory!) */}
-        <div class="axis-vtab-rail" style={{ width: '90px' }}>
+        {/* Right-Side Vertical Icon Tabs (Exact 067/069 Trainer 7 Tabs: Info, Frequency, Runway, Weather, NOTAMs, Directory, Charts!) */}
+        <div class="axis-vtab-rail" style={{ width: '90px', overflowY: 'auto' }}>
           {(
             [
               ['INFO', 'Info'],
@@ -2795,13 +2936,14 @@ export function WptInfoView({
               ['WX', 'Weather'],
               ['NOTAM', 'NOTAMs'],
               ['DIR', 'Directory'],
+              ['CHARTS', 'Charts'],
             ] as const
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               class={`axis-vtab ${subTab === id ? 'active' : ''}`}
-              style={{ flex: 1, minHeight: '56px', fontSize: '15px', gap: '4px' }}
+              style={{ flex: '0 0 auto', minHeight: '52px', fontSize: '14px', gap: '3px' }}
               onClick={() => setSubTab(id)}
             >
               {id === 'INFO' && (
@@ -2842,6 +2984,12 @@ export function WptInfoView({
                 <svg width="28" height="28" viewBox="0 0 24 24">
                   <circle cx="9" cy="15" r="4" fill="none" stroke="#d0d6df" stroke-width="2" />
                   <path d="M12 12 L19 5 M16 5h3v3" fill="none" stroke="#d0d6df" stroke-width="2" />
+                </svg>
+              )}
+              {id === 'CHARTS' && (
+                <svg width="26" height="26" viewBox="0 0 24 24">
+                  <rect x="4" y="3" width="16" height="18" rx="1.8" fill="none" stroke="#d0d6df" stroke-width="2" />
+                  <path d="M8 8 H16 M8 12 H16 M8 16 H13" stroke="#d0d6df" stroke-width="1.8" stroke-linecap="round" />
                 </svg>
               )}
               <span>{label}</span>

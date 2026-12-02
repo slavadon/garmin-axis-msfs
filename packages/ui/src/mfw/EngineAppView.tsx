@@ -1,10 +1,15 @@
 import { useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand } from '@axis/protocol';
+import type { WorldSnapshot } from '../world/worldDataStore.js';
+import { MovingMap } from './MovingMap.js';
 
 export interface EngineAppViewProps {
   state: AxisState;
+  world?: WorldSnapshot;
   onCommand: (cmd: DisplayCommand) => void;
   initialTab?: 'MAIN' | 'FUEL';
+  externalMenuOpen?: boolean;
+  onExternalMenuClose?: () => void;
 }
 
 function formatEndurance(sec: number | null): string {
@@ -16,19 +21,59 @@ function formatEndurance(sec: number | null): string {
 }
 
 /**
- * Pixel-accurate Garmin AXIS Engine App (Main + Fuel tabs matching 04_eis.png & Lean_Assist_Mode).
+ * Pixel-accurate Garmin AXIS Engine App (Main + Fuel tabs + Mode picker + EIS Menu matching
+ * 04_eis.png, 099_app_engine__mode.png, 100_app_engine__fuel_tab.png & 101_app_engine__menu.png).
  */
-export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineAppViewProps) {
+export function EngineAppView({
+  state,
+  world,
+  onCommand,
+  initialTab = 'MAIN',
+  externalMenuOpen = false,
+  onExternalMenuClose,
+}: EngineAppViewProps) {
   const [tab, setTab] = useState<'MAIN' | 'FUEL'>(initialTab);
+  const [modePickerOpen, setModePickerOpen] = useState(false);
+  const [normalizeBase, setNormalizeBase] = useState<Array<{ chtF: number; egtF: number }> | null>(null);
+  const [fuelAddOpen, setFuelAddOpen] = useState(false);
+  const [fuelFlowCalPct, setFuelFlowCalPct] = useState<number>(() => {
+    try {
+      const v = Number(window.localStorage?.getItem('axis_ff_cal_pct'));
+      return Number.isFinite(v) ? Math.max(-15, Math.min(15, v)) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [calModalOpen, setCalModalOpen] = useState(false);
+  const [localMenuOpen, setLocalMenuOpen] = useState(false);
+
+  const menuOpen = localMenuOpen || externalMenuOpen;
+  const closeMenu = () => {
+    setLocalMenuOpen(false);
+    onExternalMenuClose?.();
+  };
 
   const eis = state.eis;
   const eng = state.telemetry.engine;
   const maxFuelTank = state.airframe.maxFuelPerTankGal;
-  const isLean = eis.leanMode === 'LEAN';
+  const isNormalize = normalizeBase !== null;
+  const isLean = !isNormalize && eis.leanMode === 'LEAN';
+  const calFactor = 1 + fuelFlowCalPct / 100;
+  const calGph = eng.fuelFlowGph * calFactor;
+
+  const saveCalPct = (next: number) => {
+    const clamped = Math.max(-15, Math.min(15, Math.round(next)));
+    setFuelFlowCalPct(clamped);
+    try {
+      window.localStorage?.setItem('axis_ff_cal_pct', String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // Fuel flow vertical bar fraction (0..20 GPH)
   const gphMax = 20;
-  const gphPct = Math.max(0, Math.min(100, (eng.fuelFlowGph / gphMax) * 100));
+  const gphPct = Math.max(0, Math.min(100, (calGph / gphMax) * 100));
 
   // Carb temp vertical bar fraction (-10..110 °F)
   const carbPct = Math.max(0, Math.min(100, ((eis.carbTempF + 10) / 120) * 100));
@@ -160,14 +205,12 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
               >
                 <button
                   type="button"
-                  onClick={() =>
-                    onCommand({ type: 'EIS_SET_LEAN_MODE', mode: isLean ? 'MONITOR' : 'LEAN' })
-                  }
+                  onClick={() => setModePickerOpen(true)}
                   style={{
-                    background: isLean
+                    background: isLean || isNormalize
                       ? 'linear-gradient(180deg, #1b598a 0%, #0e3252 100%)'
                       : 'linear-gradient(180deg, #2d3138 0%, #181a1f 100%)',
-                    border: isLean ? '1.5px solid #00ffff' : '1px solid #484f58',
+                    border: isLean || isNormalize ? '1.5px solid #00ffff' : '1px solid #484f58',
                     borderRadius: '9px',
                     padding: '8px 18px',
                     display: 'flex',
@@ -180,8 +223,8 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                   }}
                 >
                   <span style={{ fontSize: '14px', color: '#cfd4dc', fontWeight: 500 }}>Mode</span>
-                  <span style={{ fontSize: '21px', color: '#00ffff', fontWeight: 500, lineHeight: 1.1 }}>
-                    {isLean ? 'Lean' : 'Monitor'}
+                  <span style={{ fontSize: '20px', color: '#00ffff', fontWeight: 500, lineHeight: 1.1 }}>
+                    {isNormalize ? 'Normalize' : isLean ? 'Lean' : 'Monitor'}
                   </span>
                 </button>
 
@@ -335,8 +378,13 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                       }}
                     >
                       {eis.cylinders.map((c) => {
-                        const chtPct = Math.max(4, Math.min(100, ((c.chtF - 100) / 400) * 100));
-                        const egtPct = Math.max(4, Math.min(100, ((c.egtF - 1000) / 800) * 100));
+                        const base = normalizeBase?.[c.cylIndex - 1];
+                        const chtPct = base
+                          ? Math.max(8, Math.min(92, 50 + ((c.chtF - base.chtF) / 100) * 40))
+                          : Math.max(4, Math.min(100, ((c.chtF - 100) / 400) * 100));
+                        const egtPct = base
+                          ? Math.max(8, Math.min(92, 50 + ((c.egtF - base.egtF) / 200) * 40))
+                          : Math.max(4, Math.min(100, ((c.egtF - 1000) / 800) * 100));
                         const peakDeltaPct =
                           isLean && c.peaked && c.deltaFromPeakF !== null && c.deltaFromPeakF < 0
                             ? Math.min(100 - egtPct, (Math.abs(c.deltaFromPeakF) / 800) * 100)
@@ -647,178 +695,300 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
             </div>
           </>
         ) : (
-          /* FUEL COMPUTER TAB (Totalizer, Endurance, Range, GAL at Dest + Reserve Warning & Tank Imbalance!) */
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
-            {/* Dual Tank Graphical Gauges with Tank Imbalance Warning */}
-            <div class="axis-card" style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', padding: '10px' }}>
-              {[
-                { label: 'LEFT TANK', gal: eng.fuelLeftGal },
-                { label: 'RIGHT TANK', gal: eng.fuelRightGal },
-              ].map((tk) => {
-                const pct = Math.max(0, Math.min(100, (tk.gal / maxFuelTank) * 100));
-                return (
-                  <div key={tk.label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                    <span style={{ fontSize: '10.5px', color: 'var(--axis-muted)', fontWeight: 700 }}>{tk.label}</span>
-                    <span style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
-                      {tk.gal.toFixed(1)} <span style={{ fontSize: '11px', color: 'var(--axis-muted)' }}>GAL</span>
-                    </span>
-                    <div
-                      style={{
-                        width: '30px',
-                        height: '66px',
-                        border: '1.5px solid #c4cad4',
-                        background: '#050608',
-                        position: 'relative',
-                        display: 'flex',
-                        alignItems: 'flex-end',
-                      }}
+          /* EXACT 100_app_engine__fuel_tab.png SPLIT FUEL TAB: Left Fuel Computer + Tank Gauges | Right Live Fuel Range Map! */
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: world ? 'minmax(0, 0.92fr) minmax(0, 1.08fr)' : '1fr', gap: '10px', flex: 1, minHeight: 0 }}>
+              {/* Left Column: Fuel Used, Fuel Remaining | Add, GPH, Endurance, Range, Economy, Twin Tank Gauges */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', minHeight: 0, justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <button
+                    type="button"
+                    class="axis-card"
+                    style={{ padding: '7px 10px', textAlign: 'center', cursor: 'pointer', background: 'linear-gradient(180deg, #272b31 0%, #15181d 100%)' }}
+                    onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'RESET_USED' })}
+                    title="Tap to reset Fuel Used"
+                  >
+                    <div style={{ fontSize: '12px', color: '#aeb5c0' }}>Fuel Used</div>
+                    <div style={{ fontSize: '19px', fontWeight: 600, color: '#00ffff' }}>
+                      {eis.fuel.fuelUsedGal.toFixed(1)}<span style={{ fontSize: '11px' }}>GAL</span>
+                    </div>
+                  </button>
+
+                  {/* Segmented Fuel Remaining | Add Card (Exact 100_app_engine__fuel_tab.png!) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 0.65fr', gap: '1px', background: '#3a404a', borderRadius: '8px', overflow: 'hidden', border: '1px solid #3c424d' }}>
+                    <button
+                      type="button"
+                      style={{ background: 'linear-gradient(180deg, #272b31 0%, #15181d 100%)', border: 'none', padding: '7px 6px', textAlign: 'center', cursor: 'pointer' }}
+                      onClick={() => setFuelAddOpen((v) => !v)}
                     >
-                      <div
+                      <div style={{ fontSize: '11.5px', color: '#aeb5c0' }}>Fuel Remaining</div>
+                      <div style={{ fontSize: '18px', fontWeight: 600, color: '#00ffff' }}>
+                        {eis.fuel.fuelRemainingGal.toFixed(1)}<span style={{ fontSize: '10.5px' }}>GAL</span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      style={{ background: fuelAddOpen ? '#184b85' : 'linear-gradient(180deg, #2d3138 0%, #181a1f 100%)', border: 'none', color: '#ffffff', fontSize: '16px', fontWeight: 500, cursor: 'pointer' }}
+                      onClick={() => setFuelAddOpen((v) => !v)}
+                    >
+                      Add
+                    </button>
+                  </div>
+
+                  {/* Quick Fuel Totalizer Drawer when Add tapped */}
+                  {fuelAddOpen && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+                      <button type="button" class="axis-pill-btn cyan-outline" style={{ height: '30px', fontSize: '11px', padding: 0 }} onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'FULL' })}>Full</button>
+                      <button type="button" class="axis-pill-btn" style={{ height: '30px', fontSize: '11px', padding: 0 }} onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'TABS' })}>Tabs</button>
+                      <button type="button" class="axis-pill-btn" style={{ height: '30px', fontSize: '11px', padding: 0 }} onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'SYNC' })}>Sync</button>
+                      <button type="button" class="axis-pill-btn" style={{ height: '30px', fontSize: '11px', padding: 0 }} onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'DELTA', deltaGal: 5 })}>+5G</button>
+                      <button type="button" class="axis-pill-btn" style={{ height: '30px', fontSize: '11px', padding: 0 }} onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'DELTA', deltaGal: -5 })}>−5G</button>
+                      <button type="button" class="axis-pill-btn" style={{ height: '30px', fontSize: '11px', padding: 0 }} onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'DELTA', deltaGal: -1 })}>−1G</button>
+                      <button type="button" class="axis-pill-btn" style={{ height: '30px', fontSize: '11px', padding: 0 }} onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'DELTA', deltaGal: 1 })}>+1G</button>
+                      <button type="button" class="axis-pill-btn" style={{ height: '30px', fontSize: '11px', padding: 0 }} onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'RESET_USED' })}>Rst</button>
+                    </div>
+                  )}
+
+                  {/* Authentic Trainer Fuel Telemetry Lines */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '4px 2px', fontSize: '13.5px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#cfd4dc' }}>FUEL GPH</span>
+                      <span style={{ color: '#ffffff', fontWeight: 600 }}>{calGph.toFixed(1)}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#cfd4dc' }}>Endurance</span>
+                      <span style={{ color: '#ffffff', fontWeight: 600 }}>{formatEndurance(eis.fuel.enduranceSec)}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#cfd4dc' }}>No-Wind Range</span>
+                      <span style={{ color: '#ffffff', fontWeight: 600 }}>
+                        {eis.fuel.rangeNm !== null ? `${eis.fuel.rangeNm}` : '----'}<span style={{ fontSize: '10.5px', color: '#aeb5c0' }}>NM</span>
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#cfd4dc' }}>Economy</span>
+                      <span style={{ color: '#ffffff', fontWeight: 600 }}>
+                        {eis.fuel.economyNmPerGal !== null ? `${eis.fuel.economyNmPerGal}` : '----'}<span style={{ fontSize: '10.5px', color: '#aeb5c0' }}>NMPG</span>
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#cfd4dc' }}>Fuel at Dest</span>
+                      <span
                         style={{
-                          width: '100%',
-                          height: `${pct}%`,
-                          background:
-                            tk.gal < 4
-                              ? 'linear-gradient(90deg, #a81010 0%, #ff3b30 55%, #a81010 100%)'
-                              : tk.gal < 8
-                                ? 'linear-gradient(90deg, #b88c00 0%, #ffd000 55%, #b88c00 100%)'
-                                : 'linear-gradient(90deg, #0b5a96 0%, #38b8ff 55%, #0b5a96 100%)',
+                          fontWeight: 600,
+                          color:
+                            eis.fuel.galAtDest === null
+                              ? '#ffffff'
+                              : eis.fuel.galAtDest < 0
+                                ? '#ff3b30'
+                                : eis.fuel.galAtDest < Math.max(5.5, calGph * 0.75)
+                                  ? '#ffbe00'
+                                  : '#24e05a',
                         }}
-                      />
+                      >
+                        {eis.fuel.galAtDest !== null ? `${eis.fuel.galAtDest.toFixed(1)}GAL` : '----'}
+                      </span>
                     </div>
                   </div>
-                );
-              })}
-              {Math.abs(eng.fuelLeftGal - eng.fuelRightGal) >= 4 && (
-                <div
-                  style={{
-                    padding: '4px 8px',
-                    borderRadius: '5px',
-                    background: 'rgba(255, 190, 0, 0.16)',
-                    border: '1.5px solid #ffbe00',
-                    color: '#ffbe00',
-                    fontSize: '11.5px',
-                    fontWeight: 700,
-                    textAlign: 'center',
-                  }}
-                >
-                  FUEL IMBAL
-                  <div style={{ fontSize: '10.5px', color: '#ffffff' }}>
-                    Δ{Math.abs(eng.fuelLeftGal - eng.fuelRightGal).toFixed(1)} GAL
-                  </div>
+                </div>
+
+                {/* Twin Vertical Fuel Tank Bars + Imbalance Alert (Exact 100_app_engine__fuel_tab.png!) */}
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: '16px', paddingBottom: '2px' }}>
+                  {[
+                    { key: 'L', gal: eng.fuelLeftGal },
+                    { key: 'TOTAL', gal: eng.fuelLeftGal + eng.fuelRightGal },
+                    { key: 'R', gal: eng.fuelRightGal },
+                  ].map((item) => {
+                    if (item.key === 'TOTAL') {
+                      return (
+                        <div key="tot" style={{ textAlign: 'center', alignSelf: 'center', lineHeight: 1.15 }}>
+                          <div style={{ fontSize: '11px', color: '#aeb5c0', fontWeight: 600 }}>FUEL</div>
+                          <div style={{ fontSize: '11px', color: '#aeb5c0', fontWeight: 600 }}>GAL</div>
+                          <div style={{ fontSize: '18px', fontWeight: 700, color: '#ffffff' }}>{Math.round(item.gal)}</div>
+                          {Math.abs(eng.fuelLeftGal - eng.fuelRightGal) >= 4 && (
+                            <div style={{ fontSize: '10px', color: '#ffbe00', fontWeight: 700 }}>IMBAL</div>
+                          )}
+                        </div>
+                      );
+                    }
+                    const pct = Math.max(0, Math.min(100, (item.gal / maxFuelTank) * 100));
+                    return (
+                      <div key={item.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                        <span style={{ fontSize: '15px', fontWeight: 700, color: '#ffffff' }}>{Math.round(item.gal)}</span>
+                        <div style={{ width: '16px', height: '64px', border: '1px solid #c4cad4', background: '#050608', display: 'flex', alignItems: 'flex-end' }}>
+                          <div
+                            style={{
+                              width: '100%',
+                              height: `${pct}%`,
+                              background: item.gal < 4 ? '#ff3b30' : item.gal < 8 ? '#ffd000' : '#26a8ff',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Right Column: Live Moving Map with Fuel Range Ring (Exact 100_app_engine__fuel_tab.png!) */}
+              {world && (
+                <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderRadius: '6px', overflow: 'hidden', border: '1px solid #2b3340' }}>
+                  <MovingMap
+                    state={state}
+                    world={world}
+                    onCommand={onCommand}
+                    initialRangeNm={30}
+                    compact
+                    compactHeight="100%"
+                  />
                 </div>
               )}
-            </div>
-
-            {/* Fuel Computer Readouts Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <div class="axis-card" style={{ padding: '8px 10px' }}>
-                <div style={{ fontSize: '10.5px', color: 'var(--axis-muted)' }}>GAL REMAINING</div>
-                <div style={{ fontSize: '20px', fontWeight: 800, color: '#00ffff' }}>
-                  {eis.fuel.fuelRemainingGal.toFixed(1)}
-                </div>
-              </div>
-              <div class="axis-card" style={{ padding: '8px 10px' }}>
-                <div style={{ fontSize: '10.5px', color: 'var(--axis-muted)' }}>GAL USED</div>
-                <div style={{ fontSize: '20px', fontWeight: 800, color: '#ffffff' }}>
-                  {eis.fuel.fuelUsedGal.toFixed(1)}
-                </div>
-              </div>
-              <div class="axis-card" style={{ padding: '8px 10px' }}>
-                <div style={{ fontSize: '10.5px', color: 'var(--axis-muted)' }}>ENDURANCE / RANGE</div>
-                <div style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
-                  {formatEndurance(eis.fuel.enduranceSec)}{' '}
-                  <span style={{ color: 'var(--axis-cyan)', fontSize: '13px' }}>
-                    · {eis.fuel.rangeNm !== null ? `${eis.fuel.rangeNm}NM` : '---NM'}
-                  </span>
-                </div>
-              </div>
-              <div class="axis-card" style={{ padding: '8px 10px' }}>
-                <div style={{ fontSize: '10.5px', color: 'var(--axis-muted)' }}>GAL AT DEST / ECON</div>
-                <div
-                  style={{
-                    fontSize: '16px',
-                    fontWeight: 800,
-                    color:
-                      eis.fuel.galAtDest === null
-                        ? '#ffffff'
-                        : eis.fuel.galAtDest < 0
-                          ? '#ff3b30'
-                          : eis.fuel.galAtDest < Math.max(5.5, eng.fuelFlowGph * 0.75)
-                            ? '#ffbe00'
-                            : '#24e05a',
-                  }}
-                >
-                  {eis.fuel.galAtDest !== null ? `${eis.fuel.galAtDest.toFixed(1)}` : '--.-'}{' '}
-                  <span style={{ color: 'var(--axis-muted)', fontSize: '12px' }}>
-                    · {eis.fuel.economyNmPerGal !== null ? `${eis.fuel.economyNmPerGal} NM/G` : '--'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Fuel Quantity Adjustment Controls */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
-              <button
-                type="button"
-                class="axis-pill-btn cyan-outline"
-                onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'FULL' })}
-              >
-                Full
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'TABS' })}
-              >
-                Tabs
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'SYNC' })}
-              >
-                Sync Sim
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'RESET_USED' })}
-              >
-                Rst Used
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'DELTA', deltaGal: -5 })}
-              >
-                −5 GAL
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'DELTA', deltaGal: -1 })}
-              >
-                −1 GAL
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'DELTA', deltaGal: 1 })}
-              >
-                +1 GAL
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                onClick={() => onCommand({ type: 'EIS_FUEL_SET', action: 'DELTA', deltaGal: 5 })}
-              >
-                +5 GAL
-              </button>
             </div>
           </div>
         )}
       </div>
+
+      {/* Exact 099_app_engine__mode.png Mode Picker Modal (Monitor | Lean | Normalize) */}
+      {modePickerOpen && (
+        <div class="axis-right-modal-backdrop top-aligned" onClick={() => setModePickerOpen(false)}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '360px', padding: '10px 14px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={() => setModePickerOpen(false)}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Mode</span>
+              <span style={{ width: '26px' }} />
+            </div>
+            {(
+              [
+                ['MONITOR', 'Monitor', !isLean && !isNormalize],
+                ['LEAN', 'Lean', isLean],
+                ['NORMALIZE', 'Normalize', isNormalize],
+              ] as const
+            ).map(([k, label, active]) => (
+              <button
+                key={k}
+                type="button"
+                class={`axis-pill-btn ${active ? 'selected' : ''}`}
+                style={{ height: '54px', fontSize: '19px', fontWeight: 500 }}
+                onClick={() => {
+                  if (k === 'NORMALIZE') {
+                    setNormalizeBase(eis.cylinders.map((c) => ({ chtF: c.chtF, egtF: c.egtF })));
+                    onCommand({ type: 'EIS_SET_LEAN_MODE', mode: 'MONITOR' });
+                  } else {
+                    setNormalizeBase(null);
+                    onCommand({ type: 'EIS_SET_LEAN_MODE', mode: k });
+                  }
+                  setModePickerOpen(false);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Exact 101_app_engine__menu.png EIS Menu Modal (Fuel Flow Calibration | Mode | Reset) */}
+      {menuOpen && (
+        <div class="axis-right-modal-backdrop" onClick={closeMenu}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '370px', padding: '10px 14px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={closeMenu}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">EIS Menu</span>
+              <span style={{ width: '26px' }} />
+            </div>
+            <div class="axis-menu-stack">
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row focused"
+                  onClick={() => {
+                    closeMenu();
+                    setCalModalOpen(true);
+                  }}
+                >
+                  <span>Fuel Flow Calibration</span>
+                  <span class="axis-menu-row-val">{fuelFlowCalPct >= 0 ? `+${fuelFlowCalPct}%` : `${fuelFlowCalPct}%`}</span>
+                </button>
+              </div>
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    closeMenu();
+                    setModePickerOpen(true);
+                  }}
+                >
+                  <span>Mode</span>
+                  <span class="axis-menu-row-val">{isNormalize ? 'Normalize' : isLean ? 'Lean' : 'Monitor'}</span>
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => {
+                    setNormalizeBase(null);
+                    onCommand({ type: 'EIS_RESET_LEAN' });
+                    closeMenu();
+                  }}
+                >
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fuel Flow Calibration Sub-Modal */}
+      {calModalOpen && (
+        <div class="axis-right-modal-backdrop top-aligned" onClick={() => setCalModalOpen(false)}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '360px', padding: '12px 14px 16px', display: 'flex', flexDirection: 'column', gap: '12px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar">
+              <button type="button" class="axis-modal-back-btn" onClick={() => setCalModalOpen(false)}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Fuel Flow Calibration</span>
+              <span style={{ width: '26px' }} />
+            </div>
+            <div class="axis-card" style={{ padding: '12px', textAlign: 'center' }}>
+              <div style={{ fontSize: '12.5px', color: '#9ea5b0' }}>K-Factor Trim Adjustment</div>
+              <div style={{ fontSize: '28px', fontWeight: 700, color: '#00ffff' }}>
+                {fuelFlowCalPct >= 0 ? `+${fuelFlowCalPct}%` : `${fuelFlowCalPct}%`}
+              </div>
+              <div style={{ fontSize: '13px', color: '#cfd4dc', marginTop: '4px' }}>
+                Raw {eng.fuelFlowGph.toFixed(1)} GPH → Calibrated {calGph.toFixed(1)} GPH
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+              <button type="button" class="axis-pill-btn" onClick={() => saveCalPct(fuelFlowCalPct - 1)}>−1%</button>
+              <button type="button" class="axis-pill-btn" onClick={() => saveCalPct(0)}>Reset 0%</button>
+              <button type="button" class="axis-pill-btn cyan-outline" onClick={() => saveCalPct(fuelFlowCalPct + 1)}>+1%</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
