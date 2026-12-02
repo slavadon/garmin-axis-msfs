@@ -41,6 +41,28 @@ function normalizeDeltaDeg(target: number, current: number): number {
   return d;
 }
 
+/**
+ * Pure Heading-Up local tangent plane projection (screen +x = right of nose, -y = ahead of nose).
+ */
+export function projectHeadingUpNm(
+  lat: number,
+  lon: number,
+  ownLat: number,
+  ownLon: number,
+  headingDeg: number,
+  pxPerNm: number
+): { x: number; y: number } {
+  const cosLat = Math.max(0.2, Math.cos(ownLat * DEG2RAD));
+  const eNm = (lon - ownLon) * 60 * cosLat;
+  const nNm = (lat - ownLat) * 60;
+  const hdgRad = headingDeg * DEG2RAD;
+  const cosH = Math.cos(hdgRad);
+  const sinH = Math.sin(hdgRad);
+  const rightNm = eNm * cosH - nNm * sinH;
+  const fwdNm = nNm * cosH + eNm * sinH;
+  return { x: rightNm * pxPerNm, y: -fwdNm * pxPerNm };
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1421,8 +1443,22 @@ export function renderPfwCanvas(
   ctx.textBaseline = 'middle';
   const useHpa = displayPrefs?.baroUnits === 'HPA';
   if (bugs.baroStd) {
-    ctx.font = `500 22px ${FONT}`;
-    ctx.fillText('STD', altX + altW * 0.5, baroY + 16);
+    const hasPreset = Math.abs(bugs.baroInHg - 29.92) >= 0.01;
+    if (hasPreset) {
+      const presetStr = useHpa ? String(Math.round(bugs.baroInHg * 33.8639)) : bugs.baroInHg.toFixed(2);
+      ctx.font = `600 16px ${FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#00ffff';
+      ctx.fillText('STD', altX + 7, baroY + 16);
+      ctx.font = `500 13px ${FONT}`;
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#d4dde8';
+      ctx.fillText(presetStr, altX + altW - 7, baroY + 16);
+      ctx.textAlign = 'center';
+    } else {
+      ctx.font = `600 19px ${FONT}`;
+      ctx.fillText('STD BARO', altX + altW * 0.5, baroY + 16);
+    }
   } else if (useHpa) {
     const hpa = Math.round(bugs.baroInHg * 33.8639);
     ctx.font = `500 20px ${FONT}`;
@@ -1680,15 +1716,8 @@ export function renderPfwCanvas(
   if (state.pfwOptions?.hsiMapInset && world) {
     const insetRangeNm = 2.5;
     const insetPxPerNm = innerR / insetRangeNm;
-    const cosLat = Math.max(0.2, Math.cos(t.latDeg * DEG2RAD));
-    const hdgRad = -t.headingTrueDeg * DEG2RAD;
-    const projInset = (lat: number, lon: number) => {
-      const eNm = (lon - t.lonDeg) * 60 * cosLat;
-      const nNm = (lat - t.latDeg) * 60;
-      const rx = eNm * Math.cos(hdgRad) - nNm * Math.sin(hdgRad);
-      const ry = eNm * Math.sin(hdgRad) + nNm * Math.cos(hdgRad);
-      return { x: rx * insetPxPerNm, y: -ry * insetPxPerNm };
-    };
+    const projInset = (lat: number, lon: number) =>
+      projectHeadingUpNm(lat, lon, t.latDeg, t.lonDeg, t.headingTrueDeg, insetPxPerNm);
 
     ctx.save();
     ctx.beginPath();
@@ -1699,7 +1728,43 @@ export function renderPfwCanvas(
     ctx.fillStyle = 'rgba(26, 48, 22, 0.42)';
     ctx.fillRect(-innerR, -innerR, innerR * 2, innerR * 2);
 
-    // Draw nearby airports in HSI inset
+    // Draw Active Flight Plan Route Legs inside HSI 2.5NM Map Inset (magenta active leg, white upcoming!)
+    const fplWpts = state.flightPlan?.waypoints ?? [];
+    const actIdx = state.flightPlan?.activeLegIndex ?? -1;
+    if (fplWpts.length > 0 && actIdx >= 0) {
+      if (state.flightPlan.isDirectTo && fplWpts[actIdx]) {
+        const dst = projInset(fplWpts[actIdx].lat, fplWpts[actIdx].lon);
+        ctx.strokeStyle = '#f265ff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(dst.x, dst.y);
+        ctx.stroke();
+      } else {
+        for (let i = 1; i < fplWpts.length; i++) {
+          const p0 = projInset(fplWpts[i - 1].lat, fplWpts[i - 1].lon);
+          const p1 = projInset(fplWpts[i].lat, fplWpts[i].lon);
+          ctx.strokeStyle = i === actIdx ? '#f265ff' : 'rgba(255, 255, 255, 0.72)';
+          ctx.lineWidth = i === actIdx ? 2.4 : 1.6;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+      }
+      for (let i = 0; i < fplWpts.length; i++) {
+        const wp = fplWpts[i];
+        const p = projInset(wp.lat, wp.lon);
+        if (Math.hypot(p.x, p.y) > innerR + 8) continue;
+        ctx.fillStyle = i === actIdx ? '#f265ff' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Draw nearby airports + scaled runway bars inside HSI inset
+    let labeledApt = false;
     for (const apt of world.navdata.airports.slice(0, 12)) {
       if (apt.type === 'heliport') continue;
       const p = projInset(apt.lat, apt.lon);
@@ -1708,6 +1773,28 @@ export function renderPfwCanvas(
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
       ctx.fill();
+      if (apt.runways && apt.runways.length > 0) {
+        ctx.strokeStyle = '#e5e9f0';
+        ctx.lineWidth = 1.6;
+        for (const rwy of apt.runways.slice(0, 2)) {
+          const relRad = (rwy.leHeadingDeg - t.headingTrueDeg) * DEG2RAD;
+          const halfLenPx = Math.max(4, ((rwy.lengthFt / 6076.12) * insetPxPerNm) * 0.5);
+          const dx = Math.sin(relRad) * halfLenPx;
+          const dy = -Math.cos(relRad) * halfLenPx;
+          ctx.beginPath();
+          ctx.moveTo(p.x - dx, p.y - dy);
+          ctx.lineTo(p.x + dx, p.y + dy);
+          ctx.stroke();
+        }
+      }
+      if (!labeledApt && Math.hypot(p.x, p.y) < innerR - 14) {
+        labeledApt = true;
+        ctx.font = `600 10px ${FONT}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#d8e6f8';
+        ctx.fillText(apt.ident, p.x + 6, p.y);
+      }
     }
 
     // Draw ADS-B traffic targets inside HSI inset (matches 01_full_pfd.png +03 yellow TA!)
@@ -1719,6 +1806,15 @@ export function renderPfwCanvas(
       ctx.beginPath();
       ctx.arc(p.x, p.y, isTa ? 4.5 : 3.2, 0, Math.PI * 2);
       ctx.fill();
+      if (isTa) {
+        const relHundreds = Math.round(tf.relAltHundreds);
+        const relStr = `${relHundreds >= 0 ? '+' : '-'}${String(Math.abs(relHundreds)).padStart(2, '0')}`;
+        ctx.font = `700 9.5px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = '#ffd000';
+        ctx.fillText(relStr, p.x, p.y - 5);
+      }
     }
 
     ctx.restore();

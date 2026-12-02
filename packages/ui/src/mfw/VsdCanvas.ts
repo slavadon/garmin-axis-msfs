@@ -357,6 +357,39 @@ export function renderVsdCanvas(
     }
   }
 
+  // Smart Glide™ Descent Profile & Target Airport Marker (Garmin Pilot's Guide: VSD Display With Smart Glide Active)
+  if (state.smartGlide?.active) {
+    const glideRatio = 9.0; // ~9:1 best glide ratio (675 ft/NM)
+    const lossPerNmFt = 6076.12 / glideRatio;
+    const maxGlideNm = Math.min(totalDistNm, Math.max(0.5, acAlt / lossPerNmFt));
+    const endAlt = Math.max(0, acAlt - maxGlideNm * lossPerNmFt);
+    ctx.save();
+    ctx.strokeStyle = '#00e5ff';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padL + 4, yOfAlt(acAlt));
+    ctx.lineTo(xOfDist(maxGlideNm), yOfAlt(endAlt));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (state.smartGlide.targetIdent && state.smartGlide.distNm !== null && state.smartGlide.distNm <= totalDistNm) {
+      const gx = xOfDist(state.smartGlide.distNm);
+      const arrivalAlt = Math.max(0, acAlt - state.smartGlide.distNm * lossPerNmFt);
+      const gy = yOfAlt(arrivalAlt);
+      const reachable = (state.smartGlide.marginFt ?? 0) >= 0;
+      ctx.fillStyle = reachable ? '#00e676' : '#ffd000';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = `700 9.5px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`GLIDE ${state.smartGlide.targetIdent}`, gx, gy - 6);
+    }
+    ctx.restore();
+  }
+
   // Ownship Projected Flight Path Vector (dashed white/green trend line)
   const acY = yOfAlt(acAlt);
   if (t.groundSpeedKt > 25) {

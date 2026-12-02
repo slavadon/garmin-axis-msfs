@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hitTestPfw } from '../pfw/PfwCanvas.js';
+import { hitTestPfw, projectHeadingUpNm } from '../pfw/PfwCanvas.js';
 
 describe('PfwCanvas direct-touch hitTestPfw', () => {
   it('maps Split PFD (566x640) interactive boxes accurately', () => {
@@ -38,5 +38,22 @@ describe('PfwCanvas direct-touch hitTestPfw', () => {
     expect(hitTestPfw(cx - 60, 372, 445, 640)).toBe('HDG_PILL');
     expect(hitTestPfw(cx + 60, 372, 445, 640)).toBe('DTK_PILL');
     expect(hitTestPfw(cx, 509, 445, 640)).toBe('HSI_CENTER');
+  });
+
+  it('projects Heading-Up HSI map targets ahead (-y) and right (+x) across all headings', () => {
+    // Heading 090 (East): a waypoint 1 NM due East is dead ahead (x=0, y=-10)
+    const eastTarget = projectHeadingUpNm(0, 1 / 60, 0, 0, 90, 10);
+    expect(eastTarget.x).toBeCloseTo(0, 3);
+    expect(eastTarget.y).toBeCloseTo(-10, 3);
+
+    // Heading 090 (East): a waypoint 1 NM due South is directly to our right (x=+10, y=0)
+    const southTarget = projectHeadingUpNm(-1 / 60, 0, 0, 0, 90, 10);
+    expect(southTarget.x).toBeCloseTo(10, 3);
+    expect(southTarget.y).toBeCloseTo(0, 3);
+
+    // Heading 180 (South): a waypoint 1 NM due South is dead ahead (x=0, y=-10)
+    const southAhead = projectHeadingUpNm(-1 / 60, 0, 0, 0, 180, 10);
+    expect(southAhead.x).toBeCloseTo(0, 3);
+    expect(southAhead.y).toBeCloseTo(-10, 3);
   });
 });

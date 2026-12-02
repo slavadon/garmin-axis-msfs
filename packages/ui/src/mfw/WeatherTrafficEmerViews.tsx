@@ -120,8 +120,8 @@ export function WeatherAppView({
     const w = rect.width;
     const h = rect.height;
     const cx = w * 0.5;
-    const cy = h * 0.5;
-    const ringR = Math.min(w, h) * 0.275;
+    const cy = h * 0.492;
+    const ringR = Math.min(w, h) * 0.258;
     const pxPerNm = ringR / rangeNm;
     const ownLat = state.telemetry.latDeg;
     const ownLon = state.telemetry.lonDeg;
@@ -805,8 +805,8 @@ export function TrafficAppView({
     const w = rect.width;
     const h = rect.height;
     const cx = w * 0.5;
-    const cy = h * 0.495;
-    const outerR = Math.min(w, h) * 0.405;
+    const cy = h * 0.468;
+    const outerR = Math.min(w, h) * 0.376;
     const innerR = outerR * (1 / 3);
     const pxPerNm = outerR / rangeNm;
     const hdgDeg = state.telemetry.headingTrueDeg;
@@ -847,16 +847,18 @@ export function TrafficAppView({
     drawRangeTag(outerR, rangeNm);
     drawRangeTag(innerR, rangeNm / 3);
 
-    // Optional Active Flight Plan Magenta Route Overlay (Exact Traffic Menu "Active Flight Plan" toggle!)
+    // Optional Active Flight Plan Magenta Route Overlay (Exact Heading-Up Projection!)
     if (showActiveFpl && state.flightPlan.waypoints.length >= 2) {
       const cosLat = Math.max(0.2, Math.cos(state.telemetry.latDeg * DEG2RAD));
-      const hdgRad = -hdgDeg * DEG2RAD;
+      const hdgRad = hdgDeg * DEG2RAD;
+      const cosH = Math.cos(hdgRad);
+      const sinH = Math.sin(hdgRad);
       const projLatLon = (lat: number, lon: number) => {
         const eNm = (lon - state.telemetry.lonDeg) * 60 * cosLat;
         const nNm = (lat - state.telemetry.latDeg) * 60;
-        const rx = eNm * Math.cos(hdgRad) - nNm * Math.sin(hdgRad);
-        const ry = eNm * Math.sin(hdgRad) + nNm * Math.cos(hdgRad);
-        return { x: cx + rx * pxPerNm, y: cy - ry * pxPerNm };
+        const rightNm = eNm * cosH - nNm * sinH;
+        const fwdNm = nNm * cosH + eNm * sinH;
+        return { x: cx + rightNm * pxPerNm, y: cy - fwdNm * pxPerNm };
       };
       ctx.save();
       ctx.beginPath();

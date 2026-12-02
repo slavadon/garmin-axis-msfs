@@ -425,9 +425,9 @@ export function EngineAppView({ state, onCommand, initialTab = 'MAIN' }: EngineA
                                     width: '100%',
                                     height: `${egtPct}%`,
                                     background: c.peaked
-                                      ? 'linear-gradient(180deg, #ffffff 0%, #30b8ff 40%, #0d699e 100%)'
-                                      : 'linear-gradient(180deg, #4cd8ff 0%, #1078b5 100%)',
-                                    borderTop: c.peaked ? '2.5px solid #ffffff' : '2px solid #a8f0ff',
+                                      ? 'linear-gradient(180deg, #ffffff 0%, #2aa6e8 40%, #0d6296 100%)'
+                                      : 'linear-gradient(180deg, #2caae8 0%, #106a9e 100%)',
+                                    borderTop: c.peaked ? '2.5px solid #ffffff' : '2px solid #7cd0f8',
                                   }}
                                 />
                               </div>
