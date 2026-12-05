@@ -60,6 +60,7 @@ const WT_FORWARD_COMMAND_TYPES = new Set<DisplayCommand['type']>([
   'FPL_SET_HOLD',
   'FPL_EXIT_HOLD',
   'SMART_GLIDE_ACTIVATE',
+  'AFCS_TOGGLE_AP',
   'AFCS_TOGGLE_VNAV',
   'CDI_CYCLE_SOURCE',
 ]);
@@ -307,8 +308,12 @@ export class AxisBridgeServer {
       }
 
       // Forward Flight Plan, Procedure, VNAV & CDI commands to WT G1000 NXi plugin when synced!
+      // Only forward AP/VNAV mode toggles when running in msfs_ap_sync mode (never interfere with axis_servos).
       if (nextState.wtSync?.active && WT_FORWARD_COMMAND_TYPES.has(msg.command.type)) {
-        this.sendToPrimaryWtPlugin({ type: 'WT_EXEC_COMMAND', command: msg.command });
+        const isAfcsCmd = msg.command.type === 'AFCS_TOGGLE_AP' || msg.command.type === 'AFCS_TOGGLE_VNAV';
+        if (!isAfcsCmd || nextState.config.afcsMode === 'msfs_ap_sync') {
+          this.sendToPrimaryWtPlugin({ type: 'WT_EXEC_COMMAND', command: msg.command });
+        }
       }
       this.broadcast({ type: 'STATE_SNAPSHOT', state: nextState });
     }

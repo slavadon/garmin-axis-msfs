@@ -13,17 +13,32 @@ export interface CnsDataBarProps {
   auditScreen?: string | null;
 }
 
-function lookupComStation(khz: number, world?: WorldSnapshot): string | null {
+function lookupComStation(khz: number, world?: WorldSnapshot, ownLat?: number, ownLon?: number): string | null {
   if (khz === 121500) return 'GUARD EMER';
   if (khz === 122800 || khz === 122950) return 'UNICOM';
   const mhz = khz / 1000;
   const airports = world?.navdata?.airports;
   if (airports && airports.length > 0) {
+    const hasPos = typeof ownLat === 'number' && typeof ownLon === 'number' && Number.isFinite(ownLat) && Number.isFinite(ownLon);
+    const cosLat = hasPos ? Math.max(0.2, Math.cos((ownLat * Math.PI) / 180)) : 1;
+    let bestLabel: string | null = null;
+    let bestDistNm = 80; // Only match VHF stations within ~80 NM VHF line-of-sight of ownship
     for (const apt of airports) {
-      if (apt.atisMhz !== null && Math.abs(apt.atisMhz - mhz) < 0.004) return `${apt.ident} ATIS`;
-      if (apt.towerMhz !== null && Math.abs(apt.towerMhz - mhz) < 0.004) return `${apt.ident} TWR`;
-      if (apt.ctafMhz !== null && Math.abs(apt.ctafMhz - mhz) < 0.004) return `${apt.ident} CTAF`;
+      let label: string | null = null;
+      if (apt.atisMhz !== null && Math.abs(apt.atisMhz - mhz) < 0.004) label = `${apt.ident} ATIS`;
+      else if (apt.towerMhz !== null && Math.abs(apt.towerMhz - mhz) < 0.004) label = `${apt.ident} TWR`;
+      else if (apt.ctafMhz !== null && Math.abs(apt.ctafMhz - mhz) < 0.004) label = `${apt.ident} CTAF`;
+      if (!label) continue;
+      if (!hasPos) return label;
+      const dLat = (apt.lat - ownLat) * 60;
+      const dLon = (apt.lon - ownLon) * 60 * cosLat;
+      const distNm = Math.hypot(dLat, dLon);
+      if (distNm < bestDistNm) {
+        bestDistNm = distNm;
+        bestLabel = label;
+      }
     }
+    return bestLabel;
   }
   return null;
 }
@@ -226,8 +241,8 @@ export function CnsDataBar({
               {r.com1Tx && <span style={{ color: '#00ff00', fontWeight: 700 }}>TX</span>}
             </div>
             <div class="axis-freq-big white">{formatComMhz(r.com1ActiveKhz)}</div>
-            {lookupComStation(r.com1ActiveKhz, world) && (
-              <div class="axis-key-station">{lookupComStation(r.com1ActiveKhz, world)}</div>
+            {lookupComStation(r.com1ActiveKhz, world, state.telemetry.latDeg, state.telemetry.lonDeg) && (
+              <div class="axis-key-station">{lookupComStation(r.com1ActiveKhz, world, state.telemetry.latDeg, state.telemetry.lonDeg)}</div>
             )}
           </button>
 
@@ -243,8 +258,8 @@ export function CnsDataBar({
               <span>STANDBY</span>
             </div>
             <div class="axis-freq-big cyan">{formatComMhz(r.com1StandbyKhz)}</div>
-            {lookupComStation(r.com1StandbyKhz, world) && (
-              <div class="axis-key-station">{lookupComStation(r.com1StandbyKhz, world)}</div>
+            {lookupComStation(r.com1StandbyKhz, world, state.telemetry.latDeg, state.telemetry.lonDeg) && (
+              <div class="axis-key-station">{lookupComStation(r.com1StandbyKhz, world, state.telemetry.latDeg, state.telemetry.lonDeg)}</div>
             )}
           </button>
         </div>
@@ -333,7 +348,7 @@ export function CnsDataBar({
               {state.flightPlan.nav.dtkDeg !== null ? `${padDeg(state.flightPlan.nav.dtkDeg)}°` : '---°'}
             </span>
             <span class="axis-databar-sub">
-              {state.flightPlan.nav.activeIdent ?? simTag}
+              {state.flightPlan.nav.activeIdent ?? '----'}
             </span>
           </div>
 
@@ -449,8 +464,8 @@ export function CnsDataBar({
               {r.com2Tx && <span style={{ color: '#00ff00', fontWeight: 700 }}>TX</span>}
             </div>
             <div class="axis-freq-big white">{formatComMhz(r.com2ActiveKhz)}</div>
-            {lookupComStation(r.com2ActiveKhz, world) && (
-              <div class="axis-key-station">{lookupComStation(r.com2ActiveKhz, world)}</div>
+            {lookupComStation(r.com2ActiveKhz, world, state.telemetry.latDeg, state.telemetry.lonDeg) && (
+              <div class="axis-key-station">{lookupComStation(r.com2ActiveKhz, world, state.telemetry.latDeg, state.telemetry.lonDeg)}</div>
             )}
           </button>
 
@@ -466,8 +481,8 @@ export function CnsDataBar({
               <span>STANDBY</span>
             </div>
             <div class="axis-freq-big cyan">{formatComMhz(r.com2StandbyKhz)}</div>
-            {lookupComStation(r.com2StandbyKhz, world) && (
-              <div class="axis-key-station">{lookupComStation(r.com2StandbyKhz, world)}</div>
+            {lookupComStation(r.com2StandbyKhz, world, state.telemetry.latDeg, state.telemetry.lonDeg) && (
+              <div class="axis-key-station">{lookupComStation(r.com2StandbyKhz, world, state.telemetry.latDeg, state.telemetry.lonDeg)}</div>
             )}
           </button>
         </div>

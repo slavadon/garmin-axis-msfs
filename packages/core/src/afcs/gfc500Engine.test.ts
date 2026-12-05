@@ -119,4 +119,71 @@ describe('Gfc500Engine & Gsa28ServoLoop', () => {
     expect(st.verticalActive).toBe('VPTH');
     expect(st.verticalArmed).toBe('ALTS');
   });
+
+  it('tracks magnetic DTK accurately under large magnetic variation (15°E PNW)', () => {
+    const afcs = new Gfc500Engine();
+    const telem = createInitialTelemetry('c172_g1000');
+    telem.onGround = false;
+    telem.iasKt = 100;
+    telem.groundSpeedKt = 105;
+    telem.headingMagDeg = 344;
+    telem.headingTrueDeg = 359; // +15°E magnetic variation (KAWO/KPAE Seattle)
+    telem.trackTrueDeg = 359;   // flying exact 344°M track!
+    const bugs = {
+      selectedHeadingDeg: 344,
+      selectedAltitudeFt: 3000,
+      selectedCourseDeg: 344,
+      selectedIasKt: 90,
+      selectedVsFpm: 0,
+      minimumsFt: null,
+      baroInHg: 29.92,
+      baroStd: false,
+    };
+    const fpl = createEmptyFlightPlan();
+    fpl.nav.activeIdent = 'BOCAT';
+    fpl.nav.dtkDeg = 344;
+    fpl.nav.xtkNm = 0;
+    fpl.nav.cdiDeflection = 0;
+
+    afcs.toggleAp(telem);
+    afcs.selectLateral('GPS', 'GPS', fpl, telem);
+    const st = afcs.update(telem, bugs, 'GPS', fpl, C172);
+    expect(st.lateralActive).toBe('GPS');
+    expect(Math.abs(st.fdBankDeg)).toBeLessThan(1.0);
+  });
+
+  it('prevents IAS mode from climbing away from a lower bug or descending away from a higher bug', () => {
+    const afcs = new Gfc500Engine();
+    const telem = createInitialTelemetry('c172_g1000');
+    telem.onGround = false;
+    telem.indicatedAltFt = 1500;
+    telem.iasKt = 70; // 20 kt slower than bug
+    telem.verticalSpeedFpm = -200;
+    const bugs = {
+      selectedHeadingDeg: 344,
+      selectedAltitudeFt: 3000, // ABOVE current altitude
+      selectedCourseDeg: 344,
+      selectedIasKt: 90,
+      selectedVsFpm: 0,
+      minimumsFt: null,
+      baroInHg: 29.92,
+      baroStd: false,
+    };
+    const fpl = createEmptyFlightPlan();
+    afcs.toggleAp(telem);
+    afcs.selectVertical('IAS', telem, bugs);
+    bugs.selectedIasKt = 90;
+
+    const climbSt = afcs.update(telem, bugs, 'GPS', fpl, C172);
+    expect(climbSt.fdPitchDeg).toBeGreaterThanOrEqual(0.5);
+
+    // Now descending toward lower bug at high speed -> must not pitch up to climb away!
+    telem.indicatedAltFt = 3500;
+    telem.iasKt = 125;
+    telem.verticalSpeedFpm = 300;
+    bugs.selectedAltitudeFt = 2000;
+    bugs.selectedIasKt = 85;
+    const descSt = afcs.update(telem, bugs, 'GPS', fpl, C172);
+    expect(descSt.fdPitchDeg).toBeLessThanOrEqual(0.5);
+  });
 });

@@ -1,5 +1,6 @@
 import {
   open,
+  EventFlag,
   Protocol,
   RawBuffer,
   SimConnectDataType,
@@ -18,6 +19,7 @@ import type { SimAdapter } from './simAdapter.js';
 
 const DATA_DEF_TELEMETRY = 1;
 const DATA_DEF_XPDR_STATE = 2;
+const DATA_DEF_ALT_BUG = 3;
 const DATA_REQ_TELEMETRY = 1;
 
 const EVT_COM1_SWAP = 101;
@@ -146,48 +148,28 @@ export class MsfsSimConnectAdapter implements SimAdapter {
   public sendWriteEvent(event: SimWriteEvent): void {
     if (!this.handle) return;
     const objId = SimConnectConstants.OBJECT_ID_USER;
-    const group = 0;
+    const prio = 1; // SimConnect NotificationPriority.HIGHEST
+    const flags = EventFlag.EVENT_FLAG_GROUPID_IS_PRIORITY;
+    const tx = (evtId: number, data = 0) => {
+      this.handle?.transmitClientEvent(objId, evtId, data, prio, flags);
+    };
 
     try {
       switch (event.type) {
         case 'COM_SWAP':
-          this.handle.transmitClientEvent(
-            objId,
-            event.radio === 1 ? EVT_COM1_SWAP : EVT_COM2_SWAP,
-            0,
-            group,
-            0
-          );
+          tx(event.radio === 1 ? EVT_COM1_SWAP : EVT_COM2_SWAP, 0);
           break;
         case 'COM_SET_STANDBY':
-          this.handle.transmitClientEvent(
-            objId,
-            event.radio === 1 ? EVT_COM1_STBY_HZ : EVT_COM2_STBY_HZ,
-            event.freqKhz * 1000,
-            group,
-            0
-          );
+          tx(event.radio === 1 ? EVT_COM1_STBY_HZ : EVT_COM2_STBY_HZ, event.freqKhz * 1000);
           break;
         case 'NAV_SWAP':
-          this.handle.transmitClientEvent(
-            objId,
-            event.radio === 1 ? EVT_NAV1_SWAP : EVT_NAV2_SWAP,
-            0,
-            group,
-            0
-          );
+          tx(event.radio === 1 ? EVT_NAV1_SWAP : EVT_NAV2_SWAP, 0);
           break;
         case 'NAV_SET_STANDBY':
-          this.handle.transmitClientEvent(
-            objId,
-            event.radio === 1 ? EVT_NAV1_STBY_HZ : EVT_NAV2_STBY_HZ,
-            event.freqKhz * 1000,
-            group,
-            0
-          );
+          tx(event.radio === 1 ? EVT_NAV1_STBY_HZ : EVT_NAV2_STBY_HZ, event.freqKhz * 1000);
           break;
         case 'XPDR_SET_CODE':
-          this.handle.transmitClientEvent(objId, EVT_XPDR_SET, encodeBcd16(event.code), group, 0);
+          tx(EVT_XPDR_SET, encodeBcd16(event.code));
           break;
         case 'XPDR_SET_MODE': {
           const rb = new RawBuffer(8);
@@ -200,92 +182,101 @@ export class MsfsSimConnectAdapter implements SimAdapter {
           break;
         }
         case 'XPDR_IDENT':
-          this.handle.transmitClientEvent(objId, EVT_XPDR_IDENT, 1, group, 0);
+          tx(EVT_XPDR_IDENT, 1);
           break;
         case 'BARO_SET_INHG': {
           // KOHLSMAN_SET expects millibars * 16
           const mb16 = Math.round(event.baroInHg * 33.8638866667 * 16);
-          this.handle.transmitClientEvent(objId, EVT_KOHLSMAN_SET, mb16, group, 0);
+          tx(EVT_KOHLSMAN_SET, mb16);
           break;
         }
         case 'HDG_BUG_SET':
-          this.handle.transmitClientEvent(objId, EVT_HDG_BUG_SET, Math.round(event.headingDeg), group, 0);
+          tx(EVT_HDG_BUG_SET, Math.round(event.headingDeg));
           break;
-        case 'ALT_BUG_SET':
-          this.handle.transmitClientEvent(objId, EVT_ALT_BUG_SET, Math.round(event.altitudeFt), group, 0);
+        case 'ALT_BUG_SET': {
+          // Write AUTOPILOT ALTITUDE LOCK VAR:1 directly so WT G1000 NXi accepts arbitrary jumps
+          // (AP_ALT_VAR_SET_ENGLISH is clamped to ±1000 ft/frame by WT G1000's APAltManager).
+          const target = Math.max(0, Math.min(50000, Math.round(event.altitudeFt)));
+          const rb = new RawBuffer(8);
+          rb.writeFloat64(target);
+          this.handle.setDataOnSimObject(DATA_DEF_ALT_BUG, objId, {
+            buffer: rb,
+            arrayCount: 1,
+            tagged: false,
+          });
           break;
+        }
         case 'VS_BUG_SET': {
           // SimConnect uint32 payload for signed integer VS in FPM
           const rawVs = Math.round(event.vsFpm) >>> 0;
-          this.handle.transmitClientEvent(objId, EVT_AP_VS_SET, rawVs, group, 0);
+          tx(EVT_AP_VS_SET, rawVs);
           break;
         }
         case 'IAS_BUG_SET':
-          this.handle.transmitClientEvent(objId, EVT_AP_IAS_SET, Math.max(40, Math.round(event.iasKt)), group, 0);
+          tx(EVT_AP_IAS_SET, Math.max(40, Math.round(event.iasKt)));
           break;
         case 'CRS_BUG_SET':
-          this.handle.transmitClientEvent(
-            objId,
-            event.radio === 2 ? EVT_VOR2_SET : EVT_VOR1_SET,
-            Math.round(event.courseDeg) % 360,
-            group,
-            0
-          );
+          tx(event.radio === 2 ? EVT_VOR2_SET : EVT_VOR1_SET, Math.round(event.courseDeg) % 360);
           break;
         case 'CDI_GPS_SET': {
           const curGps = this.lastTelemetry.simAp?.gpsDrivesNav1 ?? true;
           if (curGps !== event.gpsActive) {
-            this.handle.transmitClientEvent(objId, EVT_TOGGLE_GPS_DRIVES_NAV1, 0, group, 0);
+            tx(EVT_TOGGLE_GPS_DRIVES_NAV1, 0);
           }
           break;
         }
-        case 'AP_MASTER_SET':
-          this.handle.transmitClientEvent(objId, event.engaged ? EVT_AP_ON : EVT_AP_OFF, 0, group, 0);
+        case 'AP_MASTER_SET': {
+          // WT G1000 NXi / GFC 700 intercepts AP_MASTER (toggle) rather than AUTOPILOT_ON.
+          const curAp = this.lastTelemetry.simAp?.apMaster ?? false;
+          if (curAp !== event.engaged) {
+            tx(EVT_AP_ON, 0);
+          }
+          if (!event.engaged) {
+            tx(EVT_AP_OFF, 0);
+          }
           break;
+        }
         case 'AP_FD_TOGGLE':
-          this.handle.transmitClientEvent(objId, EVT_AP_FD_TOGGLE, 0, group, 0);
+          tx(EVT_AP_FD_TOGGLE, 0);
           break;
         case 'AP_YD_TOGGLE':
-          this.handle.transmitClientEvent(objId, EVT_AP_YD_TOGGLE, 0, group, 0);
+          tx(EVT_AP_YD_TOGGLE, 0);
           break;
         case 'AP_HDG_HOLD':
-          this.handle.transmitClientEvent(objId, EVT_AP_HDG_HOLD, 0, group, 0);
+          tx(EVT_AP_HDG_HOLD, 0);
           break;
         case 'AP_NAV_HOLD':
-          this.handle.transmitClientEvent(objId, EVT_AP_NAV_HOLD, 0, group, 0);
+          tx(EVT_AP_NAV_HOLD, 0);
           break;
         case 'AP_APR_HOLD':
-          this.handle.transmitClientEvent(objId, EVT_AP_APR_HOLD, 0, group, 0);
+          tx(EVT_AP_APR_HOLD, 0);
           break;
         case 'AP_ALT_HOLD':
-          this.handle.transmitClientEvent(objId, EVT_AP_ALT_HOLD, 0, group, 0);
+          tx(EVT_AP_ALT_HOLD, 0);
           break;
         case 'AP_VS_HOLD':
-          this.handle.transmitClientEvent(objId, EVT_AP_VS_HOLD, 0, group, 0);
+          tx(EVT_AP_VS_HOLD, 0);
           break;
         case 'AP_FLC_HOLD':
-          this.handle.transmitClientEvent(objId, EVT_AP_FLC_HOLD, 0, group, 0);
+          tx(EVT_AP_FLC_HOLD, 0);
           break;
         case 'AP_WING_LEVELER':
-          this.handle.transmitClientEvent(objId, EVT_AP_WING_LEVELER, 0, group, 0);
+          tx(EVT_AP_WING_LEVELER, 0);
           break;
         case 'AP_TOGA':
-          this.handle.transmitClientEvent(objId, EVT_AP_TOGA, 0, group, 0);
+          tx(EVT_AP_TOGA, 0);
           break;
         case 'AP_PITCH_STEP':
-          this.handle.transmitClientEvent(
-            objId,
-            event.delta >= 0 ? EVT_AP_PITCH_UP : EVT_AP_PITCH_DN,
-            0,
-            group,
-            0
-          );
+          tx(event.delta >= 0 ? EVT_AP_PITCH_UP : EVT_AP_PITCH_DN, 0);
           break;
         case 'SERVO_SET': {
-          const ail = Math.max(-16383, Math.min(16383, Math.round(event.aileronCmd * 16383)));
-          const elv = Math.max(-16383, Math.min(16383, Math.round(event.elevatorCmd * 16383)));
-          this.handle.transmitClientEvent(objId, EVT_AILERON_SET, ail, group, 0);
-          this.handle.transmitClientEvent(objId, EVT_ELEVATOR_SET, elv, group, 0);
+          // MSFS AILERON_SET (+ = left roll) and ELEVATOR_SET (+ = nose down) are inverted vs
+          // Gsa28ServoLoop (+aileronCmd = right roll, +elevatorCmd = nose up).
+          // SimConnect transmitClientEvent expects uint32 two's complement for negative values.
+          const ail = Math.max(-16383, Math.min(16383, Math.round(-event.aileronCmd * 16383))) >>> 0;
+          const elv = Math.max(-16383, Math.min(16383, Math.round(-event.elevatorCmd * 16383))) >>> 0;
+          tx(EVT_AILERON_SET, ail);
+          tx(EVT_ELEVATOR_SET, elv);
           break;
         }
         default:
@@ -307,6 +298,10 @@ export class MsfsSimConnectAdapter implements SimAdapter {
       this.handle = handle;
       console.log('[SimConnect] Connected to MSFS 2020/2024');
       this.setupDefinitions(handle);
+
+      handle.on('exception', (ex) => {
+        console.warn(`[SimConnect Exception] id=${ex.exception} sendId=${ex.sendId} idx=${ex.index}`);
+      });
 
       handle.on('close', () => {
         console.log('[SimConnect] Disconnected from MSFS — retrying...');
@@ -395,7 +390,7 @@ export class MsfsSimConnectAdapter implements SimAdapter {
         const fdActive = d.readFloat64() > 0.5;
         const ydActive = d.readFloat64() > 0.5;
         const fdPitchDeg = -d.readFloat64(); // MSFS pitch is negative nose-up
-        const fdBankDeg = -d.readFloat64(); // MSFS bank is negative right-wing-down
+        const fdBankDeg = d.readFloat64(); // MSFS AUTOPILOT FLIGHT DIRECTOR BANK is positive right-wing-down!
         const hdgLock = d.readFloat64() > 0.5;
         const navLock = d.readFloat64() > 0.5;
         const aprLock = d.readFloat64() > 0.5;
@@ -605,6 +600,7 @@ export class MsfsSimConnectAdapter implements SimAdapter {
       handle.addToDataDefinition(DATA_DEF_TELEMETRY, datum, units, SimConnectDataType.FLOAT64);
     }
     handle.addToDataDefinition(DATA_DEF_XPDR_STATE, 'TRANSPONDER STATE:1', 'enum', SimConnectDataType.FLOAT64);
+    handle.addToDataDefinition(DATA_DEF_ALT_BUG, 'AUTOPILOT ALTITUDE LOCK VAR:1', 'feet', SimConnectDataType.FLOAT64);
 
     handle.mapClientEventToSimEvent(EVT_COM1_SWAP, 'COM_STBY_RADIO_SWAP');
     handle.mapClientEventToSimEvent(EVT_COM2_SWAP, 'COM2_RADIO_SWAP');
@@ -619,7 +615,7 @@ export class MsfsSimConnectAdapter implements SimAdapter {
     handle.mapClientEventToSimEvent(EVT_KOHLSMAN_SET, 'KOHLSMAN_SET');
     handle.mapClientEventToSimEvent(EVT_HDG_BUG_SET, 'HEADING_BUG_SET');
     handle.mapClientEventToSimEvent(EVT_ALT_BUG_SET, 'AP_ALT_VAR_SET_ENGLISH');
-    handle.mapClientEventToSimEvent(EVT_AP_ON, 'AUTOPILOT_ON');
+    handle.mapClientEventToSimEvent(EVT_AP_ON, 'AP_MASTER');
     handle.mapClientEventToSimEvent(EVT_AP_OFF, 'AUTOPILOT_OFF');
     handle.mapClientEventToSimEvent(EVT_AILERON_SET, 'AILERON_SET');
     handle.mapClientEventToSimEvent(EVT_ELEVATOR_SET, 'ELEVATOR_SET');

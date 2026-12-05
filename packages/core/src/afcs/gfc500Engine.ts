@@ -290,11 +290,18 @@ export class Gfc500Engine {
       this.state.verticalArmed = 'ALTS';
     }
 
-    // APR GP capture on final LPV leg
+    // APR GP capture on final LPV / LNAV+V / LNAV/VNAV leg (Guide §6: Glidepath Mode)
+    const activeWp =
+      flightPlan.activeLegIndex >= 0 && flightPlan.activeLegIndex < flightPlan.waypoints.length
+        ? flightPlan.waypoints[flightPlan.activeLegIndex]
+        : null;
+    const isFinalApproachLeg =
+      nav.cdiPhase === 'LPV' ||
+      (nav.cdiPhase === 'LNAV' && (activeWp?.legRole === 'MAP' || activeWp?.legRole === 'FAF'));
     if (
       this.state.apprArmed &&
       this.state.verticalActive !== 'GP' &&
-      nav.cdiPhase === 'LPV' &&
+      isFinalApproachLeg &&
       nav.vdiDeflection !== null &&
       Math.abs(nav.vdiDeflection) < 0.3
     ) {
@@ -304,6 +311,9 @@ export class Gfc500Engine {
 
     // 4. Lateral Flight Director Bank Command (deg, + right wing down)
     let cmdBankDeg = 0;
+    // Convert true ground track to magnetic track using local magnetic variation (Guide §5: DTK is Magnetic!)
+    const magVarDeg = telemetry.headingTrueDeg - telemetry.headingMagDeg;
+    const trackMagDeg = ((telemetry.trackTrueDeg - magVarDeg) % 360 + 360) % 360;
     switch (this.state.lateralActive) {
       case 'HDG': {
         const err = signedAngleDiffDeg(bugs.selectedHeadingDeg, telemetry.headingMagDeg);
@@ -311,7 +321,7 @@ export class Gfc500Engine {
         break;
       }
       case 'TRK': {
-        const err = signedAngleDiffDeg(bugs.selectedHeadingDeg, telemetry.trackTrueDeg);
+        const err = signedAngleDiffDeg(bugs.selectedHeadingDeg, trackMagDeg);
         cmdBankDeg = clamp(err * 1.15, -25, 25);
         break;
       }
@@ -323,7 +333,7 @@ export class Gfc500Engine {
           // Positive XTK = aircraft is RIGHT of course -> turn LEFT (smaller heading)
           const interceptDeg = clamp(-nav.xtkNm * 35, -45, 45);
           const targetTrack = nav.dtkDeg + interceptDeg;
-          const curTrack = telemetry.groundSpeedKt > 20 ? telemetry.trackTrueDeg : telemetry.headingMagDeg;
+          const curTrack = telemetry.groundSpeedKt > 20 ? trackMagDeg : telemetry.headingMagDeg;
           const err = signedAngleDiffDeg(targetTrack, curTrack);
           cmdBankDeg = clamp(err * 1.1, -25, 25);
         }
@@ -362,9 +372,18 @@ export class Gfc500Engine {
         break;
       }
       case 'IAS': {
-        // Pitch-for-airspeed (FLC): if faster than target IAS, pitch UP; if slower, pitch DOWN
+        // Pitch-for-airspeed (FLC): if faster than target IAS, pitch UP; if slower, pitch DOWN.
+        // Per Garmin AXIS Pilot's Guide (Indicated Airspeed Mode): IAS will NOT climb away from a
+        // lower selected altitude or descend away from a higher selected altitude.
         const iasErr = telemetry.iasKt - bugs.selectedIasKt;
         cmdPitchDeg = clamp(2.5 + iasErr * 0.38, -8, 13);
+        if (altErrToBugFt > 50) {
+          // Target altitude is ABOVE -> prevent descending away from bug
+          cmdPitchDeg = Math.max(cmdPitchDeg, telemetry.verticalSpeedFpm < 0 ? 2.0 : 0.5);
+        } else if (altErrToBugFt < -50) {
+          // Target altitude is BELOW -> prevent climbing away from bug
+          cmdPitchDeg = Math.min(cmdPitchDeg, telemetry.verticalSpeedFpm > 0 ? 0.5 : 2.0);
+        }
         refLabel = `${Math.round(bugs.selectedIasKt)}KT`;
         break;
       }

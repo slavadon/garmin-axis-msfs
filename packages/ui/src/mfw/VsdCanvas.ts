@@ -393,12 +393,33 @@ export function renderVsdCanvas(
   }
 
   // Active Flight Plan Waypoint Vertical Stems, Constraints & VNAV Path
+  // Compute remaining distance dynamically from ownship (fpl.nav.disNm + subsequent leg distances)
+  // so VSD works identically for both local FlightPlanEngine and WT G1000 NXi (where cumDistNm starts at origin).
   if (fpl && fpl.waypoints.length > 0 && fpl.activeLegIndex >= 0) {
     let prevPt: { x: number; y: number } | null = null;
+    let runningDistNm = 0;
     for (let i = fpl.activeLegIndex; i < fpl.waypoints.length; i++) {
       const wp = fpl.waypoints[i];
-      if (wp.cumDistNm === null || wp.cumDistNm > totalDistNm) continue;
-      const wx = xOfDist(wp.cumDistNm);
+      if (i === fpl.activeLegIndex) {
+        if (fpl.nav.disNm !== null && Number.isFinite(fpl.nav.disNm)) {
+          runningDistNm = Math.max(0, fpl.nav.disNm);
+        } else {
+          const cosLat = Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+          runningDistNm = Math.hypot((wp.lat - t.latDeg) * 60, (wp.lon - t.lonDeg) * 60 * cosLat);
+        }
+      } else {
+        const prevWp = fpl.waypoints[i - 1];
+        const segLen =
+          wp.legDistNm !== null && Number.isFinite(wp.legDistNm) && wp.legDistNm >= 0
+            ? wp.legDistNm
+            : Math.hypot(
+                (wp.lat - prevWp.lat) * 60,
+                (wp.lon - prevWp.lon) * 60 * Math.max(0.2, Math.cos((prevWp.lat * Math.PI) / 180))
+              );
+        runningDistNm += segLen;
+      }
+      if (runningDistNm > totalDistNm) break;
+      const wx = xOfDist(runningDistNm);
       const isAct = i === fpl.activeLegIndex;
 
       // Vertical dashed waypoint column
@@ -410,6 +431,13 @@ export function renderVsdCanvas(
       ctx.moveTo(wx, padT);
       ctx.lineTo(wx, padT + plotH);
       ctx.stroke();
+      ctx.setLineDash([]);
+      // Waypoint ident label along top of VSD stem
+      ctx.fillStyle = isAct ? '#f265ff' : '#d6deea';
+      ctx.font = `700 8.5px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(wp.ident, wx, padT + 2);
       ctx.restore();
 
       // VSD Runway Symbol on Terrain Baseline for Airport Waypoints (Pilot's Guide: VSD Runway Symbols!)

@@ -122,6 +122,7 @@ export class AxisEngine {
   private lastTelemetryMs: number | null = null;
   private latestWtFma: WtG1000FmaPayload | null = null;
   private lastBugWriteMs = 0;
+  private capturedAltHoldFt: number | null = null;
 
   constructor(options: AxisEngineOptions = {}) {
     const config = options.config ?? createDefaultConfig('single_116nc', 'c172_g1000');
@@ -220,9 +221,46 @@ export class AxisEngine {
       this.state.wtSync.lastSyncMs = Date.now();
     }
     if (this.state.wtSync?.active) {
-      this.state.flightPlan = flightPlan;
-      if (this.state.cdiSource === 'GPS' && !flightPlan.obsActive && flightPlan.nav.dtkDeg !== null) {
-        this.state.bugs.selectedCourseDeg = wrapHeading(flightPlan.nav.dtkDeg);
+      // Sanitize WT G1000 NXi flight-plan edge cases:
+      // 1) Sentinel vertical deviation (e.g. 2^53 / MAX_SAFE_INTEGER when VNAV inactive)
+      const nav = { ...flightPlan.nav };
+      if (nav.vertDevFt !== null && (!Number.isFinite(nav.vertDevFt) || Math.abs(nav.vertDevFt) > 50000)) {
+        nav.vertDevFt = null;
+        nav.vdiDeflection = null;
+      }
+      // 2) Suppress spurious TOD 0.0NM on the ground or with zero VSR & no vertical deviation
+      if (
+        this.state.telemetry.onGround ||
+        (nav.todDistNm !== null && nav.todDistNm <= 0 && nav.vertDevFt === null && !nav.vsrFpm)
+      ) {
+        nav.todDistNm = null;
+      }
+      // 3) Empty flight plan must not show a phantom 360° DTK or activeIdent
+      if (flightPlan.waypoints.length === 0 || flightPlan.activeLegIndex < 0) {
+        nav.dtkDeg = null;
+        nav.activeIdent = null;
+      }
+      // 4) Only treat a HOLD as active if the CURRENT active leg is the hold (not an inactive missed-approach HOLD at the tail!)
+      const activeWp =
+        flightPlan.activeLegIndex >= 0 && flightPlan.activeLegIndex < flightPlan.waypoints.length
+          ? flightPlan.waypoints[flightPlan.activeLegIndex]
+          : null;
+      const sanitizedHold =
+        flightPlan.hold &&
+        activeWp &&
+        (activeWp.uid === flightPlan.hold.waypointUid ||
+          activeWp.ident.toUpperCase() === 'HOLD' ||
+          activeWp.legRole === 'MAHP')
+          ? flightPlan.hold
+          : null;
+
+      this.state.flightPlan = {
+        ...flightPlan,
+        hold: sanitizedHold,
+        nav,
+      };
+      if (this.state.cdiSource === 'GPS' && !flightPlan.obsActive && nav.dtkDeg !== null) {
+        this.state.bugs.selectedCourseDeg = wrapHeading(nav.dtkDeg);
       }
       this.bumpSeq();
     }
@@ -277,21 +315,43 @@ export class AxisEngine {
     const iasKt = ap ? Math.round(ap.selectedIasKt) : this.state.bugs.selectedIasKt;
     const altFt = ap ? Math.round(ap.selectedAltFt / 100) * 100 : this.state.bugs.selectedAltitudeFt;
 
+    // Latch actual holding altitude when entering ALT/ALTV so dialing a new preselector (e.g. 2000FT before TOD)
+    // does NOT overwrite the green active ALT hold reference on the scoreboard (Garmin AXIS Guide 190-03123).
+    if (verticalActive === 'ALT' || verticalActive === 'ALTV') {
+      if (this.capturedAltHoldFt === null && telemetry.simConnected) {
+        this.capturedAltHoldFt =
+          Math.abs(telemetry.indicatedAltFt - altFt) <= 65
+            ? altFt
+            : Math.round(telemetry.indicatedAltFt / 10) * 10;
+      }
+    } else {
+      this.capturedAltHoldFt = null;
+    }
+
     let verticalRefLabel: string | null = wt?.verticalRefLabel ?? null;
     if (!verticalRefLabel) {
       if (verticalActive === 'VS') {
         verticalRefLabel = `${vsFpm >= 0 ? '↑' : '↓'}${Math.abs(vsFpm)}FPM`;
       } else if (verticalActive === 'IAS' || verticalActive === 'FLC') {
         verticalRefLabel = `${iasKt}KT`;
-      } else if (verticalActive === 'ALT' || verticalActive === 'ALTS' || verticalActive === 'ALTV') {
+      } else if (verticalActive === 'ALT' || verticalActive === 'ALTV') {
+        verticalRefLabel = `${this.capturedAltHoldFt ?? altFt}FT`;
+      } else if (verticalActive === 'ALTS') {
         verticalRefLabel = `${altFt}FT`;
       }
     }
 
+    const isGlideActive = verticalActive === 'GP' || verticalActive === 'GS';
     const vertArmedParts: string[] = [];
-    if (wt?.verticalArmed) vertArmedParts.push(wt.verticalArmed);
-    else if (fdActive && verticalActive !== 'ALT' && verticalActive !== 'ALTS') vertArmedParts.push('ALTS');
-    if (wt?.verticalApproachArmed && !vertArmedParts.includes(wt.verticalApproachArmed)) {
+    if (wt?.verticalArmed) {
+      // Per Garmin AXIS Pilot's Guide: GP/GS ignores Selected Altitude, so suppress armed ALTS under active GP/GS
+      if (!(isGlideActive && wt.verticalArmed === 'ALTS')) {
+        vertArmedParts.push(wt.verticalArmed);
+      }
+    } else if (fdActive && verticalActive !== 'ALT' && verticalActive !== 'ALTS' && !isGlideActive) {
+      vertArmedParts.push('ALTS');
+    }
+    if (wt?.verticalApproachArmed && !isGlideActive && !vertArmedParts.includes(wt.verticalApproachArmed)) {
       vertArmedParts.push(wt.verticalApproachArmed);
     }
 
@@ -736,7 +796,11 @@ export class AxisEngine {
 
       case 'AFCS_TOGGLE_AP': {
         if (this.state.config.afcsMode === 'msfs_ap_sync') {
-          this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: !this.state.afcs.apEngaged });
+          // When WT G1000 NXi plugin is synced, @axis/bridge forwards AFCS_TOGGLE_AP via Coherent GT
+          // SimVar.SetSimVarValue('K:AP_MASTER', 'Number', 0) — identical to the cockpit AP bezel button.
+          if (!this.state.wtSync?.active) {
+            this.emitSimWrite({ type: 'AP_MASTER_SET', engaged: !this.state.afcs.apEngaged });
+          }
         } else {
           this.state.afcs = this.afcs.toggleAp(this.state.telemetry);
           this.state.afcs = this.afcs.update(

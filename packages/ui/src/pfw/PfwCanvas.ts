@@ -7,7 +7,19 @@ const FONT = '"Bahnschrift SemiCondensed", "Arial Narrow", "Roboto Condensed", A
 
 // Smoothed per-display airspeed acceleration (kt/s) for 6-second Garmin magenta trend vector
 const iasTrendState = new Map<string, { lastIas: number; lastMs: number; rateKtPerSec: number }>();
-const altCaptureState = new Map<DisplayId, { targetFt: number; captured: boolean }>();
+const altCaptureState = new Map<
+  DisplayId,
+  {
+    targetFt: number;
+    captured: boolean;
+    approachStartMs: number | null;
+    captureStartMs: number | null;
+    devStartMs: number | null;
+  }
+>();
+// Garmin AXIS Guide 190-03123: Minimums alerting inhibited on ground and until climbing >= MIN + 150 ft;
+// resets if climbing back through MIN + 50 ft after reaching minimums.
+const minimumsAlertState = new Map<DisplayId, { targetFt: number; armed: boolean; triggered: boolean }>();
 const gMeterPeaks = { minG: 1.0, maxG: 1.0 };
 
 export function resetGMeterPeaks(): void {
@@ -269,12 +281,28 @@ export function renderPfwCanvas(
   if (svtEnabled && world && !isUnusualAttitude) {
     const activeWpt =
       state.flightPlan.activeLegIndex >= 0 ? state.flightPlan.waypoints[state.flightPlan.activeLegIndex] : null;
+    let pathwayTargetAltFt = activeWpt?.altitudeConstraintFt ?? bugs.selectedAltitudeFt;
+    if (
+      activeWpt &&
+      (activeWpt.legRole === 'MAP' || state.afcs.verticalActive === 'GP' || state.afcs.verticalActive === 'GS')
+    ) {
+      // On final approach (MAP / GP / GS), anchor 3D HITS tunnel to runway threshold elevation (+50 ft TCH)
+      // instead of missed-approach selectedAltitudeFt!
+      const nearestApt = world.navdata?.airports?.find(
+        (a) => Math.hypot((a.lat - activeWpt.lat) * 60, (a.lon - activeWpt.lon) * 60) < 3.0
+      );
+      const rwyElevFt =
+        activeWpt.elevFt && activeWpt.elevFt > 0
+          ? activeWpt.elevFt
+          : nearestApt?.elevFt ?? Math.max(0, t.indicatedAltFt - t.radarAltFt);
+      pathwayTargetAltFt = rwyElevFt + 50;
+    }
     const pathwayTarget =
       displayPrefs?.svtPathways !== false && activeWpt && state.flightPlan.nav.dtkDeg !== null
         ? {
             targetLat: activeWpt.lat,
             targetLon: activeWpt.lon,
-            targetAltFt: activeWpt.altitudeConstraintFt ?? bugs.selectedAltitudeFt,
+            targetAltFt: pathwayTargetAltFt,
             courseTrueDeg: state.flightPlan.nav.dtkDeg + (t.headingTrueDeg - t.headingMagDeg),
           }
         : null;
@@ -870,34 +898,37 @@ export function renderPfwCanvas(
   const displayIas = Math.max(20, t.iasKt); // Real Garmin AXIS parks airspeed tape at 20 KT below 20 KT!
   const pxPerKt = tapeH / 59; // ~4.78px/kt exact 0px-delta match to Trainer 30/40/50 KT spacing!
 
-  // Selected IAS rounded header (borderless satin dark pill)
+  // Selected IAS rounded header — per Garmin AXIS Pilot's Guide (190-03123), only display when IAS/FLC mode is active!
+  const showSelectedIas = state.afcs.verticalActive === 'IAS';
   ctx.save();
-  drawRoundedRect(ctx, marginX, tapeTop, tapeW, headerH, 6);
-  ctx.fillStyle = 'rgba(0, 10, 26, 0.78)';
-  ctx.fill();
+  if (showSelectedIas) {
+    drawRoundedRect(ctx, marginX, tapeTop, tapeW, headerH, 6);
+    ctx.fillStyle = 'rgba(0, 10, 26, 0.78)';
+    ctx.fill();
 
-  ctx.fillStyle = '#00ffff';
-  ctx.font = `500 20px ${FONT}`;
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`${Math.round(bugs.selectedIasKt)}`, marginX + tapeW - 30, tapeTop + headerH * 0.5 + 1);
-  ctx.font = `500 13px ${FONT}`;
-  ctx.fillText('KT', marginX + tapeW - 13, tapeTop + headerH * 0.5 + 2);
+    ctx.fillStyle = '#00ffff';
+    ctx.font = `500 20px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${Math.round(bugs.selectedIasKt)}`, marginX + tapeW - 30, tapeTop + headerH * 0.5 + 1);
+    ctx.font = `500 13px ${FONT}`;
+    ctx.fillText('KT', marginX + tapeW - 13, tapeTop + headerH * 0.5 + 2);
 
-  // Cyan IAS bug icon on top-right of header
-  const bugIconX = marginX + tapeW - 10;
-  const bugIconY = tapeTop + headerH * 0.5;
-  ctx.fillStyle = '#00ffff';
-  ctx.beginPath();
-  ctx.moveTo(bugIconX, bugIconY - 8);
-  ctx.lineTo(bugIconX + 7, bugIconY - 8);
-  ctx.lineTo(bugIconX + 7, bugIconY + 8);
-  ctx.lineTo(bugIconX, bugIconY + 8);
-  ctx.lineTo(bugIconX, bugIconY + 3.5);
-  ctx.lineTo(bugIconX + 3.5, bugIconY);
-  ctx.lineTo(bugIconX, bugIconY - 3.5);
-  ctx.closePath();
-  ctx.fill();
+    // Cyan IAS bug icon on top-right of header
+    const bugIconX = marginX + tapeW - 10;
+    const bugIconY = tapeTop + headerH * 0.5;
+    ctx.fillStyle = '#00ffff';
+    ctx.beginPath();
+    ctx.moveTo(bugIconX, bugIconY - 8);
+    ctx.lineTo(bugIconX + 7, bugIconY - 8);
+    ctx.lineTo(bugIconX + 7, bugIconY + 8);
+    ctx.lineTo(bugIconX, bugIconY + 8);
+    ctx.lineTo(bugIconX, bugIconY + 3.5);
+    ctx.lineTo(bugIconX + 3.5, bugIconY);
+    ctx.lineTo(bugIconX, bugIconY - 3.5);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // Borderless dark glass airspeed tape body (matches Trainer's soft glass tint!)
   ctx.fillStyle = 'rgba(0, 8, 22, 0.50)';
@@ -979,25 +1010,27 @@ export function renderPfwCanvas(
     ctx.fillRect(marginX + tapeW - 4, trendPx < 0 ? tapeMidY + trendPx : tapeMidY, 4, Math.abs(trendPx));
   }
 
-  // Cyan Selected IAS bug on tape edge
-  const iasBugY = Math.max(
-    iasBodyY + 6,
-    Math.min(iasBodyY + tapeH - 6, tapeMidY - (bugs.selectedIasKt - displayIas) * pxPerKt)
-  );
-  ctx.fillStyle = '#00ffff';
-  ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(marginX + tapeW - 7, iasBugY - 8);
-  ctx.lineTo(marginX + tapeW, iasBugY - 8);
-  ctx.lineTo(marginX + tapeW, iasBugY + 8);
-  ctx.lineTo(marginX + tapeW - 7, iasBugY + 8);
-  ctx.lineTo(marginX + tapeW - 7, iasBugY + 3);
-  ctx.lineTo(marginX + tapeW - 3, iasBugY);
-  ctx.lineTo(marginX + tapeW - 7, iasBugY - 3);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // Cyan Selected IAS bug on tape edge (only when IAS mode is active)
+  if (showSelectedIas) {
+    const iasBugY = Math.max(
+      iasBodyY + 6,
+      Math.min(iasBodyY + tapeH - 6, tapeMidY - (bugs.selectedIasKt - displayIas) * pxPerKt)
+    );
+    ctx.fillStyle = '#00ffff';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(marginX + tapeW - 7, iasBugY - 8);
+    ctx.lineTo(marginX + tapeW, iasBugY - 8);
+    ctx.lineTo(marginX + tapeW, iasBugY + 8);
+    ctx.lineTo(marginX + tapeW - 7, iasBugY + 8);
+    ctx.lineTo(marginX + tapeW - 7, iasBugY + 3);
+    ctx.lineTo(marginX + tapeW - 3, iasBugY);
+    ctx.lineTo(marginX + tapeW - 7, iasBugY - 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // V-speed cyan pills (G, Y, X)
   const vSpeedBugs: Array<[string, number]> = [
@@ -1298,20 +1331,44 @@ export function renderPfwCanvas(
   const aglFt = Math.max(0, t.radarAltFt);
 
   ctx.save();
-  // Authentic Garmin AXIS Altitude Alerter (1000-to-go cyan fill -> ±200ft capture -> >200ft amber deviation!)
+  // Authentic Garmin AXIS Altitude Alerter (Guide 190-03123):
+  // 1000-to-go cyan fill (5s) -> ±200ft capture outline (5s) -> >200ft amber deviation (5s); inhibited during GP/GS!
   let altAlertState: 'NORMAL' | 'APPROACH' | 'CAPTURED' | 'DEVIATION' = 'NORMAL';
-  if (!t.onGround) {
+  const isGlideMode = state.afcs.verticalActive === 'GP' || state.afcs.verticalActive === 'GS';
+  if (!t.onGround && !isGlideMode) {
+    const nowMs = state.serverTimeMs || Date.now();
     const selRounded = Math.round(bugs.selectedAltitudeFt);
     const prevCap = altCaptureState.get(displayId);
-    const cap = prevCap && Math.abs(prevCap.targetFt - selRounded) < 50 ? prevCap : { targetFt: selRounded, captured: false };
+    const cap =
+      prevCap && Math.abs(prevCap.targetFt - selRounded) < 50
+        ? prevCap
+        : {
+            targetFt: selRounded,
+            captured: false,
+            approachStartMs: null,
+            captureStartMs: null,
+            devStartMs: null,
+          };
     const altErr = Math.abs(t.indicatedAltFt - selRounded);
     if (altErr <= 200) {
-      cap.captured = true;
-      altAlertState = 'CAPTURED';
+      if (!cap.captured) {
+        cap.captured = true;
+        cap.captureStartMs = nowMs;
+      }
+      cap.devStartMs = null;
+      if (cap.captureStartMs !== null && nowMs - cap.captureStartMs <= 5000) {
+        altAlertState = 'CAPTURED';
+      }
     } else if (cap.captured && altErr > 200) {
-      altAlertState = 'DEVIATION';
+      if (cap.devStartMs === null) cap.devStartMs = nowMs;
+      if (nowMs - cap.devStartMs <= 5000) {
+        altAlertState = 'DEVIATION';
+      }
     } else if (!cap.captured && altErr <= 1000) {
-      altAlertState = 'APPROACH';
+      if (cap.approachStartMs === null) cap.approachStartMs = nowMs;
+      if (nowMs - cap.approachStartMs <= 5000) {
+        altAlertState = 'APPROACH';
+      }
     }
     altCaptureState.set(displayId, cap);
   }
@@ -1359,13 +1416,19 @@ export function renderPfwCanvas(
   ctx.fillStyle = 'rgba(0, 8, 22, 0.50)';
   ctx.fillRect(altX, altBodyY, altW, tapeH);
 
-  // VNAV / Glideslope Vertical Deviation Indicator (VDI) — only when active VNAV constraint or ILS GS!
+  // VNAV / Glideslope Vertical Deviation Indicator (VDI) — active VNAV constraint, LPV/GP glidepath, or ILS GS!
   const fplNav = state.flightPlan.nav;
+  const isGpActiveOrArmed =
+    fplNav.cdiPhase === 'LPV' ||
+    state.afcs.verticalActive === 'GP' ||
+    state.afcs.verticalArmed === 'GP';
   const hasValidVdi =
-    (fplNav.nextConstraintAltFt !== null &&
-      fplNav.vdiDeflection !== null &&
+    (fplNav.vdiDeflection !== null &&
       Number.isFinite(fplNav.vdiDeflection) &&
-      Math.abs(fplNav.vdiDeflection) <= 2.0) ||
+      Math.abs(fplNav.vdiDeflection) <= 2.0 &&
+      (fplNav.nextConstraintAltFt !== null ||
+        isGpActiveOrArmed ||
+        state.afcs.verticalActive === 'VPTH')) ||
     (state.cdiSource === 'LOC1' && t.radios.nav1HasGs);
   if (hasValidVdi) {
     const vdiW = 15;
@@ -1384,7 +1447,7 @@ export function renderPfwCanvas(
     ctx.font = `700 11px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(isGs ? 'G' : fplNav.cdiPhase === 'LPV' ? 'G' : 'V', vdiX + vdiW * 0.5, vdiTop - 9);
+    ctx.fillText(isGs || isGpActiveOrArmed ? 'G' : 'V', vdiX + vdiW * 0.5, vdiTop - 9);
 
     // 4 hollow white dots
     for (const step of [-2, -1, 1, 2]) {
@@ -1734,16 +1797,38 @@ export function renderPfwCanvas(
     ctx.fillText(String(aglDisplay), altX + altW - 5, baroY + 68);
   }
 
-  // Baro Minimums Bug & Readout Pill (Cyan above minimums, Amber when at/below!)
+  // Baro Minimums Bug & 3-Stage Alerting Pill (Garmin AXIS Pilot's Guide 190-03123):
+  // Inhibited on ground AND until climbing >= MIN + 150 ft; resets if climbing back > MIN + 50 ft after trigger.
   let nextAltFooterY = baroY + 36 + daltBoxH + 4;
   if (bugs.minimumsFt !== null) {
-    const belowMin = !t.onGround && t.indicatedAltFt <= bugs.minimumsFt;
-    const minCol = belowMin ? '#ffbe00' : '#00ffff';
+    const prevMin = minimumsAlertState.get(displayId);
+    const ms =
+      prevMin && prevMin.targetFt === bugs.minimumsFt
+        ? prevMin
+        : { targetFt: bugs.minimumsFt, armed: false, triggered: false };
+    if (t.onGround) {
+      ms.armed = false;
+      ms.triggered = false;
+    } else {
+      if (!ms.armed && t.indicatedAltFt >= bugs.minimumsFt + 150) {
+        ms.armed = true;
+      }
+      if (ms.armed && t.indicatedAltFt <= bugs.minimumsFt) {
+        ms.triggered = true;
+      } else if (ms.triggered && t.indicatedAltFt > bugs.minimumsFt + 50) {
+        ms.triggered = false;
+      }
+    }
+    minimumsAlertState.set(displayId, ms);
+
+    const belowMin = ms.armed && t.indicatedAltFt <= bugs.minimumsFt;
+    const approachingMin = ms.armed && !belowMin && t.indicatedAltFt <= bugs.minimumsFt + 100;
+    const minCol = belowMin ? '#ffbe00' : approachingMin ? '#ffffff' : '#00ffff';
     const minY = tapeMidY - (bugs.minimumsFt - t.indicatedAltFt) * pxPerFt;
     if (minY >= altBodyY + 4 && minY <= altBodyY + tapeH - 4) {
       ctx.save();
       ctx.strokeStyle = minCol;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = belowMin ? 2.6 : 2.2;
       ctx.beginPath();
       ctx.moveTo(altX + 12, minY - 6);
       ctx.lineTo(altX + 3, minY);
@@ -1752,8 +1837,13 @@ export function renderPfwCanvas(
       ctx.restore();
     }
 
-    ctx.fillStyle = 'rgba(0,0,0,0.78)';
+    ctx.fillStyle = belowMin ? 'rgba(60, 42, 0, 0.92)' : 'rgba(0,0,0,0.78)';
     ctx.fillRect(altX, nextAltFooterY, altW, 18);
+    if (belowMin || approachingMin) {
+      ctx.strokeStyle = minCol;
+      ctx.lineWidth = belowMin ? 1.6 : 1.0;
+      ctx.strokeRect(altX + 0.5, nextAltFooterY + 0.5, altW - 1, 17);
+    }
     ctx.fillStyle = minCol;
     ctx.font = `700 10px ${FONT}`;
     ctx.textAlign = 'left';
@@ -1839,26 +1929,27 @@ export function renderPfwCanvas(
   } else {
     const fpmDisp = Math.round(Math.abs(t.verticalSpeedFpm) / 50) * 50;
     const flagText = String(fpmDisp);
-    const flagW = flagText.length >= 4 ? 36 : 31;
-    const flagRight = Math.min(width - 2, vsiX + vsiW + 1);
-    const flagLeft = flagRight - flagW;
+    // Keep VSI numeric readout flag strictly inside the VSI column so it NEVER overlaps the altimeter rolling drum!
+    const flagRight = Math.min(width - 2, vsiX + vsiW + 2);
+    const tipX = vsiX + 1;
+    const flagLeft = vsiX + 5;
     ctx.fillStyle = '#000000';
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(flagLeft - 7, vsY);
-    ctx.lineTo(flagLeft, vsY - 10);
-    ctx.lineTo(flagRight, vsY - 10);
-    ctx.lineTo(flagRight, vsY + 10);
-    ctx.lineTo(flagLeft, vsY + 10);
+    ctx.moveTo(tipX, vsY);
+    ctx.lineTo(flagLeft, vsY - 9);
+    ctx.lineTo(flagRight, vsY - 9);
+    ctx.lineTo(flagRight, vsY + 9);
+    ctx.lineTo(flagLeft, vsY + 9);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = `600 12px ${FONT}`;
+    ctx.font = `600 ${flagText.length >= 4 ? 10 : 11}px ${FONT}`;
     ctx.textAlign = 'right';
-    ctx.fillText(flagText, flagRight - 3, vsY + 0.5);
+    ctx.fillText(flagText, flagRight - 2, vsY + 0.5);
   }
   ctx.restore();
   ctx.restore();
@@ -2423,7 +2514,11 @@ export function renderPfwCanvas(
     ? 'FMS   OBS'
     : state.flightPlan.suspended
       ? 'FMS   SUSP'
-      : `FMS   RNP${nav.rnpNm.toFixed(2)}`;
+      : nav.cdiPhase === 'LPV'
+        ? `LPV   RNP${nav.rnpNm.toFixed(2)}`
+        : nav.cdiPhase === 'LNAV'
+          ? `LNAV  RNP${nav.rnpNm.toFixed(2)}`
+          : `FMS   RNP${nav.rnpNm.toFixed(2)}`;
   const navSourceTag =
     state.cdiSource === 'GPS'
       ? rnpTag

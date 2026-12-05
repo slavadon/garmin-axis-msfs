@@ -233,6 +233,11 @@
           nextConstraintAltFt: null,
           fpaDeg: -3.0,
           vnavState: 0,
+          gpApproachMode: 0,
+          gpVertDevFt: null,
+          gpDistFt: 0,
+          gpVsrFpm: null,
+          gpFpaDeg: null,
         };
         this._cdiSource = 'GPS';
 
@@ -383,14 +388,19 @@
       } catch (e) {}
       try {
         sub.on('vnav_vertical_deviation').handle((v) => {
-          if (typeof v === 'number' && isFinite(v)) this._vnav.vertDevFt = Math.round(v);
+          if (typeof v === 'number' && isFinite(v) && Math.abs(v) < 50000) this._vnav.vertDevFt = Math.round(v);
           else this._vnav.vertDevFt = null;
         });
       } catch (e) {}
       try {
         sub.on('vnav_next_constraint_altitude').handle((v) => {
-          if (typeof v === 'number' && isFinite(v) && v > 0) this._vnav.nextConstraintAltFt = Math.round(v * METERS_TO_FT);
+          if (typeof v === 'number' && isFinite(v) && v > 0 && v < 45000) this._vnav.nextConstraintAltFt = Math.round(v * METERS_TO_FT);
           else this._vnav.nextConstraintAltFt = null;
+        });
+      } catch (e) {}
+      try {
+        sub.on('vnav_constraint_altitude').handle((v) => {
+          if (typeof v === 'number' && isFinite(v) && v > 0 && v < 45000) this._vnav.nextConstraintAltFt = Math.round(v);
         });
       } catch (e) {}
       try {
@@ -401,6 +411,35 @@
       try {
         sub.on('vnav_state').handle((v) => {
           this._vnav.vnavState = Number(v || 0);
+        });
+      } catch (e) {}
+      // Live RNAV LPV / LNAV+V Final Approach Glidepath (GP) topics
+      try {
+        sub.on('gp_approach_mode').handle((v) => {
+          this._vnav.gpApproachMode = Number(v || 0);
+        });
+      } catch (e) {}
+      try {
+        sub.on('gp_vertical_deviation').handle((v) => {
+          if (typeof v === 'number' && isFinite(v) && Math.abs(v) < 50000) this._vnav.gpVertDevFt = Math.round(v);
+          else this._vnav.gpVertDevFt = null;
+        });
+      } catch (e) {}
+      try {
+        sub.on('gp_distance').handle((v) => {
+          this._vnav.gpDistFt = typeof v === 'number' && isFinite(v) && v > 0 ? v : 0;
+        });
+      } catch (e) {}
+      try {
+        sub.on('gp_required_vs').handle((v) => {
+          if (typeof v === 'number' && isFinite(v) && Math.abs(v) < 10000) this._vnav.gpVsrFpm = Math.round(v);
+          else this._vnav.gpVsrFpm = null;
+        });
+      } catch (e) {}
+      try {
+        sub.on('gp_fpa').handle((v) => {
+          if (typeof v === 'number' && isFinite(v) && v !== 0) this._vnav.gpFpaDeg = Number((-Math.abs(v)).toFixed(1));
+          else this._vnav.gpFpaDeg = null;
         });
       } catch (e) {}
 
@@ -623,9 +662,24 @@
       const rnpNm = Math.max(0.1, this._lnav.rnpNm || 2.0);
       const cdiDeflection = Math.max(-1, Math.min(1, (this._lnav.xtkNm || 0) / rnpNm));
       const eteSec = disNm !== null && gsKt > 15 ? Math.round((disNm / gsKt) * 3600) : null;
-      const vdiDefl = this._vnav.vertDevFt !== null
-        ? Math.max(-1, Math.min(1, this._vnav.vertDevFt / (this._lnav.cdiPhase === 'LPV' ? 250 : 500)))
-        : null;
+      const useGp =
+        this._vnav.gpApproachMode > 0 &&
+        this._vnav.gpVertDevFt !== null &&
+        this._vnav.gpDistFt > 0 &&
+        this._vnav.gpDistFt < 182283;
+      const effectiveVertDevFt = useGp ? this._vnav.gpVertDevFt : this._vnav.vertDevFt;
+      const effectiveVsrFpm = useGp && this._vnav.gpVsrFpm !== null ? this._vnav.gpVsrFpm : this._vnav.vsrFpm;
+      const effectiveFpaDeg = useGp && this._vnav.gpFpaDeg !== null ? this._vnav.gpFpaDeg : (this._vnav.fpaDeg || -3.0);
+      let vdiDefl = null;
+      if (useGp) {
+        // Matches Garmin G1000 NXi LPV angular scale: tan(2.0 deg) * distanceFt, clamped to [200, 1000] ft.
+        // WT gp_vertical_deviation is positive when glidepath is ABOVE aircraft -> positive vdiDeflection moves PFW diamond UP!
+        const gpScaleFt = Math.max(200, Math.min(1000, Math.tan((2.0 * Math.PI) / 180) * this._vnav.gpDistFt));
+        vdiDefl = Math.max(-1, Math.min(1, effectiveVertDevFt / gpScaleFt));
+      } else if (effectiveVertDevFt !== null) {
+        // Matches Garmin G1000 NXi enroute VNAV full-scale +/-750 ft (positive = VNAV path ABOVE aircraft -> diamond UP)
+        vdiDefl = Math.max(-1, Math.min(1, effectiveVertDevFt / 750));
+      }
 
       return {
         waypoints: waypoints,
@@ -653,10 +707,10 @@
           nextConstraintIdent: activeWp && activeWp.altitudeConstraintFt ? activeWp.ident : null,
           nextConstraintAltFt: this._vnav.nextConstraintAltFt !== null ? this._vnav.nextConstraintAltFt : (activeWp ? activeWp.altitudeConstraintFt : null),
           todDistNm: this._vnav.todDistNm,
-          vsrFpm: this._vnav.vsrFpm,
-          vertDevFt: this._vnav.vertDevFt,
+          vsrFpm: effectiveVsrFpm,
+          vertDevFt: effectiveVertDevFt,
           vdiDeflection: vdiDefl,
-          fpaDeg: this._vnav.fpaDeg || -3.0,
+          fpaDeg: effectiveFpaDeg,
         },
       };
     }
@@ -773,15 +827,21 @@
           for (let i = 0; i < fac.runways.length; i++) {
             const rw = fac.runways[i];
             if (rw.direction) {
+              // MSFS FacilityRunway.direction is true heading in degrees (0..360); convert to runway number 1..36
+              const priNum = rw.designation
+                ? parseInt(String(rw.designation).split('-')[0], 10) || (Math.round(rw.direction / 10) || 36)
+                : (rw.direction > 36 ? (Math.round(rw.direction / 10) || 36) : Math.round(rw.direction));
+              const secNum = rw.designation && String(rw.designation).includes('-')
+                ? parseInt(String(rw.designation).split('-')[1], 10) || (((priNum + 17) % 36) + 1)
+                : (((priNum + 17) % 36) + 1);
               visualRunways.push({
-                designation: formatRunwayDesig({ direction: rw.direction, runwayDesignator: rw.designatorCharPrimary }),
-                direction: rw.direction,
+                designation: formatRunwayDesig({ direction: priNum, runwayDesignator: rw.designatorCharPrimary }),
+                direction: priNum,
                 designator: rw.designatorCharPrimary || 0,
               });
-              const recip = ((rw.direction + 17) % 36) + 1;
               visualRunways.push({
-                designation: formatRunwayDesig({ direction: recip, runwayDesignator: rw.designatorCharSecondary }),
-                direction: recip,
+                designation: formatRunwayDesig({ direction: secNum, runwayDesignator: rw.designatorCharSecondary }),
+                direction: secNum,
                 designator: rw.designatorCharSecondary || 0,
               });
             }
@@ -818,9 +878,18 @@
 
       try {
         switch (cmd.type) {
+          case 'AFCS_TOGGLE_AP': {
+            if (typeof SimVar !== 'undefined') {
+              // Exact K-Event executed by the G1000 cockpit bezel AP button (Autopilot.xml: >K:AP_MASTER)
+              await SimVar.SetSimVarValue('K:AP_MASTER', 'Number', 0);
+            }
+            return;
+          }
+
           case 'AFCS_TOGGLE_VNAV': {
             if (bus && typeof bus.getPublisher === 'function') {
-              bus.getPublisher().pub('hEvent', 'AS1000_PFD_VNV_Push', true, false);
+              // Exact H-Event handled by WT GarminAPStateManager (garminsdk.js: e === 'AS1000_VNAV_TOGGLE')
+              bus.getPublisher().pub('hEvent', 'AS1000_VNAV_TOGGLE', true, false);
             }
             return;
           }

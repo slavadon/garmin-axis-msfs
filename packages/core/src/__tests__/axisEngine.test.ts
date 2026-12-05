@@ -113,4 +113,80 @@ describe('AxisEngine', () => {
     engine.applyCommand({ type: 'ALERT_ACK_ALL' });
     expect(engine.getState().alerts[0].acknowledged).toBe(true);
   });
+
+  it('latches active ALT hold reference altitude when preselector is lowered for VNAV descent and suppresses ALTS under active GP', () => {
+    const engine = new AxisEngine();
+    engine.applyCommand({ type: 'AFCS_SET_MODE', afcsMode: 'msfs_ap_sync' });
+    engine.setWtG1000Status(true, 'mfd', 824);
+
+    const telem = createInitialTelemetry('c172_g1000');
+    telem.simConnected = true;
+    telem.onGround = false;
+    telem.indicatedAltFt = 3005;
+    telem.simAp = {
+      apMaster: true,
+      fdActive: true,
+      ydActive: false,
+      fdPitchDeg: 1,
+      fdBankDeg: 0,
+      hdgLock: false,
+      navLock: true,
+      aprLock: false,
+      altLock: true,
+      vsLock: false,
+      flcLock: false,
+      wingLeveler: false,
+      backcourse: false,
+      selectedHdgDeg: 138,
+      selectedAltFt: 3000,
+      selectedVsFpm: 0,
+      selectedIasKt: 83,
+      gpsDrivesNav1: true,
+    };
+
+    engine.ingestWtFma({
+      lateralActive: 'GPS',
+      lateralArmed: null,
+      verticalActive: 'ALT',
+      verticalArmed: null,
+      verticalApproachArmed: null,
+      vnavArmed: false,
+      apprArmed: false,
+      cdiSource: 'GPS',
+    });
+    engine.ingestTelemetry(telem);
+    expect(engine.getState().afcs.verticalRefLabel).toBe('3000FT');
+
+    // Pilot dials preselector down to 2000 FT before TOD and arms VPTH: active ALT hold must still display 3000FT!
+    telem.simAp.selectedAltFt = 2000;
+    engine.ingestWtFma({
+      lateralActive: 'GPS',
+      lateralArmed: null,
+      verticalActive: 'ALT',
+      verticalArmed: 'VPTH',
+      verticalApproachArmed: null,
+      vnavArmed: true,
+      apprArmed: false,
+      cdiSource: 'GPS',
+    });
+    engine.ingestTelemetry(telem);
+    expect(engine.getState().afcs.verticalRefLabel).toBe('3000FT');
+    expect(engine.getState().afcs.verticalArmed).toBe('VPTH');
+
+    // On LPV final approach with GP active, ALTS must be suppressed even if WT reports verticalArmed = 'ALTS'
+    telem.indicatedAltFt = 1460;
+    engine.ingestWtFma({
+      lateralActive: 'GPS',
+      lateralArmed: null,
+      verticalActive: 'GP',
+      verticalArmed: 'ALTS',
+      verticalApproachArmed: null,
+      vnavArmed: true,
+      apprArmed: true,
+      cdiSource: 'GPS',
+    });
+    engine.ingestTelemetry(telem);
+    expect(engine.getState().afcs.verticalActive).toBe('GP');
+    expect(engine.getState().afcs.verticalArmed).toBeNull();
+  });
 });

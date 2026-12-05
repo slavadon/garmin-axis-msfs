@@ -39,7 +39,7 @@ function FplVsdInset({ state, world }: { state: AxisState; world: WorldSnapshot 
 interface SearchResultItem {
   ident: string;
   name: string;
-  kind: 'AIRPORT' | 'NAVAID' | 'USER';
+  kind: 'AIRPORT' | 'NAVAID' | 'FIX' | 'USER';
   lat: number;
   lon: number;
   elevFt?: number;
@@ -390,9 +390,33 @@ export function FplAppView({
     }
   })();
 
+  const localFixMatches: SearchResultItem[] =
+    searchQuery.length > 0
+      ? (world.navdata.fixes ?? [])
+          .filter((fx) => fx.ident.toUpperCase().startsWith(searchQuery))
+          .slice(0, 8)
+          .map((fx) => {
+            const dN = (fx.lat - t.latDeg) * 60;
+            const dE = (fx.lon - t.lonDeg) * 60 * Math.max(0.2, Math.cos((t.latDeg * Math.PI) / 180));
+            return {
+              ident: fx.ident,
+              name: `${fx.ident} Intersection`,
+              kind: 'FIX' as const,
+              lat: fx.lat,
+              lon: fx.lon,
+              distanceNm: Number(Math.hypot(dN, dE).toFixed(1)),
+              bearingDeg: ((Math.round((Math.atan2(dE, dN) * 180) / Math.PI) % 360) + 360) % 360 || 360,
+            };
+          })
+      : [];
+
   const activeCandidates: SearchResultItem[] =
     searchQuery.length > 0
-      ? [...localUserMatches, ...(searchResults.length > 0 ? searchResults : [...localAirportMatches, ...localVorMatches])]
+      ? [
+          ...localUserMatches,
+          ...(searchResults.length > 0 ? searchResults : [...localAirportMatches, ...localVorMatches]),
+          ...localFixMatches,
+        ]
       : [...localUserMatches, ...localAirportMatches];
 
   const fastFindMatch: SearchResultItem | null =
@@ -497,8 +521,19 @@ export function FplAppView({
   }, [procModalOpen, wtActive, procTargetIdent, world.httpBase]);
 
   const originIdent = fpl.waypoints.length > 1 ? fpl.waypoints[0].ident : '----';
-  // Resolve actual destination airport even when a missed-approach HOLD or MANSEQ sits at the tail of the plan!
+  // Resolve actual destination airport even when WT replaces dest airport with RWxx + missed-approach HOLD!
   const destIdent = (() => {
+    // 1. Prefer a distinct destination AIRPORT after index 0
+    for (let i = fpl.waypoints.length - 1; i >= 1; i--) {
+      const w = fpl.waypoints[i];
+      if (w.kind === 'AIRPORT' && !/^(HOLD|DISCON|MANSEQ)$/i.test(w.ident)) return w.ident;
+    }
+    // 2. If an approach is loaded (e.g. "KPAE RNAVGPS Y 16R LPV"), extract its leading ICAO code!
+    if (fpl.activeProcedureName) {
+      const m = fpl.activeProcedureName.trim().match(/^([A-Z0-9]{3,4})\s+/i);
+      if (m && m[1].toUpperCase() !== originIdent.toUpperCase()) return m[1].toUpperCase();
+    }
+    // 3. Fallback to any airport or non-synthetic waypoint
     for (let i = fpl.waypoints.length - 1; i >= 0; i--) {
       const w = fpl.waypoints[i];
       if (w.kind === 'AIRPORT' && !/^(HOLD|DISCON|MANSEQ)$/i.test(w.ident)) return w.ident;
@@ -508,6 +543,20 @@ export function FplAppView({
       if (!/^(HOLD|DISCON|MANSEQ|INTRCPT)$/i.test(w.ident)) return w.ident;
     }
     return fpl.waypoints.length > 0 ? fpl.waypoints[fpl.waypoints.length - 1].ident : '----';
+  })();
+  // Index of first approach waypoint so the "Approach – KPAE" divider renders right before the approach, not above Departure!
+  const firstApproachIdx = (() => {
+    if (!fpl.activeProcedureName) return -1;
+    const roleIdx = fpl.waypoints.findIndex(
+      (w, idx) =>
+        idx > 0 &&
+        (w.legRole === 'IAF' ||
+          w.legRole === 'IF' ||
+          w.legRole === 'FAF' ||
+          w.legRole === 'MAP' ||
+          w.kind === 'RWY')
+    );
+    return roleIdx >= 0 ? roleIdx : -1;
   })();
   const hasVnavConstraints =
     fpl.nav.nextConstraintAltFt !== null || fpl.waypoints.some((w) => w.altitudeConstraintFt !== null);
@@ -612,8 +661,8 @@ export function FplAppView({
         </div>
       )}
 
-      {/* Active Procedure Header Pill (Exact Procedures__GUID-9AB7F172...png!) */}
-      {fpl.activeProcedureName && (
+      {/* Active Procedure Header Pill when no explicit approach leg index was found */}
+      {fpl.activeProcedureName && firstApproachIdx < 0 && (
         <div
           style={{
             margin: '8px 10px 0',
@@ -655,7 +704,30 @@ export function FplAppView({
           const isLinkedActiveTo = isActive && !fpl.isDirectTo && fpl.activeLegIndex > 0;
           const isFocused = selectedUid ? selectedUid === wp.uid : idx === 0;
           const showLegNumbers = idx > 0 || fpl.waypoints.length > 1;
+          const showApproachHeaderBefore = fpl.activeProcedureName && idx === firstApproachIdx;
           return (
+            <div key={wp.uid} style={{ display: 'contents' }}>
+            {showApproachHeaderBefore && (
+              <div
+                style={{
+                  margin: '2px 0 0 6px',
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  background: 'linear-gradient(180deg, #27292e 0%, #16181c 100%)',
+                  border: '1px solid #353940',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '15px',
+                  fontWeight: 500,
+                }}
+              >
+                <span>
+                  Approach – <span style={{ color: 'var(--axis-cyan)' }}>{destIdent}</span>
+                </span>
+                <span style={{ color: 'var(--axis-cyan)' }}>{fpl.activeProcedureName}</span>
+              </div>
+            )}
             <div
               key={wp.uid}
               style={{
@@ -919,6 +991,7 @@ export function FplAppView({
                   </div>
                 );
               })()}
+            </div>
             </div>
           );
         })}
@@ -2325,7 +2398,17 @@ export function FplAppView({
                             }}
                           >
                             <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#9ee8ff' }}>
-                              VISUAL RWY {vr.designation}
+                              VISUAL RWY{' '}
+                              {(() => {
+                                const raw = String(vr.designation || '');
+                                const m = raw.match(/^(\d+\.\d+)([LRC]?)$/i);
+                                if (m) {
+                                  const deg = parseFloat(m[1]);
+                                  const rwyNum = Math.round(deg / 10) || 36;
+                                  return `${String(rwyNum > 36 ? rwyNum - 36 : rwyNum).padStart(2, '0')}${m[2].toUpperCase()}`;
+                                }
+                                return raw;
+                              })()}
                             </span>
                             <span class="axis-pill-btn selected" style={{ padding: '3px 8px', fontSize: '11px' }}>
                               Activate
