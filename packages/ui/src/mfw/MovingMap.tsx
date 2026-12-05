@@ -1,3 +1,4 @@
+import type { JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, WorldAirport, WorldNavaid } from '@axis/protocol';
 import { sampleTerrainElevFt, type WorldSnapshot } from '../world/worldDataStore.js';
@@ -41,8 +42,34 @@ interface SelectedTarget {
   elevFt: number;
   brgDeg: number;
   distNm: number;
+  screenX: number;
+  screenY: number;
+  viewW: number;
+  viewH: number;
   airport?: WorldAirport;
   navaid?: WorldNavaid;
+}
+
+function polarPt(cx: number, cy: number, r: number, degFromTop: number) {
+  const rad = ((degFromTop - 90) * Math.PI) / 180;
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+}
+
+function wedgePath(cx: number, cy: number, rIn: number, rOut: number, startDeg: number, endDeg: number): string {
+  const p1 = polarPt(cx, cy, rOut, startDeg);
+  const p2 = polarPt(cx, cy, rOut, endDeg);
+  const p3 = polarPt(cx, cy, rIn, endDeg);
+  const p4 = polarPt(cx, cy, rIn, startDeg);
+  const large = endDeg - startDeg > 180 ? 1 : 0;
+  return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${rOut} ${rOut} 0 ${large} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)} L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)} A ${rIn} ${rIn} 0 ${large} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)} Z`;
+}
+
+function arcPath(cx: number, cy: number, r: number, startDeg: number, endDeg: number, sweep = 1): string {
+  const p1 = polarPt(cx, cy, r, startDeg);
+  const p2 = polarPt(cx, cy, r, endDeg);
+  const span = Math.abs(endDeg - startDeg);
+  const large = span > 180 ? 1 : 0;
+  return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${r} ${r} 0 ${large} ${sweep} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
 }
 
 function calcBrgDist(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -87,6 +114,8 @@ export function MovingMap({
   const [autoNorthUp, setAutoNorthUp] = useState<boolean>(true);
   const [panOffset, setPanOffset] = useState<{ lat: number; lon: number }>({ lat: 0, lon: 0 });
   const [selected, setSelected] = useState<SelectedTarget | null>(null);
+  const [radialSubSheet, setRadialSubSheet] = useState<'NONE' | 'INFO' | 'AIRSPACE'>('NONE');
+  const [hoverWedge, setHoverWedge] = useState<string | null>(null);
   const [tileTick, setTileTick] = useState<number>(0);
   const [sizeTick, setSizeTick] = useState<number>(0);
 
@@ -270,6 +299,7 @@ export function MovingMap({
     const acLon = state.telemetry.lonDeg;
     if (best) {
       const { brgDeg, distNm } = calcBrgDist(acLat, acLon, best.lat, best.lon);
+      setRadialSubSheet('NONE');
       setSelected({
         kind: best.kind,
         lat: best.lat,
@@ -278,6 +308,10 @@ export function MovingMap({
         elevFt: best.airport?.elevFt ?? Math.round(sampleTerrainElevFt(world.terrain, best.lat, best.lon)),
         brgDeg,
         distNm,
+        screenX: best.x,
+        screenY: best.y,
+        viewW: rect.width,
+        viewH: rect.height,
         airport: best.airport,
         navaid: best.navaid,
       });
@@ -297,6 +331,7 @@ export function MovingMap({
         rect.height * 0.5
       );
       const { brgDeg, distNm } = calcBrgDist(acLat, acLon, pos.lat, pos.lon);
+      setRadialSubSheet('NONE');
       setSelected({
         kind: 'POINT',
         lat: pos.lat,
@@ -305,6 +340,10 @@ export function MovingMap({
         elevFt: Math.round(sampleTerrainElevFt(world.terrain, pos.lat, pos.lon)),
         brgDeg,
         distNm,
+        screenX: lx,
+        screenY: ly,
+        viewW: rect.width,
+        viewH: rect.height,
       });
     }
   };
@@ -448,6 +487,348 @@ export function MovingMap({
           </button>
         )}
       </div>
+
+      {/* Authentic Garmin AXIS Concentric SVG Map Radial Menu (Inside position:relative map viewport so it anchors DEAD-ON the tapped point!) */}
+      {selected && (() => {
+        const wheelSize = 188;
+        const half = wheelSize * 0.5;
+        const rCenter = 25;
+        const rInfo = 45;
+        const rOuter = 88;
+        const maxBottom = Math.max(half + 10, selected.viewH - half - 8);
+        const wx = Math.max(half + 8, Math.min(selected.viewW - half - 8, selected.screenX));
+        const wy = Math.max(half + 26, Math.min(maxBottom, selected.screenY));
+        const wptPayload = {
+          ident: selected.airport?.ident ?? selected.navaid?.ident ?? 'USR',
+          name: selected.airport?.name ?? selected.navaid?.name ?? selected.label,
+          kind: (selected.kind === 'AIRPORT' ? 'AIRPORT' : selected.kind === 'NAVAID' ? 'NAVAID' : 'USER') as
+            | 'AIRPORT'
+            | 'NAVAID'
+            | 'USER',
+          lat: selected.lat,
+          lon: selected.lon,
+          elevFt: selected.elevFt,
+        };
+        const hitAirspaces = (world.navdata?.airspaces ?? []).filter((asp) => {
+          const cosLat = Math.max(0.2, Math.cos((selected.lat * Math.PI) / 180));
+          const approxNm = Math.hypot((asp.centerLat - selected.lat) * 60, (asp.centerLon - selected.lon) * 60 * cosLat);
+          return approxNm <= 20;
+        }).slice(0, 6);
+
+        const silverRingPath =
+          `M ${half} ${half - rInfo} A ${rInfo} ${rInfo} 0 1 0 ${half} ${half + rInfo} A ${rInfo} ${rInfo} 0 1 0 ${half} ${half - rInfo} Z ` +
+          `M ${half} ${half - rCenter} A ${rCenter} ${rCenter} 0 1 1 ${half} ${half + rCenter} A ${rCenter} ${rCenter} 0 1 1 ${half} ${half - rCenter} Z`;
+
+        const wedges: Array<{
+          id: string;
+          start: number;
+          end: number;
+          title: string;
+          onClick: () => void;
+          icon: (ix: number, iy: number) => JSX.Element;
+        }> = [
+          {
+            id: 'DTO',
+            start: 270,
+            end: 360,
+            title: 'Direct-To',
+            onClick: () => {
+              onCommand({ type: 'FPL_DIRECT_TO', waypoint: wptPayload });
+              setSelected(null);
+            },
+            icon: (ix, iy) => (
+              <g transform={`translate(${ix - 12}, ${iy - 11})`}>
+                <path d="M3 2 H11 C17 2 19 6 19 11 C19 16 17 20 11 20 H3 Z" fill="none" stroke="#ffffff" stroke-width="2.4" />
+                <path d="M1 11 H17 M14 7 L21 11 L14 15 Z" fill="#f265ff" stroke="#f265ff" stroke-width="1.8" stroke-linejoin="round" />
+              </g>
+            ),
+          },
+          {
+            id: 'AIRSPACE',
+            start: 0,
+            end: 90,
+            title: 'Airspace Information',
+            onClick: () => setRadialSubSheet((cur) => (cur === 'AIRSPACE' ? 'NONE' : 'AIRSPACE')),
+            icon: (ix, iy) => (
+              <g transform={`translate(${ix - 11}, ${iy - 11})`}>
+                <rect x="2" y="2" width="18" height="6" rx="2" fill="#b8bec8" stroke="#000000" stroke-width="1.4" />
+                <rect x="4.5" y="8.5" width="13" height="5.5" rx="1.5" fill="#9ea6b2" stroke="#000000" stroke-width="1.4" />
+                <rect x="6.5" y="14.5" width="9" height="5" rx="1.5" fill="#828a96" stroke="#000000" stroke-width="1.4" />
+              </g>
+            ),
+          },
+          {
+            id: 'INFO',
+            start: 90,
+            end: 180,
+            title: selected.airport ? 'Airport Info & Frequencies' : selected.navaid ? 'Navaid Info & Tune' : 'Point Details',
+            onClick: () => setRadialSubSheet((cur) => (cur === 'INFO' ? 'NONE' : 'INFO')),
+            icon: (ix, iy) =>
+              selected.airport ? (
+                <g transform={`translate(${ix - 11}, ${iy - 11})`}>
+                  <circle cx="11" cy="11" r="8.5" fill="#2d90ff" stroke="#000000" stroke-width="1.5" />
+                  <line x1="11" y1="5" x2="11" y2="17" stroke="#ffffff" stroke-width="2.2" />
+                  <line x1="7.5" y1="13.5" x2="15" y2="7.5" stroke="#ffffff" stroke-width="2.2" />
+                </g>
+              ) : (
+                <g transform={`translate(${ix - 10}, ${iy - 11})`}>
+                  <path
+                    d="M10 1 C5.5 1 2 4.5 2 9 C2 14.5 10 21 10 21 C10 21 18 14.5 18 9 C18 4.5 14.5 1 10 1 Z"
+                    fill="#34a0ff"
+                    stroke="#000000"
+                    stroke-width="1.4"
+                  />
+                  <circle cx="10" cy="8.5" r="3" fill="#ffffff" stroke="#000000" stroke-width="1.2" />
+                </g>
+              ),
+          },
+          {
+            id: 'FPL',
+            start: 180,
+            end: 270,
+            title: 'Insert into Flight Plan',
+            onClick: () => {
+              onCommand({ type: 'FPL_APPEND_WAYPOINT', waypoint: wptPayload });
+              setSelected(null);
+            },
+            icon: (ix, iy) => (
+              <g transform={`translate(${ix - 11}, ${iy - 10})`}>
+                <path d="M8 20 V6 M4.5 8 L8 2 L11.5 8 Z" fill="#ffffff" stroke="#000000" stroke-width="1.2" stroke-linejoin="round" />
+                <path d="M19 18 C13 18 10 15 10 10" fill="none" stroke="#00f0ff" stroke-width="3.2" stroke-linecap="round" />
+                <path d="M6.5 11.5 L10 6.5 L13.5 11.5 Z" fill="#00f0ff" stroke="#000000" stroke-width="1" />
+              </g>
+            ),
+          },
+        ];
+
+        return (
+          <>
+            <div
+              style={{ position: 'absolute', inset: 0, zIndex: 14 }}
+              onClick={() => {
+                setSelected(null);
+                setRadialSubSheet('NONE');
+              }}
+            />
+
+            <div
+              style={{
+                position: 'absolute',
+                left: `${wx}px`,
+                top: `${Math.max(4, wy - half - 22)}px`,
+                transform: 'translateX(-50%)',
+                background: 'rgba(10, 12, 16, 0.92)',
+                border: '1px solid rgba(255, 255, 255, 0.35)',
+                borderRadius: '4px',
+                padding: '2px 8px',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                color: '#ffffff',
+                whiteSpace: 'nowrap',
+                zIndex: 16,
+                pointerEvents: 'none',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.75)',
+              }}
+            >
+              {selected.label}
+            </div>
+
+            <svg
+              width={wheelSize}
+              height={wheelSize}
+              viewBox={`0 0 ${wheelSize} ${wheelSize}`}
+              style={{
+                position: 'absolute',
+                left: `${wx - half}px`,
+                top: `${wy - half}px`,
+                zIndex: 16,
+                overflow: 'visible',
+                filter: 'drop-shadow(0 4px 14px rgba(0,0,0,0.85))',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <defs>
+                <path id="rad-arc-dist" d={arcPath(half, half, (rCenter + rInfo) * 0.5, 240, 345, 1)} />
+                <path id="rad-arc-brg" d={arcPath(half, half, (rCenter + rInfo) * 0.5, 15, 120, 1)} />
+                <path id="rad-arc-elev" d={arcPath(half, half, (rCenter + rInfo) * 0.5 + 3, 232, 128, 0)} />
+              </defs>
+
+              {wedges.map((w) => {
+                const midDeg = (w.start + w.end) * 0.5;
+                const ip = polarPt(half, half, (rInfo + rOuter) * 0.5, midDeg);
+                const isHover = hoverWedge === w.id;
+                return (
+                  <g
+                    key={w.id}
+                    style={{ cursor: 'pointer' }}
+                    onMouseEnter={() => setHoverWedge(w.id)}
+                    onMouseLeave={() => setHoverWedge(null)}
+                    onClick={w.onClick}
+                  >
+                    <title>{w.title}</title>
+                    <path
+                      d={wedgePath(half, half, rInfo, rOuter, w.start, w.end)}
+                      fill={isHover ? 'rgba(18, 56, 92, 0.94)' : 'rgba(22, 26, 32, 0.88)'}
+                      stroke={isHover ? '#00f0ff' : '#d8dee8'}
+                      stroke-width={isHover ? '2' : '1.4'}
+                    />
+                    {w.icon(ip.x, ip.y)}
+                  </g>
+                );
+              })}
+
+              <path
+                d={silverRingPath}
+                fill="rgba(220, 224, 230, 0.92)"
+                fill-rule="evenodd"
+                stroke="#181b20"
+                stroke-width="1.6"
+              />
+              <circle cx={half} cy={half} r={rCenter} fill="none" stroke="#111418" stroke-width="1.8" />
+              <line x1={half - 6} y1={half} x2={half + 6} y2={half} stroke="#ffffff" stroke-width="1.2" opacity="0.85" />
+              <line x1={half} y1={half - 6} x2={half} y2={half + 6} stroke="#ffffff" stroke-width="1.2" opacity="0.85" />
+
+              <text font-size="10.5" font-weight="700" fill="#0d1014" font-family='"Bahnschrift SemiCondensed", Arial, sans-serif'>
+                <textPath href="#rad-arc-dist" startOffset="50%" text-anchor="middle">
+                  {selected.distNm < 10 ? selected.distNm.toFixed(1) : Math.round(selected.distNm)}NM
+                </textPath>
+              </text>
+              <text font-size="10.5" font-weight="700" fill="#0d1014" font-family='"Bahnschrift SemiCondensed", Arial, sans-serif'>
+                <textPath href="#rad-arc-brg" startOffset="50%" text-anchor="middle">
+                  {String(selected.brgDeg).padStart(3, '0')}°
+                </textPath>
+              </text>
+              <text font-size="10.5" font-weight="700" fill="#0d1014" font-family='"Bahnschrift SemiCondensed", Arial, sans-serif'>
+                <textPath href="#rad-arc-elev" startOffset="50%" text-anchor="middle">
+                  {selected.elevFt}FT
+                </textPath>
+              </text>
+            </svg>
+
+            {radialSubSheet !== 'NONE' && (
+              <div
+                class="axis-trainer-modal"
+                style={{
+                  position: 'absolute',
+                  left: '10px',
+                  right: '10px',
+                  bottom: '10px',
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '7px',
+                  zIndex: 18,
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div class="axis-modal-topbar" style={{ marginBottom: '2px' }}>
+                  <button
+                    type="button"
+                    class="axis-modal-back-btn"
+                    onClick={() => setRadialSubSheet('NONE')}
+                  >
+                    <svg width="20" height="16" viewBox="0 0 24 20">
+                      <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                    </svg>
+                  </button>
+                  <span class="axis-modal-title" style={{ fontSize: '14px' }}>
+                    {radialSubSheet === 'AIRSPACE' ? 'Airspace Information' : selected.label}
+                  </span>
+                  <span style={{ width: '20px' }} />
+                </div>
+
+                {radialSubSheet === 'AIRSPACE' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '130px', overflowY: 'auto' }}>
+                    {hitAirspaces.length === 0 ? (
+                      <div style={{ fontSize: '12.5px', color: '#9ea6b2', textAlign: 'center', padding: '8px 0' }}>
+                        Class E / G Airspace — No Class B/C/D or SUA within 20 NM
+                      </div>
+                    ) : (
+                      hitAirspaces.map((a, idx) => (
+                        <div
+                          key={`${a.name}_${idx}`}
+                          class="axis-menu-row"
+                          style={{ height: '34px', padding: '0 10px', cursor: 'default' }}
+                        >
+                          <span style={{ fontSize: '13px' }}>
+                            <strong style={{ color: '#00f0ff' }}>Class {a.airspaceClass}</strong> · {a.name}
+                          </span>
+                          <span class="axis-menu-row-val" style={{ fontSize: '12px' }}>
+                            {a.lowerFt <= 50 ? 'SFC' : `${a.lowerFt}FT`}–{a.upperFt}FT
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#cfd4dc' }}>
+                      <span>
+                        BRG <strong style={{ color: '#00f0ff' }}>{String(selected.brgDeg).padStart(3, '0')}°</strong> · DIS{' '}
+                        <strong style={{ color: '#00f0ff' }}>{selected.distNm.toFixed(1)}NM</strong>
+                      </span>
+                      <span>
+                        ELEV <strong style={{ color: '#ffffff' }}>{selected.elevFt}FT</strong>
+                        {selected.airport && selected.airport.longestRunwayFt > 0
+                          ? ` · RWY ${selected.airport.longestRunwayFt}FT`
+                          : ''}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {selected.airport && (selected.airport.towerMhz || selected.airport.ctafMhz) && (
+                        <>
+                          <button
+                            type="button"
+                            class="axis-pill-btn cyan-outline"
+                            style={{ flex: 1, height: '38px', fontSize: '12.5px', fontWeight: 600 }}
+                            onClick={() => {
+                              const mhz = selected.airport!.towerMhz ?? selected.airport!.ctafMhz!;
+                              onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(mhz * 1000) });
+                              setSelected(null);
+                              setRadialSubSheet('NONE');
+                            }}
+                          >
+                            {selected.airport.towerMhz ? 'TWR' : 'CTAF'}{' '}
+                            {(selected.airport.towerMhz ?? selected.airport.ctafMhz!).toFixed(3)} → COM1
+                          </button>
+                          <button
+                            type="button"
+                            class="axis-pill-btn"
+                            style={{ flex: 1, height: '38px', fontSize: '12.5px', color: '#00f0ff' }}
+                            onClick={() => {
+                              const mhz = selected.airport!.atisMhz ?? selected.airport!.towerMhz ?? selected.airport!.ctafMhz!;
+                              onCommand({ type: 'COM_SET_STANDBY', radio: 2, freqKhz: Math.round(mhz * 1000) });
+                              setSelected(null);
+                              setRadialSubSheet('NONE');
+                            }}
+                          >
+                            {selected.airport.atisMhz ? 'ATIS' : selected.airport.towerMhz ? 'TWR' : 'CTAF'}{' '}
+                            {(selected.airport.atisMhz ?? selected.airport.towerMhz ?? selected.airport.ctafMhz!).toFixed(3)} → COM2
+                          </button>
+                        </>
+                      )}
+                      {selected.navaid && selected.navaid.freqKhz >= 108000 && selected.navaid.freqKhz <= 117950 && (
+                        <button
+                          type="button"
+                          class="axis-pill-btn cyan-outline"
+                          style={{ flex: 1, height: '38px', fontSize: '12.5px', fontWeight: 600 }}
+                          onClick={() => {
+                            onCommand({ type: 'NAV_SET_STANDBY', radio: 1, freqKhz: selected.navaid!.freqKhz });
+                            setSelected(null);
+                            setRadialSubSheet('NONE');
+                          }}
+                        >
+                          {(selected.navaid.freqKhz / 1000).toFixed(2)} → NAV1 STBY
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* Exact 12_map_menu.png Map Menu Modal (W=382, H=541, centered in MFW, botGap=28) */}
       </div>
@@ -617,155 +998,6 @@ export function MovingMap({
         </div>
       )}
 
-      {/* Garmin AXIS Radial Menu Info & Action Overlay (when user taps map/airport!) */}
-      {selected && (
-        <div
-          style={{
-            position: 'absolute',
-            left: '8px',
-            right: '8px',
-            bottom: vsdOpen && !compact ? '166px' : '8px',
-            background: 'rgba(14, 16, 20, 0.94)',
-            border: '1.5px solid #00ffff',
-            borderRadius: '8px',
-            padding: '8px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px',
-            zIndex: 10,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-            <div>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>{selected.label}</div>
-              <div style={{ fontSize: '11px', color: '#00ffff', fontWeight: 600 }}>
-                BRG {String(selected.brgDeg).padStart(3, '0')}° · DIS {selected.distNm.toFixed(1)} NM
-                {state.telemetry.groundSpeedKt >= 25
-                  ? (() => {
-                      const sec = Math.round((selected.distNm / state.telemetry.groundSpeedKt) * 3600);
-                      const mm = Math.floor(sec / 60);
-                      const ss = sec % 60;
-                      return ` · ETE ${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-                    })()
-                  : ''}{' '}
-                · ELEV {selected.elevFt} FT
-                {selected.airport && selected.airport.longestRunwayFt > 0
-                  ? ` · RWY ${selected.airport.longestRunwayFt}FT`
-                  : ''}
-              </div>
-            </div>
-            <button
-              type="button"
-              class="axis-pill-btn"
-              style={{ padding: '4px 8px', fontSize: '11px' }}
-              onClick={() => setSelected(null)}
-            >
-              ✕
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              class="axis-pill-btn selected"
-              style={{ padding: '5px 10px', fontSize: '11px' }}
-              onClick={() => {
-                onCommand({
-                  type: 'FPL_DIRECT_TO',
-                  waypoint: {
-                    ident: selected.airport?.ident ?? selected.navaid?.ident ?? 'USR',
-                    name: selected.airport?.name ?? selected.navaid?.name ?? selected.label,
-                    kind:
-                      selected.kind === 'AIRPORT'
-                        ? 'AIRPORT'
-                        : selected.kind === 'NAVAID'
-                          ? 'NAVAID'
-                          : 'USER',
-                    lat: selected.lat,
-                    lon: selected.lon,
-                    elevFt: selected.elevFt,
-                  },
-                });
-                setSelected(null);
-              }}
-            >
-              D→ Direct-To
-            </button>
-
-            <button
-              type="button"
-              class="axis-pill-btn"
-              style={{ padding: '5px 10px', fontSize: '11px' }}
-              onClick={() => {
-                onCommand({
-                  type: 'FPL_APPEND_WAYPOINT',
-                  waypoint: {
-                    ident: selected.airport?.ident ?? selected.navaid?.ident ?? 'USR',
-                    name: selected.airport?.name ?? selected.navaid?.name ?? selected.label,
-                    kind:
-                      selected.kind === 'AIRPORT'
-                        ? 'AIRPORT'
-                        : selected.kind === 'NAVAID'
-                          ? 'NAVAID'
-                          : 'USER',
-                    lat: selected.lat,
-                    lon: selected.lon,
-                    elevFt: selected.elevFt,
-                  },
-                });
-                setSelected(null);
-              }}
-            >
-              + Add to FPL
-            </button>
-
-            {selected.airport && (selected.airport.towerMhz || selected.airport.ctafMhz) && (
-              <>
-                <button
-                  type="button"
-                  class="axis-pill-btn cyan-outline"
-                  style={{ padding: '5px 10px', fontSize: '11px' }}
-                  onClick={() => {
-                    const mhz = selected.airport!.towerMhz ?? selected.airport!.ctafMhz!;
-                    onCommand({ type: 'COM_SET_STANDBY', radio: 1, freqKhz: Math.round(mhz * 1000) });
-                    setSelected(null);
-                  }}
-                >
-                  {selected.airport.towerMhz ? 'TWR' : 'CTAF'}{' '}
-                  {(selected.airport.towerMhz ?? selected.airport.ctafMhz!).toFixed(3)} → COM1
-                </button>
-                <button
-                  type="button"
-                  class="axis-pill-btn"
-                  style={{ padding: '5px 10px', fontSize: '11px', color: '#00ffff' }}
-                  onClick={() => {
-                    const mhz = selected.airport!.atisMhz ?? selected.airport!.towerMhz ?? selected.airport!.ctafMhz!;
-                    onCommand({ type: 'COM_SET_STANDBY', radio: 2, freqKhz: Math.round(mhz * 1000) });
-                    setSelected(null);
-                  }}
-                >
-                  {selected.airport.atisMhz ? 'ATIS' : selected.airport.towerMhz ? 'TWR' : 'CTAF'}{' '}
-                  {(selected.airport.atisMhz ?? selected.airport.towerMhz ?? selected.airport.ctafMhz!).toFixed(3)} → COM2
-                </button>
-              </>
-            )}
-
-            {selected.navaid && selected.navaid.freqKhz >= 108000 && selected.navaid.freqKhz <= 117950 && (
-              <button
-                type="button"
-                class="axis-pill-btn cyan-outline"
-                style={{ padding: '5px 10px', fontSize: '11px' }}
-                onClick={() => {
-                  onCommand({ type: 'NAV_SET_STANDBY', radio: 1, freqKhz: selected.navaid!.freqKhz });
-                  setSelected(null);
-                }}
-              >
-                {(selected.navaid.freqKhz / 1000).toFixed(2)} → NAV1 STBY
-              </button>
-            )}
-          </div>
-        </div>
-      )}
     {/* Split-Bottom Vertical Situation Display (VSD) Drawer */}
     {vsdOpen && !compact && (
       <div

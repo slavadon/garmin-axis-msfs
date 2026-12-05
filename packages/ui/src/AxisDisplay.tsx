@@ -9,6 +9,7 @@ import {
   createInitialTelemetry,
 } from '@axis/protocol';
 import { CnsDataBar } from './bars/CnsDataBar.js';
+import { AxisSlider } from './components/AxisTouchKeyboard.js';
 import { VirtualBezel } from './bezel/VirtualBezel.js';
 import { EisStrip } from './eis/EisStrip.js';
 import { DirectToModal } from './mfw/FplAndWptViews.js';
@@ -1087,20 +1088,14 @@ export function AxisDisplay({
               <span style={{ width: '26px' }} />
             </div>
 
-            <div class="axis-card active" style={{ padding: '12px 14px', textAlign: 'center' }}>
-              <div style={{ fontSize: '15px', color: '#cfd4dc', marginBottom: '6px' }}>
-                Brightness <strong style={{ color: '#00ffff', fontSize: '20px' }}>{brightnessPct}%</strong>
-              </div>
-              <input
-                type="range"
-                min={20}
-                max={100}
-                step={5}
-                value={brightnessPct}
-                onInput={(e) => updateBrightness(Number((e.target as HTMLInputElement).value))}
-                style={{ width: '100%', accentColor: '#00ffff' }}
-              />
-            </div>
+            <AxisSlider
+              label="Brightness"
+              value={brightnessPct}
+              min={20}
+              max={100}
+              step={5}
+              onChange={(v) => updateBrightness(v)}
+            />
 
             {/* Exact 143_settings_brightness.png Manual | Auto Segmented Bar */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', background: '#3a404a', borderRadius: '8px', overflow: 'hidden', border: '1px solid #484f58' }}>
@@ -1134,24 +1129,6 @@ export function AxisDisplay({
               >
                 Auto
               </button>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-              {[
-                { label: 'Night (35%)', val: 35 },
-                { label: 'Dusk (70%)', val: 70 },
-                { label: 'Day (100%)', val: 100 },
-              ].map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  class={`axis-pill-btn ${brightnessPct === p.val ? 'cyan-outline' : ''}`}
-                  style={{ height: '42px', fontSize: '13.5px', fontWeight: 600 }}
-                  onClick={() => updateBrightness(p.val)}
-                >
-                  {p.label}
-                </button>
-              ))}
             </div>
           </div>
         </div>

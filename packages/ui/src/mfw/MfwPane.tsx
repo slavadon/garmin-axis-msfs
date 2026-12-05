@@ -8,6 +8,7 @@ import { MovingMap } from './MovingMap.js';
 import { SettingsToolsModal, type SettingsModalId } from './SettingsToolsModals.js';
 import { EmerSmartGlideView, TrafficAppView, WeatherAppView } from './WeatherTrafficEmerViews.js';
 import { resetGMeterPeaks, type PfwDisplayPrefs } from '../pfw/PfwCanvas.js';
+import { AxisTouchKeyboard } from '../components/AxisTouchKeyboard.js';
 
 export interface MfwPaneProps {
   state: AxisState;
@@ -1371,62 +1372,59 @@ export function MfwPane({
               <span style={{ width: '26px' }} />
             </div>
 
-            {/* Create at Present Position or Radial/Distance from Aircraft */}
+            {/* Create at Present Position or Radial/Distance from Aircraft (Garmin AXIS Touch Keyboard — ZERO native HTML inputs!) */}
             <div class="axis-card" style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 72px 72px', gap: '6px' }}>
-                <input
-                  type="text"
-                  maxLength={6}
-                  placeholder={`USR${String(userWpts.length + 1).padStart(2, '0')}`}
-                  value={userWptIdent}
-                  onInput={(e) => setUserWptIdent((e.target as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                  style={{
-                    height: '38px',
-                    background: '#050608',
-                    border: '1.5px solid #00ffff',
-                    borderRadius: '6px',
-                    color: '#00ffff',
-                    fontSize: '15px',
-                    fontWeight: 600,
-                    padding: '0 8px',
-                  }}
-                />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={3}
-                  value={userWptBrg}
-                  onInput={(e) => setUserWptBrg((e.target as HTMLInputElement).value.replace(/[^0-9]/g, ''))}
-                  placeholder="BRG°"
-                  title="Bearing from aircraft (°T)"
-                  style={{
-                    height: '38px',
-                    background: '#050608',
-                    border: '1px solid #3c4452',
-                    borderRadius: '6px',
-                    color: '#ffffff',
-                    fontSize: '14px',
-                    textAlign: 'center',
-                  }}
-                />
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  maxLength={5}
-                  value={userWptDist}
-                  onInput={(e) => setUserWptDist((e.target as HTMLInputElement).value.replace(/[^0-9.]/g, ''))}
-                  placeholder="NM"
-                  title="Distance from aircraft (NM)"
-                  style={{
-                    height: '38px',
-                    background: '#050608',
-                    border: '1px solid #3c4452',
-                    borderRadius: '6px',
-                    color: '#ffffff',
-                    fontSize: '14px',
-                    textAlign: 'center',
-                  }}
-                />
+              <AxisTouchKeyboard
+                value={userWptIdent}
+                maxLength={6}
+                compact={true}
+                placeholder={`USR${String(userWpts.length + 1).padStart(2, '0')}`}
+                onChange={(next) => setUserWptIdent(next.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                onEnter={() => { /* saved via buttons below */ }}
+              />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <div class="axis-menu-row" style={{ height: '38px', padding: '0 6px', justifyContent: 'space-between', cursor: 'default' }}>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ width: '28px', height: '28px', padding: 0, fontSize: '14px' }}
+                    onClick={() => setUserWptBrg(String(((Number(userWptBrg || '360') - 10 + 360) % 360) || 360))}
+                  >
+                    −
+                  </button>
+                  <span style={{ fontSize: '12.5px', color: '#cfd4dc' }}>
+                    BRG <strong style={{ color: '#00f0ff' }}>{String(Number(userWptBrg || '360')).padStart(3, '0')}°</strong>
+                  </span>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ width: '28px', height: '28px', padding: 0, fontSize: '14px' }}
+                    onClick={() => setUserWptBrg(String(((Number(userWptBrg || '360') + 10) % 360) || 360))}
+                  >
+                    +
+                  </button>
+                </div>
+                <div class="axis-menu-row" style={{ height: '38px', padding: '0 6px', justifyContent: 'space-between', cursor: 'default' }}>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ width: '28px', height: '28px', padding: 0, fontSize: '14px' }}
+                    onClick={() => setUserWptDist(String(Math.max(1, Number(userWptDist || '5') - 1)))}
+                  >
+                    −
+                  </button>
+                  <span style={{ fontSize: '12.5px', color: '#cfd4dc' }}>
+                    DIS <strong style={{ color: '#00f0ff' }}>{Number(userWptDist || '5')}NM</strong>
+                  </span>
+                  <button
+                    type="button"
+                    class="axis-pill-btn"
+                    style={{ width: '28px', height: '28px', padding: 0, fontSize: '14px' }}
+                    onClick={() => setUserWptDist(String(Math.min(100, Number(userWptDist || '5') + 1)))}
+                  >
+                    +
+                  </button>
+                </div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <button

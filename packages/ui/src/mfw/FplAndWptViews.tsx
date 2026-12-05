@@ -10,6 +10,7 @@ import type {
 import type { WorldSnapshot } from '../world/worldDataStore.js';
 import { MovingMap } from './MovingMap.js';
 import { renderVsdCanvas } from './VsdCanvas.js';
+import { AxisTouchKeyboard, GarminBackspaceIcon, GarminEnterIcon } from '../components/AxisTouchKeyboard.js';
 
 function FplVsdInset({ state, world }: { state: AxisState; world: WorldSnapshot }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -2720,28 +2721,41 @@ export function WptInfoView({
       </div>
 
       {searchOpen && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', flexShrink: 0 }}>
-          <input
-            type="text"
-            autoFocus
-            placeholder="Search Airport / VOR (e.g. KAWO, KPAE, KSEA, PAE)"
+        <div class="axis-trainer-modal" style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '8px 10px', flexShrink: 0 }}>
+          <AxisTouchKeyboard
             value={query}
-            onInput={(e) => setQuery((e.target as HTMLInputElement).value.toUpperCase())}
-            style={{
-              width: '100%',
-              background: '#050608',
-              color: '#00ffff',
-              border: '1.5px solid #00ffff',
-              borderRadius: '7px',
-              padding: '7px 10px',
-              fontSize: '15px',
-              fontWeight: 500,
+            maxLength={6}
+            compact={true}
+            showFind={true}
+            subText={
+              searchResults.length > 0
+                ? `${searchResults[0].ident} · ${searchResults[0].name}`
+                : query.length > 0
+                  ? 'No matches found'
+                  : 'Enter Airport / VOR Ident'
+            }
+            onChange={(next) => setQuery(next.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+            onFind={() => {
+              if (searchResults[0]?.airport) {
+                setSelectedApt(searchResults[0].airport);
+                setQuery('');
+                setSearchOpen(false);
+              }
+            }}
+            onEnter={() => {
+              if (searchResults[0]?.airport) {
+                setSelectedApt(searchResults[0].airport);
+                setQuery('');
+                setSearchOpen(false);
+              } else {
+                setSearchOpen(false);
+              }
             }}
           />
           {query.length > 0 && searchResults.length > 0 && (
             <div
               class="axis-card"
-              style={{ maxHeight: '140px', overflowY: 'auto', padding: '5px', display: 'flex', flexDirection: 'column', gap: '4px' }}
+              style={{ maxHeight: '110px', overflowY: 'auto', padding: '4px', display: 'flex', flexDirection: 'column', gap: '3px' }}
             >
               {searchResults.map((item) => (
                 <button
@@ -3701,73 +3715,92 @@ export function DirectToModal({
           </div>
 
           {pickerOpen && (
-            <input
-              type="text"
-              autoFocus
-              placeholder="Search Ident / City (e.g. KAWO, KPAE, KSEA)"
+            <AxisTouchKeyboard
               value={query}
-              onInput={(e) => {
-                setQuery((e.target as HTMLInputElement).value.toUpperCase());
+              maxLength={6}
+              compact={true}
+              showFind={true}
+              subText={
+                target
+                  ? `${target.ident} · ${target.name}`
+                  : query.length > 0
+                    ? 'No matches found'
+                    : 'Enter Waypoint Ident'
+              }
+              onChange={(next) => {
+                setQuery(next.toUpperCase().replace(/[^A-Z0-9]/g, ''));
                 setSelected(null);
               }}
-              style={{
-                width: '100%',
-                background: '#000000',
-                color: '#00f0ff',
-                border: '2px solid #00f0ff',
-                borderRadius: '6px',
-                padding: '6px 10px',
-                fontSize: '15px',
-                fontWeight: 500,
-              }}
+              onFind={() => setPickerOpen(false)}
+              onEnter={() => setPickerOpen(false)}
             />
           )}
 
           {courseEditOpen && (
-            /* Exact 046_direct_to__course_to.png Enter Course with Reciprocal Radial + Course | Radial Toggle! */
-            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={3}
-                placeholder={String(displayCourseDeg).padStart(3, '0')}
-                value={courseStr}
-                onInput={(e) => setCourseStr((e.target as HTMLInputElement).value.replace(/[^0-9]/g, ''))}
-                style={{
-                  width: '68px',
-                  background: '#050608',
-                  color: '#00f0ff',
-                  border: '1.5px solid #00f0ff',
-                  borderRadius: '5px',
-                  padding: '4px 6px',
-                  fontSize: '15px',
-                  fontWeight: 600,
-                  textAlign: 'center',
-                }}
-              />
-              <span style={{ fontSize: '12.5px', color: '#cfd4dc', fontWeight: 500 }}>
-                Radial <strong style={{ color: '#ffffff' }}>R-{String((displayCourseDeg + 180) % 360 || 360).padStart(3, '0')}</strong>
-              </span>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                style={{ padding: '4px 8px', fontSize: '11.5px' }}
-                onClick={() => {
-                  const rec = ((displayCourseDeg + 180) % 360) || 360;
-                  setCourseStr(String(rec).padStart(3, '0'));
-                }}
-                title="Invert between inbound Course and outbound Radial"
-              >
+            /* Exact 046_direct_to__course_to.png Garmin AXIS Numeric Circular Pad + Reciprocal Radial! */
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: '#111419', border: '1px solid #353b45', borderRadius: '8px', padding: '8px 10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <div
+                  style={{
+                    background: '#00f0ff',
+                    color: '#000000',
+                    borderRadius: '3px',
+                    padding: '2px 10px',
+                    fontSize: '20px',
+                    fontWeight: 700,
+                    letterSpacing: '0.05em',
+                  }}
+                >
+                  {(courseStr || String(displayCourseDeg).padStart(3, '0')).padEnd(3, '_')}°
+                </div>
+                <span style={{ fontSize: '12.5px', color: '#cfd4dc', fontWeight: 500 }}>
+                  Radial <strong style={{ color: '#ffffff' }}>R-{String((displayCourseDeg + 180) % 360 || 360).padStart(3, '0')}</strong>
+                </span>
+                <button
+                  type="button"
+                  class="axis-pill-btn"
+                  style={{ height: '32px', padding: '0 8px', display: 'flex', alignItems: 'center' }}
+                  onClick={() => setCourseStr((p) => p.slice(0, -1))}
+                  title="Backspace"
+                >
+                  <GarminBackspaceIcon />
+                </button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '5px' }}>
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    class="axis-circle-key"
+                    style={{ width: '36px', height: '36px', fontSize: '15px', margin: '0 auto' }}
+                    onClick={() => setCourseStr((p) => (p.length >= 3 ? d : p + d))}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  class="axis-pill-btn"
+                  style={{ padding: '4px 8px', fontSize: '11.5px' }}
+                  onClick={() => {
+                    const rec = ((displayCourseDeg + 180) % 360) || 360;
+                    setCourseStr(String(rec).padStart(3, '0'));
+                  }}
+                  title="Invert between inbound Course and outbound Radial"
+                >
                 Course / Radial
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn cyan-outline"
-                style={{ padding: '4px 10px', fontSize: '12px', marginLeft: 'auto' }}
-                onClick={() => setCourseEditOpen(false)}
-              >
-                Enter
-              </button>
+                </button>
+                <button
+                  type="button"
+                  class="axis-pill-btn cyan-outline"
+                  style={{ padding: '4px 10px', marginLeft: 'auto', display: 'flex', alignItems: 'center' }}
+                  onClick={() => setCourseEditOpen(false)}
+                >
+                  <GarminEnterIcon />
+                </button>
+              </div>
             </div>
           )}
 

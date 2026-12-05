@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { AxisState, CdiSource, DisplayCommand } from '@axis/protocol';
 import type { PfwTouchTarget } from './PfwCanvas.js';
+import { GarminBackspaceIcon, GarminEnterIcon } from '../components/AxisTouchKeyboard.js';
 
 export interface PfwTouchModalProps {
   target: Exclude<PfwTouchTarget, null | 'HSI_CENTER'>;
@@ -35,7 +36,7 @@ export function PfwTouchModal({
 
   const title =
     target === 'BARO'
-      ? 'Baro Control'
+      ? 'BARO'
       : target === 'ALT_BUG'
         ? 'Selected Altitude'
         : target === 'HDG_PILL'
@@ -44,7 +45,7 @@ export function PfwTouchModal({
             ? 'CDI & Course'
             : target === 'IAS_BUG'
               ? 'Selected Airspeed'
-              : 'AFCS Flight Control';
+              : 'Automatic Flight Control System';
 
   const maxDigits = target === 'BARO' ? 4 : target === 'ALT_BUG' ? 5 : 3;
 
@@ -147,153 +148,168 @@ export function PfwTouchModal({
           <span style={{ width: '24px' }} />
         </div>
 
-        {target === 'AFCS_FMA' ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
-            {/* Live AFCS Status Readout */}
-            <div
+        {target === 'AFCS_FMA' ? (() => {
+          /* Exact 029_pfd_touch_afcs.png Garmin AXIS Automatic Flight Control System Modal! */
+          const ledBar = (active: boolean, armed = false) => (
+            <span
               style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr 1fr',
-                background: 'rgba(0, 22, 54, 0.85)',
-                border: '1px solid #2b4a7a',
+                width: '36px',
+                height: '5px',
+                borderRadius: '2.5px',
+                background: active ? '#00ff00' : armed ? '#ffffff' : '#101318',
+                boxShadow: active ? '0 0 6px #00ff00' : 'none',
+              }}
+            />
+          );
+          const afcsKey = (opts: {
+            label: string;
+            active?: boolean;
+            armed?: boolean;
+            blue?: boolean;
+            boxed?: boolean;
+            multiline?: [string, string];
+            onClick: () => void;
+          }) => (
+            <button
+              type="button"
+              onClick={opts.onClick}
+              style={{
+                height: '66px',
                 borderRadius: '8px',
-                padding: '8px 10px',
-                textAlign: 'center',
+                border: opts.blue
+                  ? '1.5px solid #45a8ff'
+                  : opts.active
+                    ? '2px solid #00f0ff'
+                    : '1px solid #30353d',
+                background: opts.blue
+                  ? 'linear-gradient(180deg, #3290e8 0%, #1558a8 100%)'
+                  : 'linear-gradient(180deg, #2d3138 0%, #16181c 100%)',
+                color: '#ffffff',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+                padding: '4px',
               }}
             >
-              <div>
-                <div style={{ fontSize: '11px', color: '#9ea6b2' }}>LATERAL</div>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: afcs.fdActive || afcs.apEngaged ? '#00ff00' : '#7b828d' }}>
-                  {afcs.fdActive || afcs.apEngaged ? afcs.lateralActive : 'OFF'}
+              {opts.multiline ? (
+                <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05, fontSize: '15px', fontWeight: 500, color: '#d0d5dd' }}>
+                  <span>{opts.multiline[0]}</span>
+                  <span>{opts.multiline[1]}</span>
                 </div>
-                {afcs.lateralArmed && <div style={{ fontSize: '11px', color: '#ffffff' }}>{afcs.lateralArmed}</div>}
-              </div>
-              <div style={{ borderLeft: '1px solid #162a48', borderRight: '1px solid #162a48' }}>
-                <div style={{ fontSize: '11px', color: '#9ea6b2' }}>ENGAGE</div>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: afcs.apEngaged ? '#00ff00' : afcs.fdActive ? '#00ffff' : '#7b828d' }}>
-                  {afcs.apEngaged ? (afcs.ydEngaged ? 'AP YD' : 'AP') : afcs.fdActive ? 'FD' : 'OFF'}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: '11px', color: '#9ea6b2' }}>VERTICAL</div>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: afcs.fdActive || afcs.apEngaged ? '#00ff00' : '#7b828d' }}>
-                  {afcs.fdActive || afcs.apEngaged ? afcs.verticalActive : 'OFF'}
-                </div>
-                {afcs.verticalArmed && <div style={{ fontSize: '11px', color: '#ffffff' }}>{afcs.verticalArmed}</div>}
-              </div>
-            </div>
-
-            {/* Engage / Safety Row */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-              <button
-                type="button"
-                class={`axis-pill-btn ${afcs.fdActive ? 'active-cyan' : ''}`}
-                style={{ height: '54px', fontSize: '18px', fontWeight: 600 }}
-                onClick={() => onCommand({ type: 'AFCS_TOGGLE_FD' })}
-              >
-                FD
-              </button>
-              <button
-                type="button"
-                class={`axis-pill-btn ${afcs.apEngaged ? 'active-cyan' : ''}`}
-                style={{ height: '54px', fontSize: '18px', fontWeight: 600 }}
-                onClick={() => onCommand({ type: 'AFCS_TOGGLE_AP' })}
-              >
-                AP
-              </button>
-              <button
-                type="button"
-                class={`axis-pill-btn ${afcs.ydEngaged ? 'active-cyan' : ''}`}
-                style={{ height: '54px', fontSize: '18px', fontWeight: 600 }}
-                onClick={() => onCommand({ type: 'AFCS_TOGGLE_YD' })}
-              >
-                YD
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                style={{ height: '54px', fontSize: '18px', fontWeight: 700, color: '#00ffff', borderColor: '#23a8ff' }}
-                onClick={() => onCommand({ type: 'AFCS_PRESS_LVL' })}
-              >
-                LVL
-              </button>
-            </div>
-
-            {/* Lateral Modes */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-              {(['HDG', 'TRK', 'NAV'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  class={`axis-pill-btn ${afcs.lateralActive === m || (m === 'NAV' && afcs.lateralActive === 'GPS') ? 'active-cyan' : ''}`}
-                  style={{ height: '50px', fontSize: '17px' }}
-                  onClick={() => onCommand({ type: 'AFCS_SELECT_LATERAL', mode: m })}
+              ) : opts.boxed ? (
+                <span
+                  style={{
+                    fontSize: '16px',
+                    fontWeight: 700,
+                    padding: '1px 7px',
+                    borderRadius: '3px',
+                    background: opts.blue ? '#0b0e12' : 'transparent',
+                    border: opts.blue ? '1px solid #0b0e12' : '1.5px solid #e6eaf0',
+                    color: '#ffffff',
+                    lineHeight: 1.15,
+                  }}
                 >
-                  {m}
-                </button>
-              ))}
-              <button
-                type="button"
-                class={`axis-pill-btn ${afcs.apprArmed ? 'active-cyan' : ''}`}
-                style={{ height: '50px', fontSize: '17px' }}
-                onClick={() => onCommand({ type: 'AFCS_TOGGLE_APR' })}
-              >
-                APR
-              </button>
-            </div>
+                  {opts.label}
+                </span>
+              ) : (
+                <span style={{ fontSize: '17px', fontWeight: 600, color: '#ffffff' }}>{opts.label}</span>
+              )}
+              {!opts.multiline && ledBar(Boolean(opts.active), Boolean(opts.armed))}
+            </button>
+          );
 
-            {/* Vertical Modes */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-              {(['ALT', 'VS', 'IAS'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  class={`axis-pill-btn ${afcs.verticalActive === m ? 'active-cyan' : ''}`}
-                  style={{ height: '50px', fontSize: '17px' }}
-                  onClick={() => onCommand({ type: 'AFCS_SELECT_VERTICAL', mode: m })}
-                >
-                  {m}
-                </button>
-              ))}
-              <button
-                type="button"
-                class={`axis-pill-btn ${afcs.vnavArmed ? 'active-cyan' : ''}`}
-                style={{ height: '50px', fontSize: '17px' }}
-                onClick={() => onCommand({ type: 'AFCS_TOGGLE_VNAV' })}
-              >
-                VNV
-              </button>
-            </div>
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, paddingTop: '4px' }}>
+              {/* Top Row: FD | [AP] | Blue [LVL] | ESP (Exact 029_pfd_touch_afcs.png!) */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
+                {afcsKey({ label: 'FD', active: afcs.fdActive, onClick: () => onCommand({ type: 'AFCS_TOGGLE_FD' }) })}
+                {afcsKey({ label: 'AP', active: afcs.apEngaged, boxed: true, onClick: () => onCommand({ type: 'AFCS_TOGGLE_AP' }) })}
+                {afcsKey({
+                  label: 'LVL',
+                  active: afcs.lateralActive === 'LVL',
+                  blue: true,
+                  boxed: true,
+                  onClick: () => onCommand({ type: 'AFCS_PRESS_LVL' }),
+                })}
+                {afcsKey({
+                  label: 'ESP',
+                  active: true,
+                  onClick: () => onCommand({ type: 'AFCS_TOGGLE_YD' }),
+                })}
+              </div>
 
-            {/* Pitch / VS / IAS Nose-Down & Nose-Up Wheel */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginTop: 'auto' }}>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                style={{ height: '50px', fontSize: '16px' }}
-                onClick={() => onCommand({ type: 'AFCS_WHEEL_STEP', delta: -1 })}
-              >
-                NOSE DN ▼
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                style={{ height: '50px', fontSize: '16px' }}
-                onClick={() => onCommand({ type: 'AFCS_WHEEL_STEP', delta: 1 })}
-              >
-                NOSE UP ▲
-              </button>
-              <button
-                type="button"
-                class="axis-pill-btn"
-                style={{ height: '50px', fontSize: '16px', color: '#ffd000' }}
-                onClick={() => onCommand({ type: 'AFCS_PRESS_TOGA' })}
-              >
-                TO/GA
-              </button>
+              <div style={{ height: '1px', background: '#262b33' }} />
+
+              {/* Lower Split Grid: Left 2x2 Lateral (APR/NAV, HDG/TRK) | Vertical Divider | Right 2x3 Vertical (IAS/VNAV, VS/ALT, Nose Down/Up) */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1px 1fr', gap: '14px', alignItems: 'start', flex: 1 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  {afcsKey({
+                    label: 'APR',
+                    active: afcs.verticalActive === 'GP' || afcs.verticalActive === 'GS',
+                    armed: afcs.apprArmed,
+                    onClick: () => onCommand({ type: 'AFCS_TOGGLE_APR' }),
+                  })}
+                  {afcsKey({
+                    label: 'NAV',
+                    active: afcs.fdActive && (afcs.lateralActive === 'GPS' || afcs.lateralActive === 'VOR' || afcs.lateralActive === 'LOC'),
+                    armed: afcs.lateralArmed !== null,
+                    onClick: () => onCommand({ type: 'AFCS_SELECT_LATERAL', mode: 'NAV' }),
+                  })}
+                  {afcsKey({
+                    label: 'HDG',
+                    active: afcs.fdActive && afcs.lateralActive === 'HDG',
+                    onClick: () => onCommand({ type: 'AFCS_SELECT_LATERAL', mode: 'HDG' }),
+                  })}
+                  {afcsKey({
+                    label: 'TRK',
+                    active: afcs.fdActive && afcs.lateralActive === 'TRK',
+                    onClick: () => onCommand({ type: 'AFCS_SELECT_LATERAL', mode: 'TRK' }),
+                  })}
+                </div>
+
+                <div style={{ width: '1px', height: '100%', minHeight: '210px', background: '#262b33' }} />
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  {afcsKey({
+                    label: 'IAS',
+                    active: afcs.fdActive && afcs.verticalActive === 'IAS',
+                    onClick: () => onCommand({ type: 'AFCS_SELECT_VERTICAL', mode: 'IAS' }),
+                  })}
+                  {afcsKey({
+                    label: 'VNAV',
+                    active: afcs.verticalActive === 'VPTH',
+                    armed: afcs.vnavArmed,
+                    onClick: () => onCommand({ type: 'AFCS_TOGGLE_VNAV' }),
+                  })}
+                  {afcsKey({
+                    label: 'VS',
+                    active: afcs.fdActive && afcs.verticalActive === 'VS',
+                    onClick: () => onCommand({ type: 'AFCS_SELECT_VERTICAL', mode: 'VS' }),
+                  })}
+                  {afcsKey({
+                    label: 'ALT',
+                    active: afcs.fdActive && (afcs.verticalActive === 'ALT' || afcs.verticalActive === 'ALTS'),
+                    armed: afcs.verticalArmed === 'ALTS',
+                    onClick: () => onCommand({ type: 'AFCS_SELECT_VERTICAL', mode: 'ALT' }),
+                  })}
+                  {afcsKey({
+                    label: 'Nose Down',
+                    multiline: ['Nose', 'Down'],
+                    onClick: () => onCommand({ type: 'AFCS_WHEEL_STEP', delta: -1 }),
+                  })}
+                  {afcsKey({
+                    label: 'Nose Up',
+                    multiline: ['Nose', 'Up'],
+                    onClick: () => onCommand({ type: 'AFCS_WHEEL_STEP', delta: 1 }),
+                  })}
+                </div>
+              </div>
             </div>
-          </div>
-        ) : (
+          );
+        })() : (
           /* Numeric Circular Keypad + Context Action Buttons (Exact Trainer Modal Aesthetic!) */
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
             {target === 'DTK_PILL' && (
@@ -312,9 +328,20 @@ export function PfwTouchModal({
               </div>
             )}
 
-            <div class="axis-tune-body" style={{ gridTemplateColumns: '1fr 132px', flex: 1 }}>
-              <div class="axis-tune-left" style={{ justifyContent: 'flex-start', gap: '16px' }}>
-                <div class="axis-cyan-readout" style={{ marginBottom: '2px', fontSize: '28px' }}>
+            <div class="axis-tune-body" style={{ gridTemplateColumns: '1fr 1px 136px', gap: '12px', flex: 1 }}>
+              <div class="axis-tune-left" style={{ justifyContent: 'flex-start', gap: '14px' }}>
+                <div
+                  style={{
+                    background: '#00f0ff',
+                    color: '#000000',
+                    borderRadius: '3px',
+                    padding: '3px 10px',
+                    fontSize: '28px',
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                    alignSelf: 'center',
+                  }}
+                >
                   {displayText}
                 </div>
                 <div
@@ -322,7 +349,7 @@ export function PfwTouchModal({
                     display: 'grid',
                     gridTemplateColumns: 'repeat(3, 66px)',
                     justifyContent: 'center',
-                    gap: '12px 18px',
+                    gap: '12px 16px',
                   }}
                 >
                   {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
@@ -330,24 +357,53 @@ export function PfwTouchModal({
                       {d}
                     </button>
                   ))}
-                  <div />
+                  {target === 'ALT_BUG' ? (
+                    <button
+                      type="button"
+                      class="axis-circle-key"
+                      style={{ fontSize: '18px' }}
+                      onClick={() => setDigits((p) => (p.startsWith('-') ? p.slice(1) : `-${p}`))}
+                    >
+                      +/−
+                    </button>
+                  ) : (
+                    <div />
+                  )}
                   <button type="button" class="axis-circle-key" onClick={() => pushDigit('0')}>
                     0
                   </button>
-                  <div />
+                  {target === 'ALT_BUG' ? (
+                    <button
+                      type="button"
+                      class="axis-circle-key"
+                      style={{ fontSize: '18px' }}
+                      onClick={() => setDigits((p) => (p.length + 3 <= maxDigits ? `${p}000` : `${p}00`.slice(0, maxDigits)))}
+                    >
+                      000
+                    </button>
+                  ) : target === 'BARO' ? (
+                    <button type="button" class="axis-circle-key" onClick={() => { /* decimal auto-formatted */ }}>
+                      .
+                    </button>
+                  ) : (
+                    <div />
+                  )}
                 </div>
               </div>
+
+              {/* Exact 024_pfd_touch_alt.png vertical divider */}
+              <div style={{ width: '1px', height: '100%', background: '#3a404a' }} />
 
               {/* Right Action Column */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <button
                   type="button"
                   class="axis-pill-btn"
-                  style={{ height: '54px', fontSize: '20px' }}
+                  style={{ height: '54px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                   onClick={() => setDigits((p) => p.slice(0, -1))}
                   title="Backspace"
                 >
-                  ⌫
+                  <GarminBackspaceIcon />
                 </button>
 
                 {target === 'BARO' && (
@@ -604,10 +660,10 @@ export function PfwTouchModal({
                 <button
                   type="button"
                   class="axis-pill-btn cyan-outline"
-                  style={{ height: '58px', marginTop: 'auto', fontSize: '18px', fontWeight: 600 }}
+                  style={{ height: '58px', marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                   onClick={commitDigits}
                 >
-                  ↵ Enter
+                  <GarminEnterIcon />
                 </button>
               </div>
             </div>

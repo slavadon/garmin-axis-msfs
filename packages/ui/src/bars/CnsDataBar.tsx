@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, DisplayId, TransponderMode } from '@axis/protocol';
 import type { ConnectionStatus } from '../transport/wsClient.js';
 import type { WorldSnapshot } from '../world/worldDataStore.js';
+import { AxisTouchKeyboard } from '../components/AxisTouchKeyboard.js';
 
 export interface CnsDataBarProps {
   state: AxisState;
@@ -709,61 +710,15 @@ export function CnsDataBar({
                 )}
               </div>
             ) : modal.kind === 'XPDR' && flightIdOpen ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1 }}>
-                <div class="axis-cyan-readout" style={{ marginTop: '4px', fontSize: '28px', letterSpacing: '0.08em' }}>
-                  {flightIdDraft || '--------'}
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-                  {['N172SP', 'N182T', 'N12345', 'VFR172'].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      class={`axis-pill-btn ${flightIdDraft === preset ? 'active-cyan' : ''}`}
-                      style={{ height: '48px', fontSize: '15px', fontWeight: 600 }}
-                      onClick={() => setFlightIdDraft(preset)}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  maxLength={8}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+                {/* Exact 017_top_xpdr__flight_id.png Garmin AXIS QWERTY Touch Keyboard (ZERO native HTML input!) */}
+                <AxisTouchKeyboard
                   value={flightIdDraft}
-                  placeholder="Enter Tail / Callsign (e.g. N172SP)"
-                  onInput={(ev) =>
-                    setFlightIdDraft((ev.currentTarget as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
-                  }
-                  style={{
-                    height: '44px',
-                    background: '#0a0c10',
-                    border: '1.5px solid #3c4452',
-                    borderRadius: '7px',
-                    color: '#00ffff',
-                    fontSize: '18px',
-                    fontWeight: 600,
-                    padding: '0 12px',
-                    outline: 'none',
-                  }}
+                  maxLength={8}
+                  showSpace={true}
+                  onChange={(next) => setFlightIdDraft(next.toUpperCase().replace(/[^A-Z0-9 ]/g, ''))}
+                  onEnter={() => saveFlightId(flightIdDraft)}
                 />
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    class="axis-pill-btn"
-                    style={{ height: '54px', fontSize: '17px' }}
-                    onClick={() => saveFlightId('')}
-                  >
-                    Clear ID
-                  </button>
-                  <button
-                    type="button"
-                    class="axis-pill-btn cyan-outline"
-                    style={{ height: '54px', fontSize: '17px', fontWeight: 600 }}
-                    onClick={() => saveFlightId(flightIdDraft)}
-                  >
-                    ↵ Save Flight ID
-                  </button>
-                </div>
               </div>
             ) : modal.kind === 'XPDR' ? (
               /* Exact 06_xpdr_tune.png Octal Layout */
