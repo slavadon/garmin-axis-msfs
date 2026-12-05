@@ -135,12 +135,12 @@
   background: transparent;
   border: none;
   color: #ffffff;
-  padding: 2px 5px;
+  padding: 2px 4px 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  gap: 1px;
+  justify-content: center;
+  gap: 0px;
   cursor: pointer;
   line-height: 1;
 }
@@ -160,22 +160,22 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
   color: #c6cbd2;
   white-space: nowrap;
-  line-height: 1.05;
-  margin-top: 1px;
+  line-height: 1;
+  margin-top: 0px;
 }
 
 .axis-key-flag {
   color: #ffffff;
   font-weight: 700;
-  font-size: 13px;
+  font-size: 11.5px;
 }
 
 .axis-freq-big {
-  font-size: 22px;
+  font-size: 20.5px;
   font-weight: 500;
   letter-spacing: -0.01em;
   line-height: 1.02;
@@ -194,7 +194,7 @@
 }
 
 .axis-key-station {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   color: #e4e6ea;
   letter-spacing: 0.01em;
@@ -202,7 +202,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 102px;
-  line-height: 1;
+  line-height: 1.08;
 }
 
 .axis-nav-key {
@@ -235,29 +235,32 @@
 }
 
 .axis-databar-lbl {
-  font-size: 13px;
+  font-size: 12px;
   color: #d4d8df;
   font-weight: 500;
   white-space: nowrap;
+  line-height: 1;
 }
 
 .axis-databar-val {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 600;
   color: var(--axis-magenta);
   white-space: nowrap;
+  line-height: 1.02;
 }
 
 .axis-databar-val .unit {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .axis-databar-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   color: #ffffff;
   white-space: nowrap;
+  line-height: 1.08;
 }
 
 /* Joined Transponder | IDENT Pill */
