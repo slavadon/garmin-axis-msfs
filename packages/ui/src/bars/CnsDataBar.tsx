@@ -279,7 +279,7 @@ export function CnsDataBar({
           <div class="axis-key-subrow">
             <span>NAV 1</span>
           </div>
-          <div class="axis-freq-big white" style={nav1Open ? { fontSize: '20px', lineHeight: 0.98 } : undefined}>
+          <div class="axis-freq-big white">
             {formatNavMhz(r.nav1ActiveKhz)}
           </div>
           {nav1Open && (
@@ -287,11 +287,11 @@ export function CnsDataBar({
               style={{
                 background: '#00ffff',
                 color: '#000000',
-                fontSize: '11.5px',
+                fontSize: '10px',
                 fontWeight: 700,
-                padding: '0 6px',
+                padding: '0 5px',
                 borderRadius: '2px',
-                lineHeight: 1.08,
+                lineHeight: 1.05,
               }}
             >
               {formatNavMhz(r.nav1StandbyKhz)}

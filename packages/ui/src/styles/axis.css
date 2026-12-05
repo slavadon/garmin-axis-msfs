@@ -135,12 +135,11 @@
   background: transparent;
   border: none;
   color: #ffffff;
-  padding: 2px 4px 2px;
-  display: flex;
-  flex-direction: column;
+  padding: 2px 4px 1px;
+  display: grid;
+  grid-template-rows: 13px 23px 11px;
   align-items: center;
-  justify-content: center;
-  gap: 0px;
+  justify-items: center;
   cursor: pointer;
   line-height: 1;
 }
@@ -165,7 +164,7 @@
   color: #c6cbd2;
   white-space: nowrap;
   line-height: 1;
-  margin-top: 0px;
+  height: 13px;
 }
 
 .axis-key-flag {
@@ -175,10 +174,13 @@
 }
 
 .axis-freq-big {
-  font-size: 20.5px;
+  font-size: 21px;
   font-weight: 500;
   letter-spacing: -0.01em;
-  line-height: 1.02;
+  line-height: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
 }
 
 .axis-freq-big.green {
@@ -194,7 +196,7 @@
 }
 
 .axis-key-station {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
   color: #e4e6ea;
   letter-spacing: 0.01em;
@@ -202,15 +204,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 102px;
-  line-height: 1.08;
+  line-height: 1;
 }
 
 .axis-nav-key {
   min-width: 112px;
   width: 112px;
-  justify-content: flex-start;
-  padding-top: 3px;
-  gap: 1px;
+  display: grid;
+  grid-template-rows: 13px 23px 11px;
+  align-items: center;
+  justify-items: center;
+  padding: 2px 4px 1px;
 }
 
 /* Center Configurable Data Bar (Pure Black, No Pill Border) */
@@ -219,23 +223,24 @@
   min-width: 150px;
   background: #000000;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-evenly;
   padding: 0 2px;
   gap: 4px;
 }
 
 .axis-databar-cell {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: 13px 23px 11px;
   align-items: center;
-  justify-content: center;
-  line-height: 1.04;
+  justify-items: center;
+  padding: 2px 2px 1px;
+  line-height: 1;
   min-width: 0;
 }
 
 .axis-databar-lbl {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #d4d8df;
   font-weight: 500;
   white-space: nowrap;
@@ -247,20 +252,23 @@
   font-weight: 600;
   color: var(--axis-magenta);
   white-space: nowrap;
-  line-height: 1.02;
+  line-height: 1;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
 }
 
 .axis-databar-val .unit {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
 .axis-databar-sub {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
   color: #ffffff;
   white-space: nowrap;
-  line-height: 1.08;
+  line-height: 1;
 }
 
 /* Joined Transponder | IDENT Pill */
@@ -280,11 +288,11 @@
   background: transparent;
   border: none;
   color: #ffffff;
-  padding: 3px 8px 4px;
-  display: flex;
-  flex-direction: column;
+  padding: 2px 8px 1px;
+  display: grid;
+  grid-template-rows: 13px 23px 11px;
   align-items: center;
-  justify-content: space-between;
+  justify-items: center;
   cursor: pointer;
 }
 
@@ -293,7 +301,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 13px;
+  height: 13px;
   font-size: 10.5px;
   font-weight: 600;
   color: #cfd4dc;
@@ -301,7 +309,7 @@
 }
 
 .axis-xpdr-botrow {
-  display: flex;
+  display: inline-flex;
   align-items: baseline;
   justify-content: center;
   gap: 3px;
@@ -312,11 +320,15 @@
   flex: 0.9;
   background: transparent;
   border: none;
-  font-size: 18.5px;
+  font-size: 17.5px;
   font-weight: 500;
   letter-spacing: 0.01em;
   cursor: pointer;
-  padding: 0 6px;
+  padding: 15px 6px 1px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  line-height: 23px;
 }
 
 .axis-ident-btn:hover {
@@ -762,16 +774,17 @@
 }
 
 .axis-xpdr-code {
-  font-size: 24px;
+  font-size: 21px;
   font-weight: 500;
   color: var(--axis-green);
   line-height: 1;
 }
 
 .axis-xpdr-mode {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
   color: var(--axis-green);
+  line-height: 1;
 }
 
 .axis-audio-key {
@@ -1415,14 +1428,14 @@
     font-size: 18.5px;
   }
   .axis-xpdr-code {
-    font-size: 20px;
+    font-size: 18.5px;
   }
   .axis-xpdr-mode {
-    font-size: 13px;
+    font-size: 12.5px;
   }
   .axis-ident-btn {
     font-size: 15.5px;
-    padding: 0 4px;
+    padding: 15px 4px 1px;
   }
   .axis-databar {
     min-width: 110px;
