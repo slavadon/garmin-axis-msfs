@@ -129,11 +129,12 @@ export class Gfc500Engine {
         this.rollHoldDeg = 0;
         return this.state;
       }
-      // Capture immediately if within 0.85 full-scale deflection & valid active leg, else arm!
+      // Capture immediately if within 0.85 full-scale deflection & valid active source, else arm!
+      const navCdi = cdiSource === 'VOR2' ? telemetry.radios.nav2CdiDeflection : telemetry.radios.nav1CdiDeflection;
       const canCaptureNow =
-        cdiSource === 'GPS' &&
-        flightPlan.nav.activeIdent !== null &&
-        Math.abs(flightPlan.nav.cdiDeflection) < 0.85;
+        cdiSource === 'GPS'
+          ? flightPlan.nav.activeIdent !== null && Math.abs(flightPlan.nav.cdiDeflection) < 0.85
+          : Math.abs(navCdi) < 0.85;
       if (canCaptureNow) {
         this.state.lateralActive = targetMode;
         this.state.lateralArmed = null;
@@ -247,6 +248,15 @@ export class Gfc500Engine {
         this.state.lateralActive = 'GPS';
         this.state.lateralArmed = null;
       }
+    } else if (
+      (this.state.lateralArmed === 'LOC' && cdiSource === 'LOC1') ||
+      (this.state.lateralArmed === 'VOR' && (cdiSource === 'VOR1' || cdiSource === 'VOR2'))
+    ) {
+      const navCdi = cdiSource === 'VOR2' ? telemetry.radios.nav2CdiDeflection : telemetry.radios.nav1CdiDeflection;
+      if (Math.abs(navCdi) < 0.75) {
+        this.state.lateralActive = this.state.lateralArmed;
+        this.state.lateralArmed = null;
+      }
     }
 
     // 3. Automatic Vertical Armed Capture (ALTS, VNAV -> VPTH, APR -> GP)
@@ -325,18 +335,29 @@ export class Gfc500Engine {
         cmdBankDeg = clamp(err * 1.15, -25, 25);
         break;
       }
-      case 'GPS':
-      case 'VOR':
-      case 'LOC': {
+      case 'GPS': {
         if (nav.dtkDeg !== null) {
-          // Intercept course = DTK - clamp(xtk * 35, -45, +45)
-          // Positive XTK = aircraft is RIGHT of course -> turn LEFT (smaller heading)
-          const interceptDeg = clamp(-nav.xtkNm * 35, -45, 45);
+          // Use cdiDeflection (+1 = needle RIGHT = fly RIGHT) scaled by RNP so tracking is sign-safe
+          // regardless of upstream XTK sign conventions (consistent with HSI needle!).
+          const interceptDeg = clamp(nav.cdiDeflection * Math.min(45, Math.max(25, nav.rnpNm * 35)), -45, 45);
           const targetTrack = nav.dtkDeg + interceptDeg;
           const curTrack = telemetry.groundSpeedKt > 20 ? trackMagDeg : telemetry.headingMagDeg;
           const err = signedAngleDiffDeg(targetTrack, curTrack);
           cmdBankDeg = clamp(err * 1.1, -25, 25);
         }
+        break;
+      }
+      case 'VOR':
+      case 'LOC': {
+        const isNav2 = cdiSource === 'VOR2';
+        const cdiDefl = isNav2 ? telemetry.radios.nav2CdiDeflection : telemetry.radios.nav1CdiDeflection;
+        const crsDeg = bugs.selectedCourseDeg;
+        const maxIntercept = this.state.lateralActive === 'LOC' ? 30 : 40;
+        const interceptDeg = clamp(cdiDefl * maxIntercept, -maxIntercept, maxIntercept);
+        const targetTrack = crsDeg + interceptDeg;
+        const curTrack = telemetry.groundSpeedKt > 20 ? trackMagDeg : telemetry.headingMagDeg;
+        const err = signedAngleDiffDeg(targetTrack, curTrack);
+        cmdBankDeg = clamp(err * 1.15, -25, 25);
         break;
       }
       case 'LVL':

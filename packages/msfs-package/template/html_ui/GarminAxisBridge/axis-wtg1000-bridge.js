@@ -345,8 +345,8 @@
       } catch (e) {}
       try {
         sub.on('lnavdata_xtk').handle((v) => {
-          // WT LNAV xtk is positive when aircraft is LEFT of course in some versions; invert if needed to +right
-          if (typeof v === 'number' && !isNaN(v)) this._lnav.xtkNm = -v;
+          // WT LNAV xtk is positive when aircraft is RIGHT of course (matches Axis FlightPlanEngine & Gfc500Engine!)
+          if (typeof v === 'number' && !isNaN(v)) this._lnav.xtkNm = v;
         });
       } catch (e) {}
       try {
@@ -662,7 +662,8 @@
 
       const disNm = this._lnav.disNm !== null ? Number(this._lnav.disNm.toFixed(1)) : (activeWp ? activeWp.legDistNm : null);
       const rnpNm = Math.max(0.1, this._lnav.rnpNm || 2.0);
-      const cdiDeflection = Math.max(-1, Math.min(1, (this._lnav.xtkNm || 0) / rnpNm));
+      // Positive xtkNm = aircraft RIGHT of course -> CDI needle deflects LEFT (-1)
+      const cdiDeflection = Math.max(-1, Math.min(1, -(this._lnav.xtkNm || 0) / rnpNm));
       const eteSec = disNm !== null && gsKt > 15 ? Math.round((disNm / gsKt) * 3600) : null;
       const useGp =
         this._vnav.gpApproachMode > 0 &&

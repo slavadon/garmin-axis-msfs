@@ -2677,5 +2677,36 @@ export function renderPfwCanvas(
   }
 
   ctx.restore(); // end HSI
+
+  // TAWS-B Terrain Awareness PFD Alert Annunciator (Garmin AXIS Pilot's Guide 190-03123):
+  // Red "PULL UP" warning (< 250 ft AGL, descending > 400 fpm away from runway) or Amber "TERRAIN" caution (< 450 ft AGL, descending > 600 fpm)
+  const nearAirportRunway =
+    world?.navdata?.airports?.some(
+      (a) => Math.hypot((a.lat - t.latDeg) * 60, (a.lon - t.lonDeg) * 60) < 1.8
+    ) ?? false;
+  if (!t.onGround && t.iasKt > 40 && !nearAirportRunway) {
+    const isPullUp = aglFt < 250 && t.verticalSpeedFpm < -400;
+    const isTerrainWarn = !isPullUp && aglFt < 450 && t.verticalSpeedFpm < -600;
+    if (isPullUp || isTerrainWarn) {
+      const tw = 96;
+      const th = 24;
+      const tx = cx - tw * 0.5;
+      const ty = Math.max(46, Math.round(height * 0.085));
+      ctx.save();
+      drawRoundedRect(ctx, tx, ty, tw, th, 4);
+      ctx.fillStyle = isPullUp ? '#e50000' : '#ffbe00';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = isPullUp ? '#ffffff' : '#000000';
+      ctx.font = `800 13.5px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isPullUp ? 'PULL UP' : 'TERRAIN', cx, ty + th * 0.5 + 0.5);
+      ctx.restore();
+    }
+  }
+
   ctx.restore(); // end PFW frame
 }

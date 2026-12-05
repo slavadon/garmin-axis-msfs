@@ -186,4 +186,45 @@ describe('Gfc500Engine & Gsa28ServoLoop', () => {
     const descSt = afcs.update(telem, bugs, 'GPS', fpl, C172);
     expect(descSt.fdPitchDeg).toBeLessThanOrEqual(0.5);
   });
+
+  it('turns RIGHT when GPS or LOC CDI needle is deflected RIGHT (+cdiDeflection)', () => {
+    const afcs = new Gfc500Engine();
+    const telem = createInitialTelemetry('c172_g1000');
+    telem.onGround = false;
+    telem.iasKt = 95;
+    telem.groundSpeedKt = 100;
+    telem.headingMagDeg = 27;
+    telem.headingTrueDeg = 42;
+    telem.trackTrueDeg = 42; // 27°M track
+    telem.radios.nav1CdiDeflection = 0.5; // LOC needle RIGHT -> fly RIGHT!
+    const bugs = {
+      selectedHeadingDeg: 27,
+      selectedAltitudeFt: 2500,
+      selectedCourseDeg: 344,
+      selectedIasKt: 85,
+      selectedVsFpm: 0,
+      minimumsFt: null,
+      baroInHg: 29.92,
+      baroStd: false,
+    };
+    const fpl = createEmptyFlightPlan();
+    fpl.nav.activeIdent = 'SAVOY';
+    fpl.nav.dtkDeg = 27;
+    fpl.nav.rnpNm = 1.0;
+    fpl.nav.cdiDeflection = 0.4; // CDI needle RIGHT -> must command RIGHT bank (+fdBankDeg)!
+
+    afcs.toggleAp(telem);
+    afcs.selectLateral('GPS', 'GPS', fpl, telem);
+    const gpsSt = afcs.update(telem, bugs, 'GPS', fpl, C172);
+    expect(gpsSt.fdBankDeg).toBeGreaterThan(5);
+
+    // Localizer tracking on LOC1 (CRS 344°, flying 344°M, needle RIGHT +0.5 -> must turn RIGHT!)
+    telem.headingMagDeg = 344;
+    telem.headingTrueDeg = 359;
+    telem.trackTrueDeg = 359;
+    afcs.selectLateral('NAV', 'LOC1', fpl, telem);
+    const locSt = afcs.update(telem, bugs, 'LOC1', fpl, C172);
+    expect(locSt.lateralActive).toBe('LOC');
+    expect(locSt.fdBankDeg).toBeGreaterThan(5);
+  });
 });
