@@ -623,10 +623,12 @@
               wtIcao: icao,
             });
 
-            if (isHold && globalIdx >= activeGlobal) {
+            // Pick the FIRST upcoming/active hold (never let a later missed-approach hold overwrite an active HILPT!)
+            if (isHold && globalIdx >= activeGlobal && !holdSpec) {
+              const holdFixIdent = safeIdentFromIcao(icao) || ident;
               holdSpec = {
                 waypointUid: uid,
-                ident: ident,
+                ident: holdFixIdent,
                 lat: endLat,
                 lon: endLon,
                 inboundCourseDeg: Math.round(legDef.leg.course || dtkDeg || 360),
@@ -896,7 +898,15 @@
 
           case 'CDI_CYCLE_SOURCE': {
             if (bus && typeof bus.getPublisher === 'function') {
-              bus.getPublisher().pub('cdi_src_switch', true, true, false);
+              if (cmd.source === 'GPS') {
+                bus.getPublisher().pub('cdi_src_set', { type: sdk.NavSourceType.Gps, index: 1 }, true, false);
+              } else if (cmd.source === 'VOR1' || cmd.source === 'LOC1') {
+                bus.getPublisher().pub('cdi_src_set', { type: sdk.NavSourceType.Nav, index: 1 }, true, false);
+              } else if (cmd.source === 'VOR2') {
+                bus.getPublisher().pub('cdi_src_set', { type: sdk.NavSourceType.Nav, index: 2 }, true, false);
+              } else {
+                bus.getPublisher().pub('cdi_src_switch', true, true, false);
+              }
             }
             return;
           }
@@ -912,7 +922,7 @@
           case 'FPL_TOGGLE_SUSP': {
             if (bus && typeof bus.getPublisher === 'function') {
               const nextSusp = !this._lnav.isSuspended;
-              bus.getPublisher().pub('suspend', nextSusp, true, false);
+              bus.getPublisher().pub('suspend_sequencing', nextSusp, true, false);
             }
             this._scheduleFplPush(120);
             return;
@@ -1130,6 +1140,15 @@
           }
 
           case 'FPL_ACTIVATE_MISSED_APPROACH': {
+            // Auto-switch CDI to GPS when activating Missed Approach from an ILS/VOR approach (Garmin AXIS Guide 190-03123)
+            if (this._cdiSource !== 'GPS' && bus && typeof bus.getPublisher === 'function') {
+              bus.getPublisher().pub('cdi_src_set', { type: sdk.NavSourceType.Gps, index: 1 }, true, false);
+              await new Promise((r) => setTimeout(r, 80));
+            }
+            // Also unsuspend sequencing when already suspended at MAP (e.g. RW16R with FMS SUSP)
+            if (bus && typeof bus.getPublisher === 'function') {
+              bus.getPublisher().pub('suspend_sequencing', false, true, false);
+            }
             if (typeof fms.activateMissedApproach === 'function') {
               fms.activateMissedApproach();
             }
@@ -1151,7 +1170,8 @@
                   distance: (cmd.legDistNm || 4.0) * 1852,
                   distanceMinutes: false,
                 });
-                fms.insertHold(parsed.segIndex, parsed.legIndex, holdLeg);
+                // WT garminsdk Fms.insertHold(planIndex, segmentIndex, segmentLegIndex, holdLeg)
+                fms.insertHold(0, parsed.segIndex, parsed.legIndex, holdLeg);
               }
             }
             break;
@@ -1159,7 +1179,7 @@
 
           case 'FPL_EXIT_HOLD': {
             if (bus && typeof bus.getPublisher === 'function') {
-              bus.getPublisher().pub('suspend', false, true, false);
+              bus.getPublisher().pub('suspend_sequencing', false, true, false);
             }
             break;
           }

@@ -398,6 +398,7 @@ export function renderVsdCanvas(
   if (fpl && fpl.waypoints.length > 0 && fpl.activeLegIndex >= 0) {
     let prevPt: { x: number; y: number } | null = null;
     let runningDistNm = 0;
+    let lastLabelRightX = -Infinity;
     for (let i = fpl.activeLegIndex; i < fpl.waypoints.length; i++) {
       const wp = fpl.waypoints[i];
       if (i === fpl.activeLegIndex) {
@@ -432,12 +433,16 @@ export function renderVsdCanvas(
       ctx.lineTo(wx, padT + plotH);
       ctx.stroke();
       ctx.setLineDash([]);
-      // Waypoint ident label along top of VSD stem
+      // Waypoint ident label along top of VSD stem (stagger vertically if within 34px of previous label!)
+      const estHalfW = Math.max(14, wp.ident.length * 2.8);
+      const overlapsPrev = wx - estHalfW < lastLabelRightX + 4;
+      const labelY = overlapsPrev ? padT + 12 : padT + 2;
+      if (!overlapsPrev) lastLabelRightX = wx + estHalfW;
       ctx.fillStyle = isAct ? '#f265ff' : '#d6deea';
       ctx.font = `700 8.5px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(wp.ident, wx, padT + 2);
+      ctx.fillText(wp.ident, wx, labelY);
       ctx.restore();
 
       // VSD Runway Symbol on Terrain Baseline for Airport Waypoints (Pilot's Guide: VSD Runway Symbols!)

@@ -368,7 +368,8 @@ export class MsfsSimConnectAdapter implements SimAdapter {
         const nav1StandbyKhz = Math.round(d.readFloat64());
         const nav1ObsDeg = d.readFloat64();
         const nav1CdiDeflection = d.readFloat64() / 127;
-        const nav1GsDeflection = d.readFloat64() / 119;
+        // MSFS NAV GSI:1 is negative (-119) when glideslope is ABOVE aircraft; negate so +1 = diamond UP (matches PfwCanvas!)
+        const nav1GsDeflection = -d.readFloat64() / 119;
         const nav1HasLoc = d.readFloat64() > 0.5;
         const nav1HasGs = d.readFloat64() > 0.5;
         const nav2ActiveKhz = Math.round(d.readFloat64());

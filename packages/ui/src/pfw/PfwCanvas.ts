@@ -2487,14 +2487,15 @@ export function renderPfwCanvas(
   ctx.fillText(`${padHeading(bugs.selectedCourseDeg)}°`, rightPillX + pillW * 0.5, pillY + 32);
 
   // Exact Garmin AXIS Bottom HSI Navigation Status Banner (PFW_Navigation_Status__GUID-4D0E818A!)
+  // Keep active flight-plan leg + DIS/ETE/ETA visible even on LOC1/VOR1 so pilots retain FAF/MAP distance during ILS/VOR!
   const navPillW = Math.min(278, Math.max(220, hsiR * 1.72));
   const navPillX = cx - navPillW * 0.5;
-  const hasActiveNav = state.cdiSource === 'GPS' && Boolean(nav.activeIdent);
+  const hasActiveNav = Boolean(nav.activeIdent);
   const navBarH = hasActiveNav ? 38 : 22;
   const navBarY = height - navBarH;
 
-  // XTK pill tucked neatly above FMS source strip when off-course >= 0.05 NM
-  if (hasActiveNav && Math.abs(nav.xtkNm) >= 0.05) {
+  // XTK pill tucked neatly above FMS source strip when off-course >= 0.05 NM (GPS CDI only)
+  if (state.cdiSource === 'GPS' && hasActiveNav && Math.abs(nav.xtkNm) >= 0.05) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
     ctx.fillRect(cx - 56, navBarY - 34, 112, 16);
     ctx.fillStyle = '#f265ff';
