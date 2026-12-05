@@ -14,6 +14,7 @@
   "dependencies": {
     "@axis/core": "workspace:*",
     "@axis/protocol": "workspace:*",
+    "navigraph": "^1.4.8",
     "node-simconnect": "^3.4.0",
     "pngjs": "^7.0.0",
     "qrcode-terminal": "^0.12.0",

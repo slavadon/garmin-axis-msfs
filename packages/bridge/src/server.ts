@@ -23,6 +23,7 @@ import { AirspaceFixesService } from './navdata/airspaceFixesService.js';
 import { TileProxyService } from './map/tileProxyService.js';
 import { TrafficService } from './traffic/trafficService.js';
 import { WeatherService } from './weather/weatherService.js';
+import { NavigraphChartsService } from './charts/navigraphChartsService.js';
 
 export interface AxisBridgeServerOptions {
   port?: number;
@@ -102,6 +103,7 @@ export class AxisBridgeServer {
   private readonly tileProxy = new TileProxyService();
   private readonly weather = new WeatherService();
   private readonly traffic = new TrafficService();
+  private readonly charts = new NavigraphChartsService();
   private readonly clients = new Set<ClientMeta>();
   private readonly wtClients = new Set<ClientMeta>();
   private readonly pendingProcQueries = new Map<
@@ -410,11 +412,38 @@ export class AxisBridgeServer {
     }
   }
 
+  private readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+    return new Promise((resolve) => {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      req.on('data', (chunk: Buffer) => {
+        total += chunk.length;
+        if (total <= 65_536) chunks.push(chunk);
+      });
+      req.on('end', () => {
+        try {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve(text ? (JSON.parse(text) as Record<string, unknown>) : {});
+        } catch {
+          resolve({});
+        }
+      });
+      req.on('error', () => resolve({}));
+    });
+  }
+
   private handleHttp(req: http.IncomingMessage, res: http.ServerResponse): void {
     const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
 
     // CORS headers so local tools and MSFS panels can query REST endpoints cleanly
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
 
     if (reqUrl.pathname === '/api/health') {
       const state = this.engine.getState();
@@ -550,6 +579,92 @@ export class AxisBridgeServer {
         .catch(() => {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ targets: [] }));
+        });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/charts/status') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(this.charts.getStatus()));
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/charts/navigraph/config' && req.method === 'POST') {
+      void this.readJsonBody(req).then((body) => {
+        const clientId = typeof body.clientId === 'string' ? body.clientId : '';
+        const clientSecret = typeof body.clientSecret === 'string' ? body.clientSecret : '';
+        const status = this.charts.setCredentials(clientId, clientSecret);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(status));
+      });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/charts/navigraph/auth/start' && req.method === 'POST') {
+      void this.charts
+        .startDeviceAuth()
+        .then((status) => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(status));
+        })
+        .catch(() => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(this.charts.getStatus()));
+        });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/charts/navigraph/auth/cancel' && req.method === 'POST') {
+      const status = this.charts.cancelDeviceAuth();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(status));
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/charts/navigraph/auth/signout' && req.method === 'POST') {
+      void this.charts.signOut().then((status) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(status));
+      });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/charts/airport') {
+      const icao = reqUrl.searchParams.get('icao') ?? '';
+      void this.charts
+        .getAirportCharts(icao)
+        .then((payload) => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(payload));
+        })
+        .catch(() => {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'charts_index_error', charts: [] }));
+        });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/charts/image') {
+      const icao = reqUrl.searchParams.get('icao') ?? '';
+      const chartId = reqUrl.searchParams.get('chartId') ?? '';
+      const theme = reqUrl.searchParams.get('theme') === 'night' ? 'night' : 'day';
+      void this.charts
+        .getChartMedia(icao, chartId, theme)
+        .then((media) => {
+          if (!media) {
+            res.writeHead(404, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'chart_not_found' }));
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': media.contentType,
+            'Cache-Control': 'public, max-age=1800',
+          });
+          res.end(media.buffer);
+        })
+        .catch(() => {
+          res.writeHead(500);
+          res.end();
         });
       return;
     }

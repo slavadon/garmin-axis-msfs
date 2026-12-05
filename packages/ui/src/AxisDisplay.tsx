@@ -9,6 +9,12 @@ import {
   createInitialTelemetry,
 } from '@axis/protocol';
 import { CnsDataBar } from './bars/CnsDataBar.js';
+import {
+  AxisAudioAlertEngine,
+  loadAudioSettings,
+  saveAudioSettings,
+  type AxisAudioSettings,
+} from './audio/axisAudioEngine.js';
 import { AxisSlider } from './components/AxisTouchKeyboard.js';
 import { VirtualBezel } from './bezel/VirtualBezel.js';
 import { EisStrip } from './eis/EisStrip.js';
@@ -498,6 +504,23 @@ export function AxisDisplay({
   const [directToOpen, setDirectToOpen] = useState<boolean>(auditScreen === 'direct_to');
   const [mfwMenuOpen, setMfwMenuOpen] = useState<boolean>(false);
   const [audioOpen, setAudioOpen] = useState<boolean>(auditScreen === 'audio');
+  const [audioSettings, setAudioSettings] = useState<AxisAudioSettings>(() => loadAudioSettings());
+  const audioEngineRef = useRef<AxisAudioAlertEngine | null>(null);
+  if (!audioEngineRef.current) {
+    audioEngineRef.current = new AxisAudioAlertEngine(audioSettings);
+  }
+  const updateAudioSettings = (patch: Partial<AxisAudioSettings>) => {
+    setAudioSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveAudioSettings(next);
+      audioEngineRef.current?.setSettings(next);
+      return next;
+    });
+  };
+  const triggerTestCallout = () => {
+    audioEngineRef.current?.unlock();
+    audioEngineRef.current?.testCallout();
+  };
   const [screenCleanOpen, setScreenCleanOpen] = useState<boolean>(false);
   const [brightnessModalOpen, setBrightnessModalOpen] = useState<boolean>(false);
   const [brightnessPct, setBrightnessPct] = useState<number>(() => {
@@ -627,6 +650,19 @@ export function AxisDisplay({
     );
   }, [state.telemetry.latDeg, state.telemetry.lonDeg, state.telemetry.indicatedAltFt, mapRangeNm]);
 
+  // Auto-unlock Web Audio Context on first user pointer/key gesture (browser & iPad Safari requirement)
+  useEffect(() => {
+    const unlock = () => {
+      audioEngineRef.current?.unlock();
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
   // Coherent GT-safe singleton WebSocket lifecycle
   useEffect(() => {
     let lastDomUpdateMs = 0;
@@ -640,6 +676,7 @@ export function AxisDisplay({
       },
       onStateSnapshot: (nextState) => {
         latestStateRef.current = applyAuditOverrides(nextState, auditScreen, auditState, displayId);
+        audioEngineRef.current?.update(nextState, latestWorldRef.current);
         setState(nextState);
         lastDomUpdateMs = performance.now();
       },
@@ -652,6 +689,7 @@ export function AxisDisplay({
           telemetry,
         };
         latestStateRef.current = applyAuditOverrides(merged, auditScreen, auditState, displayId);
+        audioEngineRef.current?.update(merged, latestWorldRef.current);
 
         // Throttle DOM/Preact re-renders (CNS bar, EIS, MFW) to ~15Hz for silky Coherent GT perf
         const now = performance.now();
@@ -948,6 +986,9 @@ export function AxisDisplay({
             onToggleSvt={() => setSvtEnabled((v) => !v)}
             pfwPrefs={effectivePfwPrefs}
             onUpdatePfwPrefs={updatePfwPrefs}
+            audioSettings={audioSettings}
+            onUpdateAudioSettings={updateAudioSettings}
+            onTestAudioCallout={triggerTestCallout}
             onMapRangeChange={setMapRangeNm}
             onCommand={sendCommand}
             auditScreen={auditScreen}
@@ -1067,6 +1108,9 @@ export function AxisDisplay({
           state={effectiveState}
           onClose={() => setAudioOpen(false)}
           onCommand={sendCommand}
+          audioSettings={audioSettings}
+          onUpdateAudioSettings={updateAudioSettings}
+          onTestCallout={triggerTestCallout}
         />
       )}
 

@@ -1,7 +1,9 @@
 import { useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, DisplayId, MfwAppId } from '@axis/protocol';
+import type { AxisAudioSettings } from '../audio/axisAudioEngine.js';
 import type { WorldSnapshot } from '../world/worldDataStore.js';
 import { AfcsPanelView } from './AfcsPanelView.js';
+import { ChartsAppView } from './ChartsAppView.js';
 import { EngineAppView } from './EngineAppView.js';
 import { FplAppView, WptInfoView } from './FplAndWptViews.js';
 import { MovingMap } from './MovingMap.js';
@@ -18,6 +20,9 @@ export interface MfwPaneProps {
   onToggleSvt: () => void;
   pfwPrefs?: PfwDisplayPrefs;
   onUpdatePfwPrefs?: (patch: Partial<PfwDisplayPrefs>) => void;
+  audioSettings?: AxisAudioSettings;
+  onUpdateAudioSettings?: (patch: Partial<AxisAudioSettings>) => void;
+  onTestAudioCallout?: () => void;
   onMapRangeChange: (rangeNm: number) => void;
   onCommand: (cmd: DisplayCommand) => void;
   auditScreen?: string | null;
@@ -120,6 +125,16 @@ function DockIcon({ app, size = 26 }: { app: MfwAppId; size?: number }) {
           <path d="M6.5 14.5 L12 8 L17.5 14.5" fill="none" stroke="#00ff00" stroke-width="2.4" stroke-linejoin="round" />
         </svg>
       );
+    case 'CHARTS':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24">
+          <rect x="4" y="2.5" width="16" height="19" rx="2" fill="#172438" stroke="#cfd6e0" stroke-width="1.6" />
+          <line x1="7" y1="6.5" x2="17" y2="6.5" stroke="#00e5ff" stroke-width="1.7" />
+          <path d="M7.5 16.5 L12 10 L16.5 15" fill="none" stroke="#f265ff" stroke-width="1.9" stroke-linejoin="round" />
+          <circle cx="12" cy="10" r="1.7" fill="#ffffff" />
+          <line x1="7" y1="18.5" x2="17" y2="18.5" stroke="#8aa0bc" stroke-width="1.2" />
+        </svg>
+      );
     case 'SYSTEM':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24">
@@ -144,6 +159,7 @@ const DOCK_APPS: Array<{ id: MfwAppId; label: string }> = [
   { id: 'FPL', label: 'FPL' },
   { id: 'TRAFFIC', label: 'Traffic' },
   { id: 'WEATHER', label: 'Weather' },
+  { id: 'CHARTS', label: 'Charts' },
   { id: 'NEAREST', label: 'Nearest' },
   { id: 'ENGINE', label: 'Engine' },
 ];
@@ -156,6 +172,9 @@ export function MfwPane({
   onToggleSvt,
   pfwPrefs,
   onUpdatePfwPrefs,
+  audioSettings,
+  onUpdateAudioSettings,
+  onTestAudioCallout,
   onMapRangeChange,
   onCommand,
   auditScreen = null,
@@ -188,6 +207,7 @@ export function MfwPane({
   const [nearestMinRwyFt, setNearestMinRwyFt] = useState<number>(2000);
   const [nearestMenuLocalOpen, setNearestMenuLocalOpen] = useState<boolean>(false);
   const [fplProcRequested, setFplProcRequested] = useState<boolean>(false);
+  const [inhibitsModalOpen, setInhibitsModalOpen] = useState<boolean>(auditScreen === 'inhibits');
   const [selectedAirspaceName, setSelectedAirspaceName] = useState<string | null>(null);
   const [activeSettingsModal, setActiveSettingsModal] = useState<SettingsModalId | null>(() => {
     if (auditScreen === 'settings_databases') return 'DATABASES';
@@ -250,13 +270,15 @@ export function MfwPane({
                 ? 'NEAREST'
                 : auditScreen === 'eis' || auditScreen === 'eis_fuel' || auditScreen === 'eis_menu'
                   ? 'ENGINE'
-                  : auditScreen === 'emer'
-                    ? 'EMER'
-                    : auditScreen === 'afcs'
-                      ? 'AFCS'
-                      : auditScreen === 'system' || auditScreen === 'maint'
-                        ? 'SYSTEM'
-                        : disp.activeMfwApp;
+                  : auditScreen === 'charts' || auditScreen === 'charts_navigraph'
+                    ? 'CHARTS'
+                    : auditScreen === 'emer'
+                      ? 'EMER'
+                      : auditScreen === 'afcs'
+                        ? 'AFCS'
+                        : auditScreen === 'system' || auditScreen === 'maint'
+                          ? 'SYSTEM'
+                          : disp.activeMfwApp;
 
   const pfwMenuVisible = disp.menuOpen || auditScreen === 'pfw_menu';
 
@@ -287,6 +309,16 @@ export function MfwPane({
             showGlideRange={showGlideRange}
             externalMenuOpen={mfwMenuOpen || auditScreen === 'map_menu'}
             onExternalMenuClose={onMfwMenuClose}
+          />
+        )}
+
+        {/* GEO-REFERENCED NAVIGRAPH / FAA CHARTS APP (Current AIRAC Cycle) */}
+        {activeApp === 'CHARTS' && (
+          <ChartsAppView
+            state={state}
+            world={world}
+            onCommand={onCommand}
+            openNavigraphModalOnMount={auditScreen === 'charts_navigraph'}
           />
         )}
 
@@ -1584,6 +1616,7 @@ export function MfwPane({
                       { id: 'FPL' as MfwAppId, label: 'Flight Plan' },
                       { id: 'TRAFFIC' as MfwAppId, label: 'Traffic' },
                       { id: 'WEATHER' as MfwAppId, label: 'Weather' },
+                      { id: 'CHARTS' as MfwAppId, label: 'Charts' },
                       { id: 'NEAREST' as MfwAppId, label: 'Nearest' },
                       { id: 'ENGINE' as MfwAppId, label: 'Engine' },
                     ] as const
@@ -1656,8 +1689,8 @@ export function MfwPane({
                         </svg>
                       ),
                       action: () => {
-                        onCommand({ type: 'ALERT_ACK_ALL' });
                         setAppsGridOpen(false);
+                        setInhibitsModalOpen(true);
                       },
                     },
                     {
@@ -2302,8 +2335,8 @@ export function MfwPane({
       {/* Garmin AXIS Bottom 6-Slot Scrollable Icon App Dock + 3x3 Apps Grid Icon (Exact 11_map.png!) */}
       <nav class="axis-app-dock" aria-label="MFW App Dock">
         {(() => {
-          const effPage = activeApp === 'ENGINE' ? 1 : activeApp === 'MAP' ? 0 : dockPage;
-          const visibleApps = effPage === 0 ? DOCK_APPS.slice(0, 6) : DOCK_APPS.slice(1, 7);
+          const effPage = activeApp === 'ENGINE' || activeApp === 'NEAREST' ? 1 : activeApp === 'MAP' ? 0 : dockPage;
+          const visibleApps = effPage === 0 ? DOCK_APPS.slice(0, 6) : DOCK_APPS.slice(2, 8);
           return (
             <>
               {effPage === 1 && (
@@ -2371,6 +2404,105 @@ export function MfwPane({
           </svg>
         </button>
       </nav>
+
+      {/* Authentic Garmin AXIS Alert Inhibits Modal (Quick Actions -> Inhibits!) */}
+      {inhibitsModalOpen && (
+        <div class="axis-right-modal-backdrop top-aligned" onClick={() => setInhibitsModalOpen(false)}>
+          <div
+            class="axis-trainer-modal"
+            style={{ width: '404px', padding: '12px 14px 16px', display: 'flex', flexDirection: 'column', gap: '10px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="axis-modal-topbar" style={{ marginBottom: '2px' }}>
+              <button type="button" class="axis-modal-back-btn" onClick={() => setInhibitsModalOpen(false)}>
+                <svg width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M9 4 L2 10 L9 16 V12 C15 12 19 13.5 22 18 C21 11 16.5 7.5 9 7.5 Z" fill="#ffffff" />
+                </svg>
+              </button>
+              <span class="axis-modal-title">Inhibits &amp; Aural Alerts</span>
+              <span style={{ width: '26px' }} />
+            </div>
+
+            <div class="axis-menu-stack">
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => onUpdateAudioSettings?.({ inhibitTaws: !audioSettings?.inhibitTaws })}
+                >
+                  <span>TAWS-B Terrain Inhibit</span>
+                  <span class={`axis-toggle-pill ${audioSettings?.inhibitTaws ? 'on' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => onUpdateAudioSettings?.({ inhibitTraffic: !audioSettings?.inhibitTraffic })}
+                >
+                  <span>Traffic Advisory Inhibit</span>
+                  <span class={`axis-toggle-pill ${audioSettings?.inhibitTraffic ? 'on' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => onUpdateAudioSettings?.({ inhibitMinimums: !audioSettings?.inhibitMinimums })}
+                >
+                  <span>Minimums / 500FT Callout Inhibit</span>
+                  <span class={`axis-toggle-pill ${audioSettings?.inhibitMinimums ? 'on' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => onUpdateAudioSettings?.({ inhibitAltAlert: !audioSettings?.inhibitAltAlert })}
+                >
+                  <span>Altitude Alerter Chime Inhibit</span>
+                  <span class={`axis-toggle-pill ${audioSettings?.inhibitAltAlert ? 'on' : ''}`} />
+                </button>
+              </div>
+
+              <div class="axis-menu-group">
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => onUpdateAudioSettings?.({ enabled: !(audioSettings?.enabled ?? true) })}
+                >
+                  <span>Master Cockpit Aural Alerts</span>
+                  <span class={`axis-toggle-pill ${audioSettings?.enabled !== false ? 'on' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  class="axis-menu-row"
+                  onClick={() => onUpdateAudioSettings?.({ voiceCallouts: !(audioSettings?.voiceCallouts ?? true) })}
+                >
+                  <span>Voice Callouts</span>
+                  <span class={`axis-toggle-pill ${audioSettings?.voiceCallouts !== false ? 'on' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+              <button
+                type="button"
+                class="axis-pill-btn cyan-outline"
+                style={{ height: '44px', fontSize: '14px', fontWeight: 600 }}
+                onClick={() => onTestAudioCallout?.()}
+              >
+                Test Callout
+              </button>
+              <button
+                type="button"
+                class="axis-pill-btn selected"
+                style={{ height: '44px', fontSize: '14px', fontWeight: 600 }}
+                onClick={() => {
+                  onCommand({ type: 'ALERT_ACK_ALL' });
+                  setInhibitsModalOpen(false);
+                }}
+              >
+                Acknowledge All CAS
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Dedicated Trainer-Matched Settings & Tools + Radios Hub Modals (107 & 113–142_settings_*.png!) */}
       {activeSettingsModal && (

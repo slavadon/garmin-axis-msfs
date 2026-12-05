@@ -1,7 +1,8 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { AxisState, DisplayCommand, DisplayId } from '@axis/protocol';
 import type { WorldSnapshot } from '../world/worldDataStore.js';
 import type { PfwDisplayPrefs } from '../pfw/PfwCanvas.js';
+import type { NavigraphStatusResponse } from './ChartsAppView.js';
 
 export type SettingsModalId =
   | 'CONNECTIVITY'
@@ -80,6 +81,18 @@ export function SettingsToolsModal({
   const [terrainSens, setTerrainSens] = useState<'High' | 'Medium' | 'Low'>('High');
   const [lookAheadSec, setLookAheadSec] = useState<number>(60);
   const [airspaceBufFt, setAirspaceBufFt] = useState<number>(200);
+  const [chartsStatus, setChartsStatus] = useState<NavigraphStatusResponse | null>(null);
+
+  useEffect(() => {
+    if (modal !== 'DATABASES') return;
+    const base = world.httpBase || 'http://127.0.0.1:18116';
+    fetch(`${base}/api/charts/status`)
+      .then((r) => (r.ok ? (r.json() as Promise<NavigraphStatusResponse>) : null))
+      .then((d) => {
+        if (d) setChartsStatus(d);
+      })
+      .catch(() => {});
+  }, [modal, world.httpBase]);
 
   const utcStr = new Date(state.serverTimeMs).toISOString().slice(11, 19) + 'UTC';
 
@@ -234,13 +247,18 @@ export function SettingsToolsModal({
 
   // 3. DATABASE STATUS (Exact 117–118_settings_databases.png 3-Column Cycle Table!)
   if (modal === 'DATABASES') {
+    const liveCycle = chartsStatus?.airacCycle ?? '2612';
+    const chartProvider =
+      chartsStatus?.signedIn && chartsStatus.hasChartsSub
+        ? `Navigraph (${chartsStatus.username ?? 'Sub'})`
+        : 'FAA d-TPP (US)';
     const dbRows = [
-      { label: 'Navigation', cycle: '2601', region: world.navdata.ready ? 'WW-71,366 Apts' : 'Loading...', ok: world.navdata.ready },
-      { label: 'FliteCharts', cycle: '2601', region: 'North Amr', ok: true },
-      { label: 'IFR/VFR Charts', cycle: '2601', region: 'US IFR/VFR', ok: true },
-      { label: 'Airport Directory', cycle: '26D1', region: 'Worldwide', ok: true },
-      { label: 'SafeTaxi', cycle: '26S1', region: 'Runway Polygons', ok: true },
-      { label: 'Basemap', cycle: '26M1', region: 'Worldwide Topo', ok: true },
+      { label: 'Navigation', cycle: liveCycle, region: world.navdata.ready ? 'WW-71,366 Apts' : 'Loading...', ok: world.navdata.ready },
+      { label: 'Jeppesen / Charts', cycle: liveCycle, region: chartProvider, ok: true },
+      { label: 'IFR/VFR Charts', cycle: liveCycle, region: chartsStatus?.signedIn ? 'Worldwide Geo-Ref' : 'US Current AIRAC', ok: true },
+      { label: 'Airport Directory', cycle: `${liveCycle.slice(0, 2)}D1`, region: 'Worldwide', ok: true },
+      { label: 'SafeTaxi', cycle: `${liveCycle.slice(0, 2)}S1`, region: 'Runway Polygons', ok: true },
+      { label: 'Basemap', cycle: `${liveCycle.slice(0, 2)}M1`, region: 'Worldwide Topo', ok: true },
       { label: 'Terrain', cycle: '20T1', region: world.terrain?.source === 'terrarium' ? 'Terrarium Dual-Res' : 'Synthetic DEM', ok: true },
     ];
     return (
