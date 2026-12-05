@@ -2537,11 +2537,22 @@ export function renderPfwCanvas(
       state.flightPlan.hold && nav.eteSec !== null
         ? `${String(Math.floor(nav.eteSec / 60)).padStart(2, '0')}:${String(nav.eteSec % 60).padStart(2, '0')} `
         : '';
+    // Resolve generic 'HOLD' fromIdent (from WT HM/HF/HA leg) back to the preceding fix ident (e.g. RARYO -> USDAW)
+    let resolvedFromIdent = nav.fromIdent ?? '----';
+    if (resolvedFromIdent.toUpperCase() === 'HOLD' && state.flightPlan.activeLegIndex > 1) {
+      for (let k = state.flightPlan.activeLegIndex - 2; k >= 0; k--) {
+        const cand = state.flightPlan.waypoints[k]?.ident;
+        if (cand && cand.toUpperCase() !== 'HOLD') {
+          resolvedFromIdent = cand;
+          break;
+        }
+      }
+    }
     const legStr = state.flightPlan.hold
       ? `${holdCountdown}↺ ${state.flightPlan.hold.ident}`
       : state.flightPlan.isDirectTo
         ? `D→ ${nav.activeIdent}`
-        : `${nav.fromIdent ?? '----'} → ${nav.activeIdent}`;
+        : `${resolvedFromIdent} → ${nav.activeIdent}`;
     ctx.fillStyle = '#f265ff';
     ctx.font = `600 16px ${FONT}`;
     ctx.textAlign = 'center';

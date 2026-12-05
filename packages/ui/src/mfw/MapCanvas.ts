@@ -834,11 +834,23 @@ export function renderMovingMapCanvas(
     ctx.lineTo(pTo.x, pTo.y);
     ctx.stroke();
 
-    // Draw flight plan waypoint markers + labels
+    // Draw flight plan waypoint markers + labels (suppress duplicate generic 'HOLD' label overlapping its hold fix!)
     for (let i = 0; i < wpts.length; i++) {
       const w = wpts[i];
+      const isGenericHold = w.ident.toUpperCase() === 'HOLD';
+      const prev = i > 0 ? wpts[i - 1] : null;
+      const overlapsPrevFix =
+        isGenericHold &&
+        prev !== null &&
+        Math.abs(w.lat - prev.lat) < 0.004 &&
+        Math.abs(w.lon - prev.lon) < 0.004;
+      if (overlapsPrevFix) continue;
+      const displayIdent =
+        isGenericHold && fpl.hold && fpl.hold.ident && fpl.hold.ident.toUpperCase() !== 'HOLD'
+          ? fpl.hold.ident
+          : w.ident;
       const p = mapLatLonToScreen(w.lat, w.lon, centerLat, centerLon, pxPerNm, rotationDeg, cx, cy);
-      const isAct = i === actIdx;
+      const isAct = i === actIdx || (i + 1 === actIdx && wpts[i + 1]?.ident.toUpperCase() === 'HOLD');
       ctx.fillStyle = isAct ? '#ff2df7' : '#ffffff';
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 1.4;
@@ -856,9 +868,9 @@ export function renderMovingMapCanvas(
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = 'rgba(0,0,0,0.92)';
       ctx.lineWidth = 3.4;
-      ctx.strokeText(w.ident, p.x + 9, p.y);
+      ctx.strokeText(displayIdent, p.x + 9, p.y);
       ctx.fillStyle = isAct ? '#ff7aff' : '#ffffff';
-      ctx.fillText(w.ident, p.x + 9, p.y);
+      ctx.fillText(displayIdent, p.x + 9, p.y);
     }
 
     // 6C. HOLDING PATTERN RACETRACK (Magenta when active!)

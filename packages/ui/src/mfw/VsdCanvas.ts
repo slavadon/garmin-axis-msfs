@@ -398,7 +398,7 @@ export function renderVsdCanvas(
   if (fpl && fpl.waypoints.length > 0 && fpl.activeLegIndex >= 0) {
     let prevPt: { x: number; y: number } | null = null;
     let runningDistNm = 0;
-    let lastLabelRightX = -Infinity;
+    let lastRowRightX = [-Infinity, -Infinity, -Infinity];
     for (let i = fpl.activeLegIndex; i < fpl.waypoints.length; i++) {
       const wp = fpl.waypoints[i];
       if (i === fpl.activeLegIndex) {
@@ -433,16 +433,24 @@ export function renderVsdCanvas(
       ctx.lineTo(wx, padT + plotH);
       ctx.stroke();
       ctx.setLineDash([]);
-      // Waypoint ident label along top of VSD stem (stagger vertically if within 34px of previous label!)
-      const estHalfW = Math.max(14, wp.ident.length * 2.8);
-      const overlapsPrev = wx - estHalfW < lastLabelRightX + 4;
-      const labelY = overlapsPrev ? padT + 12 : padT + 2;
-      if (!overlapsPrev) lastLabelRightX = wx + estHalfW;
+      // Waypoint ident label along top of VSD stem (clamp inside plot bounds + 3-row stagger for dense step-downs!)
+      const estHalfW = Math.max(14, wp.ident.length * 2.9);
+      const labelX = Math.max(padL + estHalfW + 2, Math.min(padL + plotW - estHalfW - 2, wx));
+      let rowIdx = 0;
+      for (let r = 0; r < lastRowRightX.length; r++) {
+        if (labelX - estHalfW >= lastRowRightX[r] + 4) {
+          rowIdx = r;
+          break;
+        }
+        rowIdx = r;
+      }
+      const labelY = padT + 2 + rowIdx * 10;
+      lastRowRightX[rowIdx] = labelX + estHalfW;
       ctx.fillStyle = isAct ? '#f265ff' : '#d6deea';
       ctx.font = `700 8.5px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(wp.ident, wx, labelY);
+      ctx.fillText(wp.ident, labelX, labelY);
       ctx.restore();
 
       // VSD Runway Symbol on Terrain Baseline for Airport Waypoints (Pilot's Guide: VSD Runway Symbols!)
@@ -489,14 +497,15 @@ export function renderVsdCanvas(
           ctx.fillText('TOD', todX, acY - 5);
         }
 
-        // Magenta constraint bar & label
+        // Magenta constraint bar & label (clamp inside plot bounds so right-edge constraints never clip)
         ctx.fillStyle = '#f265ff';
         ctx.fillRect(wx - 7, cy - 2, 14, 4);
         ctx.font = `700 9px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
         ctx.fillStyle = '#ff8cff';
-        ctx.fillText(`${wp.altitudeConstraintFt}`, wx, cy - 4);
+        const cLabelX = Math.max(padL + 16, Math.min(padL + plotW - 16, wx));
+        ctx.fillText(`${wp.altitudeConstraintFt}`, cLabelX, cy - 4);
         prevPt = { x: wx, y: cy };
       }
     }
@@ -572,20 +581,6 @@ export function renderVsdCanvas(
   ctx.restore();
 
   ctx.restore(); // end plot clip
-
-  // Waypoint identifiers along top VSD header bar
-  if (fpl && fpl.waypoints.length > 0 && fpl.activeLegIndex >= 0) {
-    ctx.font = `700 9.5px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    for (let i = fpl.activeLegIndex; i < fpl.waypoints.length; i++) {
-      const wp = fpl.waypoints[i];
-      if (wp.cumDistNm === null || wp.cumDistNm > totalDistNm) continue;
-      const wx = Math.max(padL + 18, Math.min(width - 22, xOfDist(wp.cumDistNm)));
-      ctx.fillStyle = i === fpl.activeLegIndex ? '#ff7aff' : '#ffffff';
-      ctx.fillText(wp.ident, wx, 3);
-    }
-  }
 
   // Subtle VSD header badge & border
   ctx.fillStyle = 'rgba(0, 255, 255, 0.85)';
